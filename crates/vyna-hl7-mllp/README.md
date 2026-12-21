@@ -252,6 +252,20 @@ match MllpClient::connect("127.0.0.1:2575").await {
     Err(Error::Mllp(e)) => {
         eprintln!("MLLP protocol error: {e}");
     }
+    // Distinct receive-path variants carry their context as fields, so
+    // prefer matching on them instead of on error wording.
+    Err(Error::MllpReadTimeout { buffered, .. }) if buffered > 0 => {
+        eprintln!("Peer stalled mid-frame with {buffered} bytes buffered");
+    }
+    Err(Error::MllpReadTimeout { .. }) => {
+        eprintln!("Idle peer: read timeout with nothing buffered");
+    }
+    Err(Error::MllpMessageTooLarge { limit, actual }) => {
+        eprintln!("Frame of {actual} bytes exceeds the {limit}-byte cap");
+    }
+    Err(Error::MllpTruncatedFrame { buffered }) => {
+        eprintln!("Peer went away with {buffered} bytes buffered mid-frame");
+    }
     Err(e) => {
         eprintln!("Error: {e:?}");
     }

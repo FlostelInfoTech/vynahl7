@@ -24,7 +24,9 @@
 use bytes::{BufMut, BytesMut};
 use tokio_util::codec::{Decoder, Encoder, Framed};
 
-use super::{CARRIAGE_RETURN, DEFAULT_MAX_MESSAGE_SIZE, END_OF_BLOCK, START_OF_BLOCK};
+use super::{
+    CARRIAGE_RETURN, DEFAULT_MAX_MESSAGE_SIZE, END_OF_BLOCK, FrameScanState, START_OF_BLOCK,
+};
 
 /// `Framed` transport speaking MLLP on both halves.
 pub type MllpFramed<T> = Framed<T, MllpCodec>;
@@ -50,6 +52,7 @@ pub enum MllpCodecError {
 #[derive(Debug, Clone)]
 pub struct MllpCodec {
     max_message_size: usize,
+    scan: FrameScanState,
 }
 
 impl MllpCodec {
@@ -57,12 +60,16 @@ impl MllpCodec {
     pub fn new() -> Self {
         Self {
             max_message_size: DEFAULT_MAX_MESSAGE_SIZE,
+            scan: FrameScanState::default(),
         }
     }
 
     /// Codec with an explicit frame-size limit (markers included).
     pub fn with_max_message_size(max_message_size: usize) -> Self {
-        Self { max_message_size }
+        Self {
+            max_message_size,
+            scan: FrameScanState::default(),
+        }
     }
 
     /// Current frame-size limit in bytes.
@@ -99,15 +106,21 @@ impl Decoder for MllpCodec {
             Some(pos) => pos,
             None => {
                 src.clear();
+                self.scan.reset();
                 return Ok(None);
             }
         };
         if start > 0 {
             let _ = src.split_to(start);
+            // Indices shifted left with the split; previously scanned
+            // bytes stay scanned.
+            self.scan.offset = self.scan.offset.saturating_sub(start);
         }
 
-        // Scan for the first FS immediately followed by CR.
-        let mut idx = 1;
+        // Scan for the first FS immediately followed by CR, resuming
+        // where the previous call left off so incremental reassembly
+        // stays linear instead of O(n²) (SIT FIND-003).
+        let mut idx = self.scan.offset.max(1);
         while idx + 1 < src.len() {
             if src[idx] == END_OF_BLOCK && src[idx + 1] == CARRIAGE_RETURN {
                 let frame_len = idx + 2;
@@ -117,15 +130,18 @@ impl Decoder for MllpCodec {
                 let mut frame = src.split_to(frame_len);
                 let _ = frame.split_to(1); // strip VT
                 frame.truncate(frame.len() - 2); // strip FS CR
+                self.scan.reset();
                 return Ok(Some(frame));
             }
             idx += 1;
         }
 
+        // No terminator yet: remember the progress, but re-examine the
+        // last byte next call — it may be an FS whose CR has not arrived.
+        self.scan.offset = src.len().saturating_sub(1).max(1);
         if src.len() > self.max_message_size {
             return Err(MllpCodecError::MessageTooLarge(self.max_message_size));
         }
-        // Avoid re-scanning a huge partial frame one byte at a time.
         src.reserve(8192);
         Ok(None)
     }
@@ -281,6 +297,45 @@ mod tests {
         server.send(received.freeze()).await.unwrap();
         let echo = client.next().await.unwrap().unwrap();
         assert_eq!(echo.as_ref(), PAYLOAD);
+    }
+
+    /// Incremental decode resumes the end-of-frame scan instead of
+    /// restarting it (SIT FIND-003): the offset tracks the buffer end
+    /// as chunks arrive, and the frame delivers exactly once.
+    #[test]
+    fn decode_incremental_scan_resumes() {
+        let mut codec = MllpCodec::new();
+        let payload = vec![b'Z'; 100 * 1024];
+        let mut framed = vec![START_OF_BLOCK];
+        framed.extend_from_slice(&payload);
+        framed.extend_from_slice(&[END_OF_BLOCK, CARRIAGE_RETURN]);
+
+        let mut src = BytesMut::new();
+        let mut delivered = 0;
+        for chunk in framed.chunks(1024) {
+            src.extend_from_slice(chunk);
+            match codec.decode(&mut src).unwrap() {
+                Some(frame) => {
+                    delivered += 1;
+                    assert_eq!(frame.as_ref(), payload.as_slice());
+                }
+                None => assert_eq!(codec.scan.offset, src.len() - 1, "scan did not resume"),
+            }
+        }
+        assert_eq!(delivered, 1);
+        assert!(src.is_empty());
+    }
+
+    /// An FS at the end of one chunk and its CR at the start of the next
+    /// still terminates the frame (boundary re-examination).
+    #[test]
+    fn decode_split_fs_cr_terminates() {
+        let mut codec = MllpCodec::new();
+        let mut src = BytesMut::from(&b"\x0bAB\x1c"[..]);
+        assert!(codec.decode(&mut src).unwrap().is_none());
+        src.extend_from_slice(b"\x0d");
+        let payload = codec.decode(&mut src).unwrap().unwrap();
+        assert_eq!(payload.as_ref(), b"AB");
     }
 
     #[tokio::test]

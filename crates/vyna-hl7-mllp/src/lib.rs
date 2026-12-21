@@ -380,6 +380,30 @@ fn unwrap_received(buffer: &[u8], charset_override: Option<CharacterSet>) -> Res
     }
 }
 
+/// Resumable end-of-frame scan position for incremental MLLP reassembly.
+///
+/// The frame extractor runs once per socket read against a retained
+/// buffer; without remembered progress each call would rescan the whole
+/// partial frame, making reassembly O(n²) in buffered bytes — a
+/// multi-megabyte frame then burns the read timeout in scan time before
+/// the size cap can engage (SIT FIND-003). The offset records how far the
+/// previous scan got, so each buffered byte is examined a constant
+/// number of times overall and the cap check engages promptly.
+///
+/// The offset is relative to the live buffer: callers reset it whenever
+/// they drain the buffer and shift it whenever they drain a prefix.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FrameScanState {
+    offset: usize,
+}
+
+impl FrameScanState {
+    /// Forget all scan progress (buffer was cleared or a frame drained).
+    fn reset(&mut self) {
+        self.offset = 0;
+    }
+}
+
 /// Extract the first complete MLLP frame from `buf`, if one is present.
 ///
 /// Leading bytes before the first `VT` are discarded as line noise; any
@@ -388,40 +412,60 @@ fn unwrap_received(buffer: &[u8], charset_override: Option<CharacterSet>) -> Res
 /// delivered instead of only the first. Decoding mirrors
 /// [`codec::MllpCodec`]: the frame ends at the first `FS CR` pair and
 /// frames (markers included) larger than `max_message_size` are rejected.
-fn take_complete_frame(buf: &mut Vec<u8>, max_message_size: usize) -> Result<Option<Vec<u8>>> {
+///
+/// The end-of-frame scan resumes at `scan` instead of restarting at the
+/// `VT`, which keeps incremental reassembly linear. The size cap is
+/// checked after the scan — not up front — so a complete frame that
+/// arrived alongside a large pipelined tail is still delivered rather
+/// than misreported as oversize.
+fn take_complete_frame(
+    buf: &mut Vec<u8>,
+    max_message_size: usize,
+    scan: &mut FrameScanState,
+) -> Result<Option<Vec<u8>>> {
     let start = match buf.iter().position(|b| *b == START_OF_BLOCK) {
         Some(pos) => pos,
         None => {
             buf.clear();
+            scan.reset();
             return Ok(None);
         }
     };
     if start > 0 {
         buf.drain(..start);
+        // Indices shifted left with the drain; previously scanned bytes
+        // stay scanned.
+        scan.offset = scan.offset.saturating_sub(start);
     }
 
-    let mut idx = 1;
+    // Resume where the previous call left off (never at the `VT` itself).
+    // A stale-huge offset simply skips the loop and is re-synced below.
+    let mut idx = scan.offset.max(1);
     while idx + 1 < buf.len() {
         if buf[idx] == END_OF_BLOCK && buf[idx + 1] == CARRIAGE_RETURN {
             let frame_len = idx + 2;
             if frame_len > max_message_size {
-                return Err(Error::Mllp(format!(
-                    "Message exceeds maximum size of {} bytes",
-                    max_message_size
-                )));
+                return Err(Error::MllpMessageTooLarge {
+                    limit: max_message_size,
+                    actual: frame_len,
+                });
             }
-            return Ok(Some(buf.drain(..frame_len).collect()));
+            let frame = buf.drain(..frame_len).collect();
+            scan.reset();
+            return Ok(Some(frame));
         }
         idx += 1;
     }
 
+    // No terminator yet: remember the progress, but re-examine the last
+    // byte next call — it may be an `FS` whose `CR` has not arrived.
+    scan.offset = buf.len().saturating_sub(1).max(1);
     if buf.len() > max_message_size {
-        return Err(Error::Mllp(format!(
-            "Message exceeds maximum size of {} bytes",
-            max_message_size
-        )));
+        return Err(Error::MllpMessageTooLarge {
+            limit: max_message_size,
+            actual: buf.len(),
+        });
     }
-    // Avoid re-scanning a huge partial frame one byte at a time.
     buf.reserve(8192);
     Ok(None)
 }
@@ -435,6 +479,8 @@ pub struct MllpClient {
     charset_override: Option<CharacterSet>,
     /// Bytes already read past the last delivered frame's `FS CR`.
     pending: Vec<u8>,
+    /// Resumable scan position for `pending` (see [`FrameScanState`]).
+    pending_scan: FrameScanState,
 }
 
 impl std::fmt::Debug for MllpClient {
@@ -480,6 +526,7 @@ impl MllpClient {
             write_timeout: config.write_timeout,
             charset_override: config.charset_override,
             pending: Vec::new(),
+            pending_scan: FrameScanState::default(),
         })
     }
 
@@ -620,6 +667,7 @@ impl MllpClient {
             write_timeout: config.write_timeout,
             charset_override: config.charset_override,
             pending: Vec::new(),
+            pending_scan: FrameScanState::default(),
         })
     }
 
@@ -692,7 +740,10 @@ impl MllpClient {
         // returning a stale pipelined response for this request.
         {
             let mut probe = self.pending.clone();
-            match take_complete_frame(&mut probe, self.max_message_size) {
+            // Fresh scan state: the probe is a throwaway clone scanned
+            // once per send, so there is no progress to resume.
+            let mut probe_scan = FrameScanState::default();
+            match take_complete_frame(&mut probe, self.max_message_size, &mut probe_scan) {
                 Ok(Some(_)) => {
                     return Err(Error::Mllp(
                         "stale buffered frame before send; open a new connection".to_string(),
@@ -713,10 +764,10 @@ impl MllpClient {
         // check (and MllpCodec::encode_payload), so oversize messages
         // fail before any bytes hit the wire.
         if framed.len() > self.max_message_size {
-            return Err(Error::Mllp(format!(
-                "Message exceeds maximum size of {} bytes",
-                self.max_message_size
-            )));
+            return Err(Error::MllpMessageTooLarge {
+                limit: self.max_message_size,
+                actual: framed.len(),
+            });
         }
 
         // Send with timeout
@@ -732,11 +783,30 @@ impl MllpClient {
         self.receive_message().await
     }
 
-    /// Receive a message with timeout and size limit
+    /// Receive a message with timeout and size limit.
+    ///
+    /// A complete frame already sitting in the reassembly buffer is
+    /// delivered without arming the read timeout; otherwise the timeout
+    /// reports how many bytes were buffered when it fired
+    /// ([`Error::MllpReadTimeout`]), so callers can tell an idle peer
+    /// (`buffered == 0`) from a stalled mid-frame sender.
     pub async fn receive_message(&mut self) -> Result<Message> {
-        tokio::time::timeout(self.read_timeout, self.receive_message_internal())
-            .await
-            .map_err(|_| Error::Network(format!("Read timeout after {:?}", self.read_timeout)))?
+        // Fast path: a buffered frame must not wait on the timeout.
+        if let Some(frame) = take_complete_frame(
+            &mut self.pending,
+            self.max_message_size,
+            &mut self.pending_scan,
+        )? {
+            let hl7_text = unwrap_received(&frame, self.charset_override)?;
+            return parse_message(&hl7_text);
+        }
+        match tokio::time::timeout(self.read_timeout, self.receive_message_internal()).await {
+            Ok(result) => result,
+            Err(_elapsed) => Err(Error::MllpReadTimeout {
+                after: self.read_timeout,
+                buffered: self.pending.len(),
+            }),
+        }
     }
 
     /// Internal method to receive a message with buffer size protection
@@ -747,7 +817,11 @@ impl MllpClient {
         let mut chunk = [0u8; 4096]; // Read in larger chunks for efficiency
 
         loop {
-            if let Some(frame) = take_complete_frame(&mut self.pending, self.max_message_size)? {
+            if let Some(frame) = take_complete_frame(
+                &mut self.pending,
+                self.max_message_size,
+                &mut self.pending_scan,
+            )? {
                 let hl7_text = unwrap_received(&frame, self.charset_override)?;
                 return parse_message(&hl7_text);
             }
@@ -765,9 +839,9 @@ impl MllpClient {
                 if self.pending.is_empty() {
                     return Err(Error::Network("Connection closed".to_string()));
                 }
-                return Err(Error::Mllp(
-                    "connection closed mid-frame (truncated frame)".to_string(),
-                ));
+                return Err(Error::MllpTruncatedFrame {
+                    buffered: self.pending.len(),
+                });
             }
 
             self.pending.extend_from_slice(&chunk[..n]);
@@ -948,6 +1022,7 @@ impl MllpServer {
             write_timeout: self.config.write_timeout,
             charset_override: self.config.charset_override,
             pending: Vec::new(),
+            pending_scan: FrameScanState::default(),
         })
     }
 
@@ -980,6 +1055,8 @@ pub struct MllpConnection {
     charset_override: Option<CharacterSet>,
     /// Bytes already read past the last delivered frame's `FS CR`.
     pending: Vec<u8>,
+    /// Resumable scan position for `pending` (see [`FrameScanState`]).
+    pending_scan: FrameScanState,
 }
 
 impl std::fmt::Debug for MllpConnection {
@@ -1014,11 +1091,30 @@ impl MllpConnection {
         self.stream.peer_certificate()
     }
 
-    /// Receive a message with timeout and size limit
+    /// Receive a message with timeout and size limit.
+    ///
+    /// A complete frame already sitting in the reassembly buffer is
+    /// delivered without arming the read timeout; otherwise the timeout
+    /// reports how many bytes were buffered when it fired
+    /// ([`Error::MllpReadTimeout`]), so callers can tell an idle peer
+    /// (`buffered == 0`) from a stalled mid-frame sender.
     pub async fn receive_message(&mut self) -> Result<Message> {
-        tokio::time::timeout(self.read_timeout, self.receive_message_internal())
-            .await
-            .map_err(|_| Error::Network(format!("Read timeout after {:?}", self.read_timeout)))?
+        // Fast path: a buffered frame must not wait on the timeout.
+        if let Some(frame) = take_complete_frame(
+            &mut self.pending,
+            self.max_message_size,
+            &mut self.pending_scan,
+        )? {
+            let hl7_text = unwrap_received(&frame, self.charset_override)?;
+            return parse_message(&hl7_text);
+        }
+        match tokio::time::timeout(self.read_timeout, self.receive_message_internal()).await {
+            Ok(result) => result,
+            Err(_elapsed) => Err(Error::MllpReadTimeout {
+                after: self.read_timeout,
+                buffered: self.pending.len(),
+            }),
+        }
     }
 
     /// Internal method to receive a message with buffer size protection
@@ -1029,7 +1125,11 @@ impl MllpConnection {
         let mut chunk = [0u8; 4096]; // Read in larger chunks for efficiency
 
         loop {
-            if let Some(frame) = take_complete_frame(&mut self.pending, self.max_message_size)? {
+            if let Some(frame) = take_complete_frame(
+                &mut self.pending,
+                self.max_message_size,
+                &mut self.pending_scan,
+            )? {
                 let hl7_text = unwrap_received(&frame, self.charset_override)?;
                 return parse_message(&hl7_text);
             }
@@ -1047,9 +1147,9 @@ impl MllpConnection {
                 if self.pending.is_empty() {
                     return Err(Error::Network("Connection closed".to_string()));
                 }
-                return Err(Error::Mllp(
-                    "connection closed mid-frame (truncated frame)".to_string(),
-                ));
+                return Err(Error::MllpTruncatedFrame {
+                    buffered: self.pending.len(),
+                });
             }
 
             self.pending.extend_from_slice(&chunk[..n]);
@@ -1068,10 +1168,10 @@ impl MllpConnection {
         // check (and MllpCodec::encode_payload), so oversize messages
         // fail before any bytes hit the wire.
         if framed.len() > self.max_message_size {
-            return Err(Error::Mllp(format!(
-                "Message exceeds maximum size of {} bytes",
-                self.max_message_size
-            )));
+            return Err(Error::MllpMessageTooLarge {
+                limit: self.max_message_size,
+                actual: framed.len(),
+            });
         }
 
         tokio::time::timeout(self.write_timeout, async {
@@ -1109,6 +1209,7 @@ impl MllpConnection {
                 read_timeout: self.read_timeout,
                 charset_override: self.charset_override,
                 buffer: self.pending,
+                buffer_scan: self.pending_scan,
             },
             MllpWriteHalf {
                 writer,
@@ -1134,6 +1235,8 @@ pub struct MllpReadHalf {
     /// across calls so pipelined frames (two frames in one read) and
     /// timed-out mid-frame receives are never lost.
     buffer: Vec<u8>,
+    /// Resumable scan position for `buffer` (see [`FrameScanState`]).
+    buffer_scan: FrameScanState,
 }
 
 impl MllpReadHalf {
@@ -1151,13 +1254,17 @@ impl MllpReadHalf {
     /// received remain in the internal buffer and the next call resumes
     /// frame reassembly exactly where it left off — no bytes are lost and
     /// the stream does not desynchronize.
+    ///
+    /// The timeout error reports how many bytes were buffered when it
+    /// fired ([`Error::MllpReadTimeout`]), so callers can tell an idle
+    /// peer (`buffered == 0`) from a stalled mid-frame sender.
     pub async fn receive_message(&mut self) -> Result<Message> {
         match self.receive_message_opt().await? {
             Some(message) => Ok(message),
-            None => Err(Error::Network(format!(
-                "Read timeout after {:?}",
-                self.read_timeout
-            ))),
+            None => Err(Error::MllpReadTimeout {
+                after: self.read_timeout,
+                buffered: self.buffer.len(),
+            }),
         }
     }
 
@@ -1190,7 +1297,11 @@ impl MllpReadHalf {
     /// the public receive methods cancel-safe.
     async fn receive_buffered(&mut self) -> Result<Message> {
         loop {
-            if let Some(frame) = take_complete_frame(&mut self.buffer, self.max_message_size)? {
+            if let Some(frame) = take_complete_frame(
+                &mut self.buffer,
+                self.max_message_size,
+                &mut self.buffer_scan,
+            )? {
                 let hl7_text = unwrap_received(&frame, self.charset_override)?;
                 return parse_message(&hl7_text);
             }
@@ -1206,9 +1317,9 @@ impl MllpReadHalf {
                 if self.buffer.is_empty() {
                     return Err(Error::Network("Connection closed".to_string()));
                 }
-                return Err(Error::Mllp(
-                    "connection closed mid-frame (truncated frame)".to_string(),
-                ));
+                return Err(Error::MllpTruncatedFrame {
+                    buffered: self.buffer.len(),
+                });
             }
 
             self.buffer.extend_from_slice(&chunk[..n]);
@@ -1485,6 +1596,10 @@ mod tests {
         assert!(MllpFrame::wrap(&msg.encode()).len() > 10);
         let err = client.send_message(&msg).await.unwrap_err();
         assert!(
+            matches!(err, Error::MllpMessageTooLarge { limit: 10, .. }),
+            "unexpected variant: {err:?}"
+        );
+        assert!(
             err.to_string().contains("exceeds maximum size"),
             "unexpected: {err}"
         );
@@ -1506,6 +1621,10 @@ mod tests {
             let mut conn = server.accept().await.unwrap();
             let msg = parse_message(PIPELINED_MSG1).unwrap();
             let err = conn.send_message(&msg).await.unwrap_err();
+            assert!(
+                matches!(err, Error::MllpMessageTooLarge { limit: 10, .. }),
+                "unexpected variant: {err:?}"
+            );
             assert!(
                 err.to_string().contains("exceeds maximum size"),
                 "unexpected: {err}"
@@ -1551,10 +1670,15 @@ mod tests {
             res
         }
 
-        // Partial frame then EOF: truncation-specific Mllp error.
+        // Partial frame then EOF: truncation-specific error carrying the
+        // buffered byte count.
         let partial = b"\x0BMSH|partial-no-terminator".to_vec();
+        let partial_len = partial.len();
         let err = receive_after(Some(partial)).await.unwrap_err();
-        assert!(matches!(err, Error::Mllp(_)), "unexpected variant: {err:?}");
+        assert!(
+            matches!(err, Error::MllpTruncatedFrame { buffered } if buffered == partial_len),
+            "unexpected variant: {err:?}"
+        );
         assert!(err.to_string().contains("mid-frame"), "unexpected: {err}");
 
         // Clean EOF with nothing pending: still the generic error.
@@ -1593,10 +1717,15 @@ mod tests {
             server_task.await.unwrap()
         }
 
-        // Partial frame then EOF: truncation-specific Mllp error.
+        // Partial frame then EOF: truncation-specific error carrying the
+        // buffered byte count.
         let partial = b"\x0BMSH|partial-no-terminator".to_vec();
+        let partial_len = partial.len();
         let err = receive_after(Some(partial)).await.unwrap_err();
-        assert!(matches!(err, Error::Mllp(_)), "unexpected variant: {err:?}");
+        assert!(
+            matches!(err, Error::MllpTruncatedFrame { buffered } if buffered == partial_len),
+            "unexpected variant: {err:?}"
+        );
         assert!(err.to_string().contains("mid-frame"), "unexpected: {err}");
 
         // Clean EOF with nothing pending: still the generic error.
@@ -1994,5 +2123,292 @@ mod tests {
         assert!(client.peer_certificate().is_none());
 
         accept_task.await.unwrap();
+    }
+
+    /// The end-of-frame scan resumes across calls: feeding a frame one
+    /// byte at a time tracks the buffer end, and a terminator split
+    /// across calls still delivers exactly once.
+    #[test]
+    fn take_complete_frame_scan_resumes_and_delivers() {
+        let mut buf = vec![START_OF_BLOCK];
+        let mut scan = FrameScanState::default();
+        for b in b"HELLO" {
+            buf.push(*b);
+            assert!(
+                take_complete_frame(&mut buf, 1024, &mut scan)
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(scan.offset, buf.len() - 1);
+        }
+        // Terminator split across calls: FS first (no delivery, offset
+        // parks on the FS), then CR delivers the frame.
+        buf.push(END_OF_BLOCK);
+        assert!(
+            take_complete_frame(&mut buf, 1024, &mut scan)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(buf[scan.offset], END_OF_BLOCK);
+        buf.push(CARRIAGE_RETURN);
+        let frame = take_complete_frame(&mut buf, 1024, &mut scan)
+            .unwrap()
+            .unwrap();
+        assert_eq!(frame, MllpFrame::wrap("HELLO"));
+        assert!(buf.is_empty());
+    }
+
+    /// Incremental reassembly must be linear, not O(n²): feed an 8 MB
+    /// unterminated frame in 4 KB increments (the socket read size) and
+    /// require the whole pass to finish promptly. Without the resumable
+    /// scan each increment rescans the retained buffer (~8 GB of
+    /// comparisons, ~40 s in debug — the shape that burned the SIT 30 s
+    /// read timeout before the size cap could engage); with it each byte
+    /// is examined once and the pass takes milliseconds.
+    #[test]
+    fn take_complete_frame_incremental_scan_is_linear() {
+        const TOTAL: usize = 8 * 1024 * 1024;
+        const CHUNK: usize = 4096;
+        let mut buf = vec![START_OF_BLOCK];
+        let mut scan = FrameScanState::default();
+        let started = std::time::Instant::now();
+        let mut fed = 1;
+        while fed < TOTAL {
+            let take = (TOTAL - fed).min(CHUNK);
+            buf.resize(buf.len() + take, b'X');
+            fed += take;
+            assert!(
+                take_complete_frame(&mut buf, 16 * 1024 * 1024, &mut scan)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "incremental scan took {} ms — O(n²) regression?",
+            started.elapsed().as_millis()
+        );
+        assert_eq!(scan.offset, buf.len() - 1, "scan did not resume");
+    }
+
+    /// A complete frame that arrived alongside an oversize pipelined tail
+    /// must still be delivered: the cap trips only once no complete
+    /// frame remains. (This is why the cap is checked after the scan,
+    /// not up front.)
+    #[test]
+    fn take_complete_frame_delivers_complete_frame_before_capping_tail() {
+        let mut buf = MllpFrame::wrap("OK");
+        buf.push(START_OF_BLOCK);
+        buf.extend([b'Y'; 200]);
+        let mut scan = FrameScanState::default();
+        let frame = take_complete_frame(&mut buf, 100, &mut scan)
+            .unwrap()
+            .unwrap();
+        assert_eq!(frame, MllpFrame::wrap("OK"));
+        let err = take_complete_frame(&mut buf, 100, &mut scan).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::MllpMessageTooLarge {
+                    limit: 100,
+                    actual: 201
+                }
+            ),
+            "unexpected: {err:?}"
+        );
+    }
+
+    /// SIT FIND-003 mirror: an 11 MB frame against the 10 MB default cap
+    /// with a 30 s read timeout must fail fast with `MllpMessageTooLarge`,
+    /// not burn the timeout in scan time and report a bare timeout.
+    #[tokio::test]
+    async fn test_inbound_oversize_frame_fails_fast_with_too_large() {
+        const CAP: usize = 10 * 1024 * 1024;
+        let payload = vec![b'X'; 11 * 1024 * 1024];
+        let framed = MllpFrame::wrap_bytes(&payload);
+
+        let config = MllpConfig::new()
+            .with_max_message_size(CAP)
+            .with_read_timeout(Duration::from_secs(30));
+        let server = MllpServer::bind_with_config("127.0.0.1:0", config)
+            .await
+            .unwrap();
+        let addr = server.local_addr().unwrap();
+        let server_task = tokio::spawn(async move {
+            let mut conn = server.accept().await.unwrap();
+            let started = std::time::Instant::now();
+            let err = conn.receive_message().await.unwrap_err();
+            (err, started.elapsed())
+        });
+
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        stream.write_all(&framed).await.unwrap();
+
+        let (err, elapsed) = server_task.await.unwrap();
+        assert!(
+            matches!(err, Error::MllpMessageTooLarge { limit: CAP, .. }),
+            "oversize frame misreported: {err:?}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "cap engaged after {} ms — scan regressed to O(n²)?",
+            elapsed.as_millis()
+        );
+    }
+
+    /// A read timeout with bytes already reassembled reports the buffered
+    /// count (stalled mid-frame sender), not a context-free timeout.
+    #[tokio::test]
+    async fn test_connection_mid_frame_timeout_reports_buffered_bytes() {
+        let partial = b"\x0BMSH|partial-no-terminator".to_vec();
+        let partial_len = partial.len();
+        let config = MllpConfig::new().with_read_timeout(Duration::from_millis(200));
+        let server = MllpServer::bind_with_config("127.0.0.1:0", config)
+            .await
+            .unwrap();
+        let addr = server.local_addr().unwrap();
+        let server_task = tokio::spawn(async move {
+            let mut conn = server.accept().await.unwrap();
+            conn.receive_message().await.unwrap_err()
+        });
+
+        // Hold the socket open: EOF would report truncation instead.
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        stream.write_all(&partial).await.unwrap();
+        let err = server_task.await.unwrap();
+        assert!(
+            matches!(err, Error::MllpReadTimeout { buffered, .. } if buffered == partial_len),
+            "unexpected: {err:?}"
+        );
+        assert!(
+            err.to_string()
+                .contains(&format!("{partial_len} bytes buffered")),
+            "unexpected: {err}"
+        );
+        drop(stream);
+    }
+
+    /// A read timeout with nothing received reports zero buffered bytes
+    /// (idle peer) — the other half of the mid-frame/idle distinction.
+    #[tokio::test]
+    async fn test_connection_idle_timeout_reports_zero_buffered() {
+        let config = MllpConfig::new().with_read_timeout(Duration::from_millis(200));
+        let server = MllpServer::bind_with_config("127.0.0.1:0", config)
+            .await
+            .unwrap();
+        let addr = server.local_addr().unwrap();
+        let server_task = tokio::spawn(async move {
+            let mut conn = server.accept().await.unwrap();
+            conn.receive_message().await.unwrap_err()
+        });
+
+        // Connect and stay silent with the socket held open.
+        let _stream = TcpStream::connect(addr).await.unwrap();
+        let err = server_task.await.unwrap();
+        assert!(
+            matches!(err, Error::MllpReadTimeout { buffered: 0, .. }),
+            "unexpected: {err:?}"
+        );
+    }
+
+    /// Client side of the mid-frame timeout: the buffered count is
+    /// reported here too.
+    #[tokio::test]
+    async fn test_client_mid_frame_timeout_reports_buffered_bytes() {
+        let partial = b"\x0BMSH|partial-no-terminator".to_vec();
+        let partial_len = partial.len();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_task = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            socket.write_all(&partial).await.unwrap();
+            // Hold the socket open past the client timeout.
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+
+        let mut client = MllpClient::connect_with_config(
+            &addr.to_string(),
+            MllpConfig::new().with_read_timeout(Duration::from_millis(200)),
+        )
+        .await
+        .unwrap();
+        let err = client.receive_message().await.unwrap_err();
+        assert!(
+            matches!(err, Error::MllpReadTimeout { buffered, .. } if buffered == partial_len),
+            "unexpected: {err:?}"
+        );
+
+        server_task.abort();
+        let _ = server_task.await;
+    }
+
+    /// Split read half: the timeout error carries the buffered count,
+    /// and the retained bytes still assemble once the rest arrives.
+    #[tokio::test]
+    async fn test_read_half_timeout_keeps_buffered_bytes() {
+        let text = "MSH|^~\\&|S|F|R|F|20240115||ADT^A01|T1|P|2.5\r";
+        let mut partial = vec![START_OF_BLOCK];
+        partial.extend_from_slice(text.as_bytes());
+        let partial_len = partial.len();
+
+        let config = MllpConfig::new().with_read_timeout(Duration::from_millis(200));
+        let server = MllpServer::bind_with_config("127.0.0.1:0", config)
+            .await
+            .unwrap();
+        let addr = server.local_addr().unwrap();
+        let server_task = tokio::spawn(async move {
+            let conn = server.accept().await.unwrap();
+            let (mut read_half, _write_half) = conn.into_split();
+            let err = read_half.receive_message().await.unwrap_err();
+            (err, read_half)
+        });
+
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        stream.write_all(&partial).await.unwrap();
+        let (err, mut read_half) = server_task.await.unwrap();
+        assert!(
+            matches!(err, Error::MllpReadTimeout { buffered, .. } if buffered == partial_len),
+            "unexpected: {err:?}"
+        );
+
+        // The rest of the frame arrives late: reassembly resumes where
+        // the timeout left off instead of losing the buffered bytes.
+        stream
+            .write_all(&[END_OF_BLOCK, CARRIAGE_RETURN])
+            .await
+            .unwrap();
+        let message = read_half.receive_message().await.unwrap();
+        assert_eq!(message.get_control_id(), Some("T1"));
+    }
+
+    /// A pipelined frame already buffered is delivered even after the
+    /// read-timeout window has passed: buffered frames never wait on
+    /// the timeout.
+    #[tokio::test]
+    async fn test_buffered_frame_survives_timeout_window() {
+        let config = MllpConfig::new().with_read_timeout(Duration::from_millis(50));
+        let server = MllpServer::bind_with_config("127.0.0.1:0", config)
+            .await
+            .unwrap();
+        let addr = server.local_addr().unwrap();
+
+        let server_task = tokio::spawn(async move {
+            let mut conn = server.accept().await.unwrap();
+            let first = conn.receive_message().await.unwrap();
+            // Sleep past the read-timeout window before the second
+            // receive: it must still be served from the buffer.
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let second = conn.receive_message().await.unwrap();
+            (first, second)
+        });
+
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        let mut both = MllpFrame::wrap(PIPELINED_MSG1);
+        both.extend_from_slice(&MllpFrame::wrap(PIPELINED_MSG2));
+        stream.write_all(&both).await.unwrap();
+
+        let (first, second) = server_task.await.unwrap();
+        assert_eq!(first.get_control_id(), Some("PIPE1"));
+        assert_eq!(second.get_control_id(), Some("PIPE2"));
     }
 }

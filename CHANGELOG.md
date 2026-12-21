@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+### Added
+
+- Distinct MLLP receive-path error variants in vyna-hl7-core, so downstream callers can stop matching on error wording: `Error::MllpMessageTooLarge { limit, actual }`, `Error::MllpReadTimeout { after, buffered }` (`buffered == 0` means an idle peer, `> 0` a stalled mid-frame sender; the bytes stay buffered for reassembly), and `Error::MllpTruncatedFrame { buffered }` for EOF mid-frame (clean EOF is still `Error::Network`)
+
+### Fixed
+
+- MLLP frame reassembly is linear, not O(n²): the end-of-frame scan now resumes where the previous socket read left off (`MllpClient`/`MllpConnection`/`MllpReadHalf`/`MllpCodec`), so a multi-megabyte frame no longer burns the read timeout in scan time before the size cap can engage (SIT FIND-003: an 11 MB frame against the 10 MB cap with a 30 s timeout failed fast instead of reporting a bare timeout)
+- `receive_message` delivers an already-buffered complete frame without arming the read timeout, and the timeout error carries the pending-buffer count instead of a context-free message
+- Outbound oversize sends now report `Error::MllpMessageTooLarge` (was `Error::Mllp`), matching the inbound variant
+
+### Changed
+
+- **Error variants:** MLLP read timeouts now surface as `Error::MllpReadTimeout` (was `Error::Network("Read timeout …")`), oversize frames as `Error::MllpMessageTooLarge` (was `Error::Mllp("… exceeds maximum size …")`), and EOF mid-frame as `Error::MllpTruncatedFrame` (was `Error::Mllp("… mid-frame …")`). Rendered messages keep the old key phrases (`exceeds maximum size`, `mid-frame`, `bytes buffered`), but callers matching on the old variants must update their matches
+
 ## [0.11.2] - 2026-10-27
 
 ### Added

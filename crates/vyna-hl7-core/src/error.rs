@@ -3,6 +3,8 @@
 //! This module provides detailed error types with location context
 //! for improved debugging of HL7 message processing issues.
 
+use std::time::Duration;
+
 use thiserror::Error;
 
 /// Result type alias for vyna_hl7 operations
@@ -78,6 +80,31 @@ pub enum Error {
     /// MLLP framing or session failure
     #[error("MLLP error: {0}")]
     Mllp(String),
+
+    /// MLLP frame larger than the configured limit (markers included).
+    ///
+    /// `limit` is the configured `max_message_size`; `actual` is the
+    /// offending complete-frame length when a terminator was found, else
+    /// the buffered byte count that tripped the cap.
+    #[error("MLLP message of {actual} bytes exceeds maximum size of {limit} bytes")]
+    MllpMessageTooLarge { limit: usize, actual: usize },
+
+    /// MLLP read timeout, carrying pending-buffer context.
+    ///
+    /// `buffered == 0` means the peer was idle (nothing received);
+    /// `buffered > 0` means the timeout fired mid-frame with that many
+    /// bytes already reassembled. The reassembled bytes stay buffered,
+    /// so frame reassembly resumes where the timeout left off.
+    #[error("MLLP read timeout after {after:?} with {buffered} bytes buffered")]
+    MllpReadTimeout { after: Duration, buffered: usize },
+
+    /// Peer closed the connection with a partial MLLP frame buffered.
+    ///
+    /// `buffered` counts the reassembled-but-incomplete bytes, mirroring
+    /// [`Error::MllpReadTimeout`]; a clean EOF with nothing pending is
+    /// still [`Error::Network`].
+    #[error("MLLP connection closed mid-frame with {buffered} bytes buffered (truncated frame)")]
+    MllpTruncatedFrame { buffered: usize },
 
     /// Network transport failure (I/O, TLS, or HTTP)
     #[error("Network error: {0}")]
@@ -477,5 +504,34 @@ mod tests {
         let enhanced = original.with_location(ErrorLocation::new().segment("MSH").field(9));
 
         assert!(enhanced.location().is_some());
+    }
+
+    #[test]
+    fn test_mllp_error_variants_render_context() {
+        let err = Error::MllpMessageTooLarge {
+            limit: 10,
+            actual: 26,
+        };
+        assert_eq!(
+            err.to_string(),
+            "MLLP message of 26 bytes exceeds maximum size of 10 bytes"
+        );
+
+        let err = Error::MllpReadTimeout {
+            after: Duration::from_secs(30),
+            buffered: 26,
+        };
+        assert!(err.to_string().contains("30s"), "unexpected: {err}");
+        assert!(
+            err.to_string().contains("26 bytes buffered"),
+            "unexpected: {err}"
+        );
+
+        let err = Error::MllpTruncatedFrame { buffered: 26 };
+        assert!(err.to_string().contains("mid-frame"), "unexpected: {err}");
+        assert!(
+            err.to_string().contains("26 bytes buffered"),
+            "unexpected: {err}"
+        );
     }
 }
