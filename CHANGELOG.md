@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-21
+
 ### Added
 
 - Distinct MLLP receive-path error variants in vyna-hl7-core, so downstream callers can stop matching on error wording: `Error::MllpMessageTooLarge { limit, actual }`, `Error::MllpReadTimeout { after, buffered }` (`buffered == 0` means an idle peer, `> 0` a stalled mid-frame sender; the bytes stay buffered for reassembly), and `Error::MllpTruncatedFrame { buffered }` for EOF mid-frame (clean EOF is still `Error::Network`)
