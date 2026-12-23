@@ -27,6 +27,7 @@
 - `MllpPool`: a send that is cancelled gives its place in the pool back. After `max_connections` of them the pool was blocked for good
 - `Poller` reads a new file with the path, size and time of one it has archived, quarantined or deleted; it was skipped
 - `FtpTransport` connects again after a command that timed out, was cancelled or lost its connection. The late reply was taken for the answer to the next command, so a file could be reported deleted that was not
+- `FtpTransport::delete` is an error when the server refuses and the file is still there. Reply 550 always counted as "no such file", so `Poller` took a file it may not delete for settled; it now reports the error and tries again, like SFTP
 - `Intake` accepts a BTS-1 or FTS-1 with spaces around the number, like the parser
 - `Batch::encode_with_separator` and `File::encode_with_separator` use the separator inside the messages too
 - A WebSocket response that its MSH-18 character set cannot hold is an error frame, not UTF-8 bytes

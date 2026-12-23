@@ -87,7 +87,7 @@ impl FtpConfig {
 /// Uploads go to a temp name and are renamed into place so pollers never see
 /// half-written files. Missing files/directories (FTP 550) behave like the
 /// filesystem transport: `list` on a missing dir is empty, `delete` of a
-/// missing file succeeds, `get`/`rename` of a missing file is invalid.
+/// missing file succeeds (550 for a file that is still listed is an error), `get`/`rename` of a missing file is invalid.
 pub struct FtpTransport {
     config: FtpConfig,
     stream: Option<AsyncFtpStream>,
@@ -95,6 +95,8 @@ pub struct FtpTransport {
     /// or was cancelled leaves its reply on the connection, where the next
     /// command would take it for its own.
     in_step: bool,
+    /// Closed by the caller, so not to be connected again.
+    closed: bool,
 }
 
 /// Run one command on the control connection, within the command timeout.
@@ -122,12 +124,17 @@ impl FtpTransport {
             config,
             stream: None,
             in_step: false,
+            closed: false,
         };
         transport.reconnect().await?;
         Ok(transport)
     }
 
+    /// Replace the control connection. The old one goes first: it must not
+    /// be used again if this fails, and servers limit connections.
     async fn reconnect(&mut self) -> Result<(), BatchError> {
+        self.in_step = false;
+        self.stream = None;
         let connect_timeout = self.config.connect_timeout;
         let mut addrs =
             tokio::time::timeout(connect_timeout, tokio::net::lookup_host(&self.config.addr))
@@ -158,19 +165,24 @@ impl FtpTransport {
     /// outstanding on the old. It counts as out of step until
     /// [`settle`](Self::settle), so a cancelled command is covered too.
     async fn stream(&mut self) -> Result<&mut AsyncFtpStream, BatchError> {
-        if self.stream.is_some() && !self.in_step {
+        if self.closed {
+            return Err(BatchError::NotConnected);
+        }
+        if !self.in_step {
             self.reconnect().await?;
         }
         self.in_step = false;
         self.stream.as_mut().ok_or(BatchError::NotConnected)
     }
 
-    /// Record whether the command that gave `result` got its reply.
+    /// Record whether the command that gave `result` got its reply. Any
+    /// error but a refusal by the server leaves that open.
     fn settle<T>(&mut self, result: &Result<T, BatchError>) {
-        self.in_step = !matches!(
-            result,
-            Err(BatchError::Timeout(_) | BatchError::Ftp(FtpError::ConnectionError(_)))
-        );
+        self.in_step = self.stream.is_some()
+            && matches!(
+                result,
+                Ok(_) | Err(BatchError::Ftp(FtpError::UnexpectedResponse(_)))
+            );
     }
 
     /// Create parent directories one level at a time, ignoring "already
@@ -491,7 +503,15 @@ impl FileTransport for FtpTransport {
         let remote = clean_remote(path)?;
         match command!(self, rm(&remote)) {
             Ok(()) => Ok(()),
-            Err(BatchError::Ftp(e)) if is_file_unavailable(&e) => Ok(()),
+            // 550 is the reply for a missing file, and for one that may not
+            // be deleted.
+            Err(BatchError::Ftp(e)) if is_file_unavailable(&e) => {
+                let parent = remote.rsplit_once('/').map_or("", |(parent, _)| parent);
+                if self.list(parent).await?.iter().any(|f| f.path == remote) {
+                    return Err(e.into());
+                }
+                Ok(())
+            }
             Err(e) => Err(e),
         }
     }
@@ -518,6 +538,7 @@ impl FileTransport for FtpTransport {
     }
 
     async fn close(&mut self) -> Result<(), BatchError> {
+        self.closed = true;
         if let Some(mut stream) = self.stream.take() {
             // With a reply outstanding, QUIT has none to wait for.
             if self.in_step {
@@ -822,6 +843,7 @@ mod tests {
             config: FtpConfig::new("127.0.0.1:1", "u", "p"),
             stream: None,
             in_step: false,
+            closed: false,
         }
     }
 
@@ -1017,5 +1039,63 @@ mod tests {
             ftp.delete("busy").await,
             Err(BatchError::NotConnected)
         ));
+    }
+    #[tokio::test]
+    async fn a_refused_login_does_not_bring_the_old_connection_back() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        // As above, but the server refuses the second login.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut connection = 0;
+            while let Ok((socket, _)) = listener.accept().await {
+                connection += 1;
+                let login: &[u8] = if connection == 2 {
+                    b"530 not now\r\n"
+                } else {
+                    b"230 in\r\n"
+                };
+                tokio::spawn(async move {
+                    let (reader, mut writer) = socket.into_split();
+                    let mut lines = BufReader::new(reader).lines();
+                    let _ = writer.write_all(b"220 fake\r\n").await;
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        let reply: &[u8] = match line.as_str() {
+                            "DELE slow" => {
+                                tokio::time::sleep(Duration::from_millis(600)).await;
+                                b"250 deleted\r\n"
+                            }
+                            "DELE busy" => b"450 busy\r\n",
+                            l if l.starts_with("USER") => b"331 password\r\n",
+                            l if l.starts_with("PASS") => login,
+                            l if l.starts_with("TYPE") => b"200 binary\r\n",
+                            _ => b"502 no\r\n",
+                        };
+                        if writer.write_all(reply).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+
+        let status = |result: Result<(), BatchError>| match result {
+            Err(BatchError::Ftp(FtpError::UnexpectedResponse(response))) => response.status,
+            other => panic!("got {other:?}"),
+        };
+        let config = FtpConfig::new(&addr.to_string(), "u", "p")
+            .with_command_timeout(Some(Duration::from_millis(400)));
+        let mut ftp = FtpTransport::connect(config).await.unwrap();
+        assert!(matches!(
+            ftp.delete("slow").await,
+            Err(BatchError::Timeout(_))
+        ));
+        assert_eq!(status(ftp.delete("busy").await), Status::NotLoggedIn);
+        // The third login is accepted, and `busy` is still busy.
+        assert_eq!(
+            status(ftp.delete("busy").await),
+            Status::RequestFileActionIgnored
+        );
     }
 }

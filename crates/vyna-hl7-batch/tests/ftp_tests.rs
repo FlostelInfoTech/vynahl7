@@ -154,3 +154,40 @@ async fn ftp_connection_refused_is_an_error() {
     let result = FtpTransport::connect(config).await;
     assert!(matches!(result, Err(BatchError::Ftp(_))));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_the_server_will_not_delete_is_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = std::env::temp_dir().join(format!("vyna-ftp-denied-{}", std::process::id()));
+    let inbox = root.join("inbox");
+    std::fs::create_dir_all(&inbox).unwrap();
+    std::fs::write(
+        inbox.join("a.hl7"),
+        b"MSH|^~\\&|A|B|||20240101||ADT^A01|M1|P|2.5\r",
+    )
+    .unwrap();
+    std::fs::set_permissions(&inbox, std::fs::Permissions::from_mode(0o555)).unwrap();
+    // Permissions do not bind root, so there would be nothing to test.
+    let writable = std::fs::write(inbox.join("probe"), b"").is_ok();
+
+    if !writable {
+        let addr = start_server(&root).await;
+        // The reply is 550, as for a file that does not exist.
+        let mut ftp = connect(addr).await;
+        let result = ftp.delete("inbox/a.hl7").await;
+        assert!(result.is_err(), "got {result:?}");
+        ftp.delete("inbox/missing.hl7").await.unwrap();
+
+        let mut poller = Poller::new(ftp)
+            .with_inbox("inbox")
+            .with_require_stable(false);
+        let report = poller.poll_once().await.unwrap();
+        assert_eq!(report.files.len(), 1);
+        assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    }
+
+    std::fs::set_permissions(&inbox, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+}
