@@ -73,21 +73,27 @@ fn render_themed_icon(dark: bool) -> Option<LogoData> {
 /// Render an SVG string to RGBA pixels
 fn render_svg_to_pixels(svg_data: &str, width: u32, height: u32) -> Option<LogoData> {
     // Create a font database with system fonts for text rendering
-    let mut fontdb = usvg::fontdb::Database::new();
-    fontdb.load_system_fonts();
+    let fonts = usvg::FontdbResolver::new(|| {
+        let mut fontdb = usvg::fontdb::Database::new();
+        fontdb.load_system_fonts();
 
-    // Set fallback fonts - use Arial which is available on Windows
-    fontdb.set_sans_serif_family("Arial");
-    fontdb.set_serif_family("Times New Roman");
+        // Set fallback fonts - use Arial which is available on Windows
+        fontdb.set_sans_serif_family("Arial");
+        fontdb.set_serif_family("Times New Roman");
+        fontdb
+    });
 
-    // Parse the SVG with font database in options
+    // Parse the SVG
     // Use Arial as default font family for any unresolved fonts
     let options = usvg::Options {
-        fontdb: std::sync::Arc::new(fontdb),
         font_family: "Arial".to_string(),
         ..Default::default()
     };
-    let tree = usvg::Tree::from_str(svg_data, &options).ok()?;
+    let resolvers = usvg::Resolvers {
+        font: &fonts,
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_str(svg_data, &options, &resolvers).ok()?;
 
     // Create a pixmap to render into
     let mut pixmap = tiny_skia::Pixmap::new(width, height)?;

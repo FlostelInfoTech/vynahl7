@@ -1172,8 +1172,29 @@ fn vxu_and_qry_composites_become_structure() {
         .what_department_data_code("LAB")
         .build()
         .unwrap();
-    assert_component(&qry, "QRD", 8, 0, "Smith");
-    assert_component(&qry, "QRD", 8, 1, "John");
+    assert_component(&qry, "QRD", 8, 0, "12345");
+    assert_component(&qry, "QRD", 8, 1, "Smith");
+    assert_component(&qry, "QRD", 8, 2, "John");
+}
+
+#[test]
+fn patient_names_are_text() {
+    use vyna_hl7_core::builders::{orm::OrmO01Builder, vxu::VxuV04Builder};
+
+    let (family, given) = ("Smith&Van^Dyk", "Ann~Lee");
+    let orm = OrmO01Builder::new(Version::V2_5)
+        .patient_name(family, given)
+        .build()
+        .unwrap();
+    let vxu = VxuV04Builder::new(Version::V2_5)
+        .patient_name(family, given)
+        .build()
+        .unwrap();
+    for message in [&orm, &vxu] {
+        assert_component(message, "PID", 5, 0, family);
+        assert_component(message, "PID", 5, 1, given);
+        assert!(message.encode().contains(r"Smith\T\Van\S\Dyk^Ann\R\Lee"));
+    }
 }
 
 #[test]

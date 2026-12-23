@@ -29,7 +29,7 @@ pub struct MedicationAdministration {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
 
-    pub status: String, // in-progress | on-hold | completed | entered-in-error | stopped
+    pub status: String, // in-progress | on-hold | completed | entered-in-error | stopped | unknown
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub medication_codeable_concept: Option<CodeableConcept>,

@@ -111,8 +111,7 @@ impl OrmO01Builder {
         pid.add_field(Field::from_value(""));
 
         if let Some((family, given)) = &self.patient_name {
-            let name = format!("{}^{}", family, given);
-            pid.add_field(Field::from_delimited(&name));
+            pid.add_field(super::name_field(family, given));
         } else {
             pid.add_field(Field::from_value(""));
         }

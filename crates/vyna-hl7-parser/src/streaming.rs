@@ -41,14 +41,13 @@
 //! ```
 
 use vyna_hl7_core::delimiters::Delimiters;
-use vyna_hl7_core::encoding::Encoding;
 use vyna_hl7_core::error::{Error, ErrorLocation, Result};
-use vyna_hl7_core::field::{Component, Field, Repetition, SubComponent};
+use vyna_hl7_core::field::{Component, Field, Repetition};
 use vyna_hl7_core::message::Message;
 use vyna_hl7_core::segment::Segment;
 
-use crate::config::{ParseResult, ParseWarning, ParserConfig, WarningCode};
-use crate::truncate_id;
+use crate::config::{ParseResult, ParseWarning, ParserConfig};
+use crate::{decode_subcomponent, in_segment};
 
 /// Events emitted by the streaming parser
 #[derive(Debug, Clone)]
@@ -204,7 +203,8 @@ impl<'a> StreamingParser<'a> {
         let sep_len = field_sep.len_utf8();
         let enc_start = 3 + sep_len;
         let after_sep = after_msh.strip_prefix(field_sep).unwrap_or("");
-        let encoding_chars = match after_sep.get(..4) {
+        let enc_len = crate::encoding_characters_end(line, field_sep).saturating_sub(4);
+        let encoding_chars = match after_sep.get(..enc_len) {
             Some(s) => s,
             None => {
                 return Some(Err(Error::parse_at(
@@ -236,7 +236,7 @@ impl<'a> StreamingParser<'a> {
         self.delimiters = Some(delimiters);
         self.current_segment_id = Some("MSH");
         self.current_field_index = 0;
-        self.field_position = enc_start + 4; // After MSH + field sep + encoding chars
+        self.field_position = enc_start + enc_len; // After MSH + field sep + encoding chars
         self.msh_sep = Some(msh_sep);
         self.msh_enc = Some(encoding_chars);
         self.state = ParserState::InMsh;
@@ -245,8 +245,9 @@ impl<'a> StreamingParser<'a> {
         Some(Ok(SegmentEvent::Delimiters { delimiters }))
     }
 
-    /// Parse MSH fields (special handling for field separator)
+    /// Parse the fields of a header segment (special handling for field separator)
     fn parse_msh_field(&mut self) -> Option<Result<SegmentEvent<'a>>> {
+        let id = self.current_segment_id.unwrap_or("MSH");
         let line = self.lines[self.line_index];
         let (Some(delims), Some(msh_sep), Some(msh_enc)) =
             (self.delimiters.as_ref(), self.msh_sep, self.msh_enc)
@@ -261,7 +262,7 @@ impl<'a> StreamingParser<'a> {
         if self.current_field_index == 0 {
             self.current_field_index = 1;
             return Some(Ok(SegmentEvent::Start {
-                id: "MSH",
+                id,
                 line: self.current_line,
             }));
         }
@@ -304,7 +305,7 @@ impl<'a> StreamingParser<'a> {
             self.state = ParserState::BetweenSegments;
             self.line_index += 1;
             self.current_line += 1;
-            return Some(Ok(SegmentEvent::End { id: "MSH" }));
+            return Some(Ok(SegmentEvent::End { id }));
         }
 
         let remaining = match line.get(self.field_position..) {
@@ -356,7 +357,7 @@ impl<'a> StreamingParser<'a> {
             self.state = ParserState::BetweenSegments;
             self.line_index += 1;
             self.current_line += 1;
-            return Some(Ok(SegmentEvent::End { id: "MSH" }));
+            return Some(Ok(SegmentEvent::End { id }));
         }
 
         // Find the next field separator
@@ -436,11 +437,14 @@ impl<'a> StreamingParser<'a> {
         let segment_id = &line[..id_end];
         if id_len != 3 {
             return Some(Err(Error::parse_at(
-                format!(
-                    "Segment ID must be 3 characters, got {} ('{}')",
-                    id_len,
-                    truncate_id(segment_id)
-                ),
+                format!("Segment ID must be 3 characters, got {id_len}"),
+                ErrorLocation::new().line(self.current_line),
+            )));
+        }
+
+        if segment_id.bytes().any(|b| b.is_ascii_lowercase()) {
+            return Some(Err(Error::parse_at(
+                crate::LOWER_CASE_ID,
                 ErrorLocation::new().line(self.current_line),
             )));
         }
@@ -448,22 +452,24 @@ impl<'a> StreamingParser<'a> {
         let after_id = &line[id_end..];
         if !(after_id.is_empty() || after_id.starts_with(delims.field_separator)) {
             return Some(Err(Error::parse_at(
-                format!(
-                    "Expected field separator after segment ID, got '{}'",
-                    after_id.chars().next().unwrap_or(' ')
-                ),
+                "Expected field separator after segment ID",
                 ErrorLocation::new().line(self.current_line),
             )));
         }
 
-        if segment_id == "MSH" {
-            // Non-first MSH keeps MSH-1/2 handling: MSH-1/2 come
-            // from the message delimiters and content starts
-            // after the encoding characters.
+        if crate::header_id(line).is_some() {
+            if !crate::repeats_delimiters(line.trim_end(), delims) {
+                return Some(Err(Error::parse_at(
+                    crate::OTHER_DELIMITERS,
+                    ErrorLocation::new().line(self.current_line),
+                )));
+            }
+            // A header after the first: fields 1-2 come from the message
+            // delimiters and content starts after the encoding characters.
             let sep_len = delims.field_separator.len_utf8();
             self.current_segment_id = Some(segment_id);
             self.current_field_index = 1;
-            self.field_position = id_end + sep_len + 4;
+            self.field_position = id_end + sep_len + delims.encoding_characters().len();
             self.state = ParserState::InMsh;
             return Some(Ok(SegmentEvent::Start {
                 id: segment_id,
@@ -645,9 +651,9 @@ impl StreamingMessageBuilder {
                 // Parse field and add to segment
                 let delims = self.delimiters;
                 if let (Some(seg), Some(delims)) = (&mut self.current_segment, delims.as_ref()) {
-                    // MSH-1/MSH-2 hold raw delimiter characters, never
+                    // Header fields 1-2 hold raw delimiter characters, never
                     // escape-encoded data (mirrors the regular parser).
-                    let field = if seg.id == "MSH" && index <= 2 {
+                    let field = if seg.is_header() && index <= 2 {
                         Field::from_value(value)
                     } else {
                         Self::parse_field_static(value, delims, &self.config, &mut self.warnings)?
@@ -723,29 +729,6 @@ impl StreamingMessageBuilder {
     }
 }
 
-/// Decode one subcomponent, preserving undecodable escapes as literal
-/// text when `config.preserve_invalid_escapes` is set (mirroring the
-/// batch parser); otherwise undecodable escapes are hard errors.
-fn decode_subcomponent(
-    value: &str,
-    delims: &Delimiters,
-    config: &ParserConfig,
-    warnings: &mut Vec<ParseWarning>,
-) -> Result<SubComponent> {
-    match Encoding::decode(value, delims) {
-        Ok(decoded) => Ok(SubComponent::new(decoded)),
-        Err(e) if config.preserve_invalid_escapes => {
-            warnings.push(ParseWarning {
-                location: 0,
-                message: format!("Invalid escape sequence preserved as literal text: {e}"),
-                code: WarningCode::InvalidEscape,
-            });
-            Ok(SubComponent::new(value))
-        }
-        Err(e) => Err(e),
-    }
-}
-
 impl Default for StreamingMessageBuilder {
     fn default() -> Self {
         Self::new()
@@ -773,9 +756,13 @@ pub fn parse_streaming_with_config(
     let mut parser = StreamingParser::new(input);
     let mut builder = StreamingMessageBuilder::with_config(config.clone());
 
+    let mut segment = 0;
     while let Some(event_result) = parser.next_event() {
         let event = event_result?;
-        builder.process_event(event)?;
+        segment += usize::from(matches!(event, SegmentEvent::Start { .. }));
+        builder
+            .process_event(event)
+            .map_err(|e| in_segment(e, segment))?;
     }
 
     let result = builder.finish_with_warnings();
@@ -819,6 +806,7 @@ pub fn process_with_handler_with_config<H: SegmentHandler>(
     let mut current_segment: Option<Segment> = None;
     let mut delimiters: Option<Delimiters> = None;
     let mut warnings = Vec::new();
+    let mut segment = 0;
 
     while let Some(event_result) = parser.next_event() {
         let event = event_result?;
@@ -833,15 +821,17 @@ pub fn process_with_handler_with_config<H: SegmentHandler>(
                     handler.handle_segment(&seg)?;
                 }
                 current_segment = Some(Segment::new(id));
+                segment += 1;
             }
             SegmentEvent::Field { index, value } => {
                 if let (Some(seg), Some(delims)) = (&mut current_segment, &delimiters) {
-                    // MSH-1/MSH-2 hold raw delimiter characters, never
+                    // Header fields 1-2 hold raw delimiter characters, never
                     // escape-encoded data (mirrors the regular parser).
-                    let field = if seg.id == "MSH" && index <= 2 {
+                    let field = if seg.is_header() && index <= 2 {
                         Field::from_value(value)
                     } else {
-                        parse_field_with_delimiters(value, delims, config, &mut warnings)?
+                        parse_field_with_delimiters(value, delims, config, &mut warnings)
+                            .map_err(|e| in_segment(e, segment))?
                     };
                     seg.add_field(field);
                 }
@@ -900,6 +890,7 @@ fn parse_field_with_delimiters(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::WarningCode;
     use crate::parse_message_with_config;
 
     fn invalid_escape_message() -> &'static str {
@@ -1207,14 +1198,15 @@ mod tests {
     }
 
     #[test]
-    fn test_streaming_long_segment_id_truncated_like_strict() {
+    fn test_streaming_long_segment_id_not_quoted_like_strict() {
         let long_id = "A".repeat(200);
         let hl7 = format!("MSH|^~\\&|APP\r{long_id}|x\r");
         let stream_err = parse_streaming(&hl7).unwrap_err().to_string();
-        assert!(!stream_err.contains(&long_id), "must not echo full id");
-        assert!(stream_err.contains("200 chars total"), "{stream_err}");
+        assert!(!stream_err.contains("AAA"), "must not echo the id");
+        assert!(stream_err.contains("got 200"), "{stream_err}");
         let strict_err = crate::parse_message(&hl7).unwrap_err().to_string();
-        assert!(strict_err.contains("200 chars total"), "{strict_err}");
+        assert!(!strict_err.contains("AAA"), "{strict_err}");
+        assert!(strict_err.contains("got 200"), "{strict_err}");
     }
 
     #[test]

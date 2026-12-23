@@ -124,9 +124,9 @@ impl XmlEncoder {
 
     /// Derive quick-xml's (indent character, repeat count) from the
     /// configured indentation unit.
-    fn indent_params(indent: &str) -> (u8, usize) {
-        let char = indent.bytes().next().unwrap_or(b' ');
-        (char, indent.len().max(1))
+    fn indent_params(indent: &str) -> (char, usize) {
+        let char = indent.chars().next().unwrap_or(' ');
+        (char, indent.chars().count().max(1))
     }
 
     /// Build a text event, escaping unless configured otherwise.

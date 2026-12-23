@@ -21,7 +21,7 @@
           "data_type": "ST",
           "required": true,
           "repeating": false,
-          "max_length": 4
+          "max_length": 5
         },
         "3": {
           "name": "Sending Application",

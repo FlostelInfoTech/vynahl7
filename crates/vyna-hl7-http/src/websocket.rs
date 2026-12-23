@@ -396,13 +396,12 @@ async fn process_inbound(
 
             publish_incoming(config, conn_id, &text);
 
-            match (config.handler)(hl7_msg) {
-                Ok(response) => {
-                    // Best effort: fall back to UTF-8 when the
-                    // response cannot be encoded as declared.
-                    let response_bytes = response
-                        .encode_bytes()
-                        .unwrap_or_else(|_| response.encode().into_bytes());
+            // A response that its declared character set cannot hold is an
+            // error: other bytes would be read as different text.
+            let encoded = (config.handler)(hl7_msg)
+                .and_then(|response| response.encode_bytes().map_err(crate::Error::from));
+            match encoded {
+                Ok(response_bytes) => {
                     let _ = sender.send(WsMessage::Binary(response_bytes.into())).await;
                 }
                 Err(_e) => {
@@ -1057,5 +1056,30 @@ mod tests {
             }
             other => panic!("unexpected reply: {other:?}"),
         }
+
+        // 6. A response that its MSH-18 cannot hold -> error text, not
+        // bytes in another character set.
+        let handler: WsMessageHandler = Arc::new(|_| {
+            Ok(parse_message(
+                "MSH|^~\\&|S|A|R|F|20240101||ACK|2|P|2.5||||||8859/1\rMSA|AA|1|\u{4E00}",
+            )?)
+        });
+        let app = Router::new()
+            .route("/ws", get(websocket_handler))
+            .with_state(WebSocketConfig::new(handler));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let (mut ws, _) = connect_async(format!("ws://{addr}/ws")).await.unwrap();
+        ws.send(TMessage::Binary(valid.to_vec().into()))
+            .await
+            .unwrap();
+        let reply = ws.next().await.unwrap().unwrap();
+        assert!(
+            matches!(&reply, TMessage::Text(t) if t.as_str().contains("Error processing")),
+            "unexpected reply: {reply:?}"
+        );
     }
 }

@@ -44,7 +44,12 @@ impl ProcedureConverter {
     /// * `pr1_index` - 0-based index (0 = first PR1, 1 = second PR1, etc.)
     pub fn convert_single(message: &Message, pr1_index: usize) -> ConversionResult<Procedure> {
         let terser = Terser::new(message);
-        let mut procedure = Procedure::new("completed".to_string());
+        // PR1-20: Procedure Action Code. A deleted record tells of no procedure.
+        let status = match terser.get(&format!("PR1({})-20", pr1_index + 1)) {
+            Ok(Some("D")) => "entered-in-error",
+            _ => "completed",
+        };
+        let mut procedure = Procedure::new(status.to_string());
 
         // PR1-3: Procedure Code
         let code_path = if pr1_index == 0 {
@@ -159,7 +164,7 @@ impl ProcedureConverter {
     /// `YYYYMMDDHHMM` keeps its minutes (`YYYY-MM-DDTHH:MM`) and a
     /// trailing HL7 zone (`±HHMM`) is preserved as `±HH:MM`.
     /// Validated fractional seconds are kept as `.digits`.
-    fn convert_datetime(datetime: &str) -> ConversionResult<String> {
+    pub(super) fn convert_datetime(datetime: &str) -> ConversionResult<String> {
         let (stem, offset) = split_hl7_offset(datetime);
         let zone = offset.as_deref().unwrap_or("");
         // Byte-slice checks on `[u8]` never split a char boundary, and an
@@ -420,5 +425,22 @@ mod tests {
             ProcedureConverter::convert_coding_system("I10P"),
             "http://hl7.org/fhir/sid/icd-10-pcs"
         );
+    }
+
+    #[test]
+    fn deleted_procedure_is_entered_in_error() {
+        let status = |action: &str| {
+            let message = parse_message(&format!(
+                "MSH|^~\\&|A|B|C|D|20240315||ADT^A01|1|P|2.5\rPID|1||12345\r\
+                 PR1|1||44950^Appendectomy^C4||20240315{}{action}",
+                "|".repeat(15)
+            ))
+            .unwrap();
+            ProcedureConverter::convert_all(&message).unwrap()[0]
+                .status
+                .clone()
+        };
+        assert_eq!(status("D"), "entered-in-error");
+        assert_eq!(status("A"), "completed");
     }
 }

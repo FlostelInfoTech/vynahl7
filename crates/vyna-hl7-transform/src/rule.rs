@@ -204,8 +204,9 @@ impl TransformationRule {
         // occurrence, a field with an optional repetition, then optional
         // component/subcomponent indices.
         static PATH_RE: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
-        let compiled = PATH_RE
-            .get_or_init(|| regex::Regex::new(r"^[A-Z]{2,3}(\(\d+\))?-\d+(\(\d+\))?(-\d+)*$").ok());
+        let compiled = PATH_RE.get_or_init(|| {
+            regex::Regex::new(r"^[A-Z][A-Z0-9]{1,2}(\(\d+\))?-\d+(\(\d+\))?(-\d+)*$").ok()
+        });
         compiled.as_ref().is_some_and(|re| re.is_match(path))
     }
 }
@@ -377,5 +378,24 @@ mod tests {
         assert_eq!(ctx.get_data("key1"), Some(&"value1".to_string()));
         assert_eq!(ctx.get_data("key2"), Some(&"value2".to_string()));
         assert_eq!(ctx.get_data("key3"), None);
+    }
+
+    #[test]
+    fn segment_ids_with_digits_are_valid_paths() {
+        for path in [
+            "PV1-3",
+            "IN1(2)-4",
+            "NK1-2-1",
+            "PV1-7(2)-1-1",
+            "ZA1-1",
+            "PID-3",
+        ] {
+            let rule = TransformationRule::new(path, path);
+            assert!(rule.validate().is_ok(), "{path}");
+        }
+        for path in ["1PV-3", "PV1", "PV-", "pv1-3", "PIDX-3", "PV1-3-"] {
+            let rule = TransformationRule::new(path, "PID-3");
+            assert!(rule.validate().is_err(), "{path}");
+        }
     }
 }

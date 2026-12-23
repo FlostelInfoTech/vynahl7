@@ -98,10 +98,11 @@ impl SettledKey {
 /// Delivery is at-least-once: consumed content is always returned in the
 /// report even when settling fails (see [`PollReport::errors`]), and files
 /// that fail to download or settle stay unsettled for retry. A redrop at an
-/// already-consumed path is treated as a new file when its size or mtime
-/// differs.
+/// already-consumed path is a new file when the consumed one was archived,
+/// quarantined or deleted, or when its size or mtime differs.
 ///
-/// Same-second, same-size redrops are a known blind spot: FTP/SFTP
+/// Same-second, same-size redrops over a file left in place are a known
+/// blind spot: FTP/SFTP
 /// timestamps have 1-second granularity, so a redrop that lands within
 /// the same second with the same byte count keeps the consumed key and
 /// is not reprocessed. Content-aware redetection would require
@@ -320,8 +321,12 @@ impl<T: FileTransport> Poller<T> {
                 });
                 return;
             }
+            self.seen_stability.remove(&entry.path);
+        } else {
+            // Only a file that is still there has to be remembered: one
+            // with the same key after a move is a new file.
+            self.settled.insert(SettledKey::of(entry));
         }
-        self.settled.insert(SettledKey::of(entry));
         report.skipped.push(SkippedFile {
             path: entry.path.clone(),
             reason,
@@ -507,10 +512,12 @@ impl<T: FileTransport> Poller<T> {
                     }
                 }
             } else {
+                // Left in place: remember it, so it is not read again. A
+                // file with the key of a moved or deleted one is new.
+                self.settled.insert(SettledKey::of(&entry));
                 true
             };
             if settled {
-                self.settled.insert(SettledKey::of(&entry));
                 self.seen_stability.remove(&entry.path);
             }
         }
@@ -1171,6 +1178,68 @@ mod tests {
         assert!(report.files.is_empty());
         assert_eq!(report.skipped.len(), 1);
         assert_eq!(report.skipped[0].path, "inbox/a.hl7");
+
+        tokio::fs::remove_dir_all(&dir).await.unwrap();
+    }
+
+    /// Drop `content` at `path` with a fixed modification time.
+    async fn drop_file(dir: &std::path::Path, path: &str, content: &[u8]) {
+        let mut t = FilesystemTransport::open(dir).unwrap();
+        t.put(path, content).await.unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(dir.join(path))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_new_file_with_the_key_of_a_moved_one_is_read() {
+        // Same path, size and modification time as the file before it,
+        // which has left the inbox: a different message.
+        for archive in [true, false] {
+            let dir = scratch_dir();
+            let first = MSH.to_string();
+            let second = MSH.replace("|M1|", "|M2|");
+            assert_eq!(first.len(), second.len());
+            let mut poller = Poller::new(FilesystemTransport::open(&dir).unwrap())
+                .with_inbox("inbox")
+                .with_require_stable(false);
+            if archive {
+                poller = poller.with_archive_dir("archive");
+            }
+
+            drop_file(&dir, "inbox/a.hl7", first.as_bytes()).await;
+            assert_eq!(poller.poll_once().await.unwrap().files.len(), 1);
+            drop_file(&dir, "inbox/a.hl7", second.as_bytes()).await;
+            let report = poller.poll_once().await.unwrap();
+            assert_eq!(
+                report.files.len(),
+                1,
+                "archive={archive}: {:?}",
+                report.skipped
+            );
+            assert_eq!(report.files[0].bytes, second.as_bytes());
+
+            tokio::fs::remove_dir_all(&dir).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_file_with_the_key_of_a_quarantined_one_is_read() {
+        let dir = scratch_dir();
+        let broken = vec![b'x'; MSH.len()];
+        let mut poller = Poller::new(FilesystemTransport::open(&dir).unwrap())
+            .with_inbox("inbox")
+            .with_error_dir("error")
+            .with_require_stable(false);
+
+        drop_file(&dir, "inbox/a.hl7", &broken).await;
+        assert!(poller.poll_once().await.unwrap().files.is_empty());
+        drop_file(&dir, "inbox/a.hl7", MSH.as_bytes()).await;
+        let report = poller.poll_once().await.unwrap();
+        assert_eq!(report.files.len(), 1, "{:?}", report.skipped);
 
         tokio::fs::remove_dir_all(&dir).await.unwrap();
     }

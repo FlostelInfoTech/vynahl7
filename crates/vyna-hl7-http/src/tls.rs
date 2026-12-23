@@ -1015,6 +1015,7 @@ hd6+cELw2ZXCriD/uuHnPQ==
     /// feature ever drops off, the test fails to COMPILE rather than
     /// passing over a single-provider build.
     #[test]
+    #[allow(deprecated)] // `ring` on purpose
     fn tls_constructors_build_under_dual_providers() {
         // Compile guards: both providers must be present for this test to
         // mean anything. (Values unused — only their existence matters.)

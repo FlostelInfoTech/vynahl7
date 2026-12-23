@@ -21,6 +21,7 @@ pub const DEFAULT_SUBCOMPONENT_SEPARATOR: char = '&';
 /// - Repetition separator: `~` (separates repeated fields)
 /// - Escape character: `\` (used for escape sequences)
 /// - Subcomponent separator: `&` (separates subcomponents within a component)
+/// - Truncation character: `#` (optional, HL7 v2.7 on)
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Delimiters {
@@ -34,6 +35,10 @@ pub struct Delimiters {
     pub escape_character: char,
     /// Separates subcomponents within a component (MSH-2, fourth character)
     pub subcomponent_separator: char,
+    /// Marks a truncated value (MSH-2, optional fifth character). It is kept
+    /// and written back; it separates and escapes nothing
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub truncation_character: Option<char>,
 }
 
 impl Default for Delimiters {
@@ -44,6 +49,7 @@ impl Default for Delimiters {
             repetition_separator: DEFAULT_REPETITION_SEPARATOR,
             escape_character: DEFAULT_ESCAPE_CHARACTER,
             subcomponent_separator: DEFAULT_SUBCOMPONENT_SEPARATOR,
+            truncation_character: None,
         }
     }
 }
@@ -56,18 +62,19 @@ impl Delimiters {
 
     /// Create delimiters from MSH-2 encoding characters
     ///
-    /// MSH-2 contains 4 characters in order:
+    /// MSH-2 contains 4 or 5 characters in order:
     /// 1. Component separator (^)
     /// 2. Repetition separator (~)
     /// 3. Escape character (\)
     /// 4. Subcomponent separator (&)
+    /// 5. Truncation character (#), optional
     ///
     /// The field separator is always from MSH-1 (typically |)
     pub fn from_encoding_characters(field_sep: char, encoding_chars: &str) -> Result<Self> {
         let chars: Vec<char> = encoding_chars.chars().collect();
-        if chars.len() != 4 {
+        if !matches!(chars.len(), 4 | 5) {
             return Err(Error::InvalidDelimiters(format!(
-                "Encoding characters must be exactly 4 characters, got {}",
+                "Encoding characters must be 4 or 5 characters, got {}",
                 chars.len()
             )));
         }
@@ -79,6 +86,7 @@ impl Delimiters {
             repetition_separator: chars[1],
             escape_character: chars[2],
             subcomponent_separator: chars[3],
+            truncation_character: chars.get(4).copied(),
         };
 
         delims.validate()?;
@@ -87,33 +95,39 @@ impl Delimiters {
 
     /// Get encoding characters as a string (MSH-2 format)
     pub fn encoding_characters(&self) -> String {
-        format!(
-            "{}{}{}{}",
-            self.component_separator,
-            self.repetition_separator,
-            self.escape_character,
-            self.subcomponent_separator
-        )
+        [
+            Some(self.component_separator),
+            Some(self.repetition_separator),
+            Some(self.escape_character),
+            Some(self.subcomponent_separator),
+            self.truncation_character,
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// Validate delimiter rules: ASCII-only and unique
     ///
     /// HL7 delimiters must be single-byte ASCII characters: header
     /// framing reads MSH-1/MSH-2 at byte offsets, so multibyte
-    /// separators would corrupt parsing. All five must also differ.
+    /// separators would corrupt parsing. All of them must also differ.
     pub fn validate(&self) -> Result<()> {
-        let chars = [
-            self.field_separator,
-            self.component_separator,
-            self.repetition_separator,
-            self.escape_character,
-            self.subcomponent_separator,
-        ];
+        let chars: Vec<char> = std::iter::once(self.field_separator)
+            .chain(self.encoding_characters().chars())
+            .collect();
 
         for &c in &chars {
             if !c.is_ascii() {
                 return Err(Error::InvalidDelimiters(format!(
                     "Delimiter characters must be ASCII, got {c:?}"
+                )));
+            }
+            // A line break ends the segment, and a letter or digit is also
+            // one of the data and of the escape sequences.
+            if !c.is_ascii_punctuation() {
+                return Err(Error::InvalidDelimiters(format!(
+                    "Delimiter characters must be punctuation, got {c:?}"
                 )));
             }
         }
@@ -158,6 +172,20 @@ mod tests {
         assert_eq!(delims.repetition_separator, '~');
         assert_eq!(delims.escape_character, '\\');
         assert_eq!(delims.subcomponent_separator, '&');
+    }
+
+    #[test]
+    fn a_truncation_character_is_kept_and_checked() {
+        let delims = Delimiters::from_encoding_characters('|', "^~\\&#").unwrap();
+        assert_eq!(delims.truncation_character, Some('#'));
+        assert_eq!(delims.encoding_characters(), "^~\\&#");
+        assert!(!delims.is_delimiter('#'));
+        for bad in ["^\r\\&", "^~E&", "^ \\&", "^~\\&|", "^~\\&é", "^~\\&#$"] {
+            assert!(
+                Delimiters::from_encoding_characters('|', bad).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

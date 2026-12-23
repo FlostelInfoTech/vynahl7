@@ -703,8 +703,8 @@ fn convert_message_to_json(message: &Message) -> Value {
 
 /// Render one field for human/JSON display.
 ///
-/// MSH-1 (field separator) and MSH-2 (encoding characters) hold raw
-/// delimiter characters, so they use the stored value instead of
+/// Fields 1 (field separator) and 2 (encoding characters) of MSH, BHS and
+/// FHS hold raw delimiter characters, so they use the stored value instead of
 /// `encode()`, which would escape them (`|` becomes `\F\`).
 fn display_field_value(
     seg_id: &str,
@@ -712,7 +712,7 @@ fn display_field_value(
     field: &Field,
     delimiters: &Delimiters,
 ) -> String {
-    if seg_id == "MSH" && field_num <= 2 {
+    if matches!(seg_id, "MSH" | "BHS" | "FHS") && field_num <= 2 {
         field.value().unwrap_or("").to_string()
     } else {
         field.encode(delimiters)
@@ -1320,5 +1320,14 @@ mod tests {
         // Short and empty inputs never panic the prefix check.
         assert!(parse_send_target("mllp:/").is_none());
         assert!(parse_send_target("").is_none());
+    }
+
+    #[test]
+    fn batch_header_delimiters_are_shown_raw() {
+        let delimiters = Delimiters::default();
+        for id in ["MSH", "BHS", "FHS"] {
+            let field = Field::from_value("^~\\&");
+            assert_eq!(display_field_value(id, 2, &field, &delimiters), "^~\\&");
+        }
     }
 }

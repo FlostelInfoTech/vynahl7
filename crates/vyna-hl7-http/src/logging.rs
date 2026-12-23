@@ -8,7 +8,7 @@ use axum::{extract::Request, http::StatusCode, middleware::Next, response::Respo
 #[cfg(feature = "logging")]
 use std::time::Instant;
 #[cfg(feature = "logging")]
-use tracing::{debug, error, info, warn};
+use tracing::{Instrument, debug, error, info, warn};
 #[cfg(feature = "logging")]
 use uuid::Uuid;
 
@@ -49,58 +49,62 @@ pub async fn logging_middleware(request: Request, next: Next) -> Response {
         path = %uri.path(),
     );
 
-    let _enter = span.enter();
+    // Not `span.enter()`: the guard would stay entered while the request
+    // waits, and put its correlation id on what other requests log.
+    async move {
+        info!(
+            correlation_id = %correlation_id,
+            method = %method,
+            uri = %uri,
+            "Incoming HTTP request"
+        );
 
-    info!(
-        correlation_id = %correlation_id,
-        method = %method,
-        uri = %uri,
-        "Incoming HTTP request"
-    );
+        // Process the request
+        let response = next.run(request).await;
 
-    // Process the request
-    let response = next.run(request).await;
+        let duration = start.elapsed();
+        let status = response.status();
 
-    let duration = start.elapsed();
-    let status = response.status();
+        // Log based on status code
+        match status {
+            StatusCode::OK | StatusCode::CREATED | StatusCode::ACCEPTED => {
+                info!(
+                    correlation_id = %correlation_id,
+                    status = %status.as_u16(),
+                    duration_ms = %duration.as_millis(),
+                    "HTTP request completed successfully"
+                );
+            }
+            status if status.is_client_error() => {
+                warn!(
+                    correlation_id = %correlation_id,
+                    status = %status.as_u16(),
+                    duration_ms = %duration.as_millis(),
+                    "HTTP request failed with client error"
+                );
+            }
+            status if status.is_server_error() => {
+                error!(
+                    correlation_id = %correlation_id,
+                    status = %status.as_u16(),
+                    duration_ms = %duration.as_millis(),
+                    "HTTP request failed with server error"
+                );
+            }
+            _ => {
+                debug!(
+                    correlation_id = %correlation_id,
+                    status = %status.as_u16(),
+                    duration_ms = %duration.as_millis(),
+                    "HTTP request completed"
+                );
+            }
+        }
 
-    // Log based on status code
-    match status {
-        StatusCode::OK | StatusCode::CREATED | StatusCode::ACCEPTED => {
-            info!(
-                correlation_id = %correlation_id,
-                status = %status.as_u16(),
-                duration_ms = %duration.as_millis(),
-                "HTTP request completed successfully"
-            );
-        }
-        status if status.is_client_error() => {
-            warn!(
-                correlation_id = %correlation_id,
-                status = %status.as_u16(),
-                duration_ms = %duration.as_millis(),
-                "HTTP request failed with client error"
-            );
-        }
-        status if status.is_server_error() => {
-            error!(
-                correlation_id = %correlation_id,
-                status = %status.as_u16(),
-                duration_ms = %duration.as_millis(),
-                "HTTP request failed with server error"
-            );
-        }
-        _ => {
-            debug!(
-                correlation_id = %correlation_id,
-                status = %status.as_u16(),
-                duration_ms = %duration.as_millis(),
-                "HTTP request completed"
-            );
-        }
+        response
     }
-
-    response
+    .instrument(span)
+    .await
 }
 
 /// Initialize the logging system with a default configuration
@@ -341,5 +345,33 @@ mod tests {
         assert!(try_init_logging().is_err());
         assert!(try_init_logging_pretty().is_err());
         assert!(try_init_logging_compact().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_waiting_request_does_not_leave_its_span_open() {
+        use axum::{Router, body::Body, routing::get};
+        use std::sync::Arc;
+        use tower::ServiceExt;
+
+        let subscriber = tracing_subscriber::registry();
+        let _default = tracing::subscriber::set_default(subscriber);
+
+        let seen = Arc::new(std::sync::Mutex::new(None));
+        let in_handler = seen.clone();
+        let handler = move || async move {
+            let name = tracing::Span::current().metadata().map(|m| m.name());
+            *in_handler.lock().unwrap() = name;
+            std::future::pending::<()>().await;
+        };
+        let app = Router::new()
+            .route("/", get(handler))
+            .layer(axum::middleware::from_fn(logging_middleware));
+        let mut call = tokio_test::task::spawn(app.oneshot(Request::new(Body::empty())));
+
+        // One poll: the request now waits in its handler.
+        assert!(call.poll().is_pending());
+        assert_eq!(*seen.lock().unwrap(), Some("http_request"));
+        // What runs on this thread next is not part of the request.
+        assert!(tracing::Span::current().is_none());
     }
 }

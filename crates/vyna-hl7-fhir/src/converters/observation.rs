@@ -162,14 +162,22 @@ impl ObservationConverter {
                     .ok()
                     .flatten()
                     .is_some_and(|text| !text.is_empty());
-            if !value.is_empty() || text_only_coded {
+            let lines = observation_lines(message, obx_index, value_type);
+            let valued = lines.iter().filter(|line| !line.is_empty()).count();
+            let convertible = !value.is_empty() || text_only_coded || value_type == "SN";
+            if valued == 1 && convertible {
                 Self::set_observation_value(
                     &mut observation,
                     value_type,
                     value,
+                    &lines.join("\n"),
                     &terser,
                     &value_path,
                 )?;
+            } else if valued > 0 {
+                // More than one value, or one without its first component:
+                // no other value[x] can hold it, so show it as text.
+                observation.value_string = Some(lines.join("\n"));
             }
         }
 
@@ -181,10 +189,28 @@ impl ObservationConverter {
         };
         if let Ok(Some(units)) = terser.get(&units_path)
             && !units.is_empty()
-            && let Some(ref mut quantity) = observation.value_quantity
         {
-            quantity.unit = Some(units.to_string());
-            quantity.code = Some(units.to_string());
+            let range = observation.value_range.iter_mut();
+            let ratio = observation.value_ratio.iter_mut();
+            let quantities = observation
+                .value_quantity
+                .iter_mut()
+                .chain(range.flat_map(|range| range.low.iter_mut().chain(&mut range.high)))
+                .chain(ratio.flat_map(|ratio| &mut ratio.numerator));
+            for quantity in quantities {
+                quantity.unit = Some(units.to_string());
+                quantity.code = Some(units.to_string());
+            }
+            // Numbers shown as text would lose their unit.
+            if matches!(value_type, "NM" | "SN")
+                && let Some(text) = &mut observation.value_string
+            {
+                let lines = text.lines().map(|line| match line {
+                    "" => String::new(),
+                    line => format!("{line} {units}"),
+                });
+                *text = lines.collect::<Vec<_>>().join("\n");
+            }
         }
 
         // OBX-7: Reference Range -> Observation.referenceRange
@@ -310,6 +336,7 @@ impl ObservationConverter {
         observation: &mut Observation,
         value_type: &str,
         value: &str,
+        text: &str,
         terser: &Terser,
         value_path: &str,
     ) -> ConversionResult<()> {
@@ -317,7 +344,7 @@ impl ObservationConverter {
             "NM" => {
                 // Numeric: a present-but-unparseable value is an error,
                 // not a silent omission of value[x].
-                let numeric_value = value.parse::<f64>().map_err(|_| {
+                let numeric_value = finite_number(value).ok_or_else(|| {
                     // Redacted: never embed the source value (may be PHI).
                     ConversionError::InvalidDataType(
                         "OBX-5".to_string(),
@@ -326,6 +353,7 @@ impl ObservationConverter {
                     )
                 })?;
                 observation.value_quantity = Some(Quantity {
+                    comparator: None,
                     value: Some(numeric_value),
                     unit: None,
                     system: Some("http://unitsofmeasure.org".to_string()),
@@ -334,7 +362,50 @@ impl ObservationConverter {
             }
             "ST" | "TX" | "FT" => {
                 // String, Text, Formatted Text
-                observation.value_string = Some(value.to_string());
+                observation.value_string = Some(text.to_string());
+            }
+            "SN" => {
+                // Structured Numeric: comparator, number, separator, number.
+                let part = |n: u8| {
+                    terser
+                        .get(&format!("{value_path}-{n}"))
+                        .ok()
+                        .flatten()
+                        .unwrap_or("")
+                };
+                let quantity = |number: f64| Quantity {
+                    comparator: None,
+                    value: Some(number),
+                    unit: None,
+                    system: Some("http://unitsofmeasure.org".to_string()),
+                    code: None,
+                };
+                let plain = matches!(part(1), "" | "=");
+                match (finite_number(part(2)), part(3), finite_number(part(4))) {
+                    (Some(number), "", None)
+                        if part(4).is_empty()
+                            && (plain || matches!(part(1), "<" | "<=" | ">" | ">=")) =>
+                    {
+                        observation.value_quantity = Some(Quantity {
+                            comparator: (!plain).then(|| part(1).to_string()),
+                            ..quantity(number)
+                        });
+                    }
+                    (Some(low), "-", Some(high)) if plain && low <= high => {
+                        observation.value_range = Some(Range {
+                            low: Some(quantity(low)),
+                            high: Some(quantity(high)),
+                        });
+                    }
+                    (Some(numerator), ":" | "/", Some(denominator)) if plain => {
+                        observation.value_ratio = Some(Ratio {
+                            numerator: Some(quantity(numerator)),
+                            denominator: Some(quantity(denominator)),
+                        });
+                    }
+                    // `2+`, `<>5` and what is not an SN: shown as text.
+                    _ => observation.value_string = Some(text.to_string()),
+                }
             }
             "CE" | "CWE" => {
                 // Component 2: Text (1-based indexing)
@@ -394,7 +465,7 @@ impl ObservationConverter {
             }
             _ => {
                 // Default to string for unknown types
-                observation.value_string = Some(value.to_string());
+                observation.value_string = Some(text.to_string());
             }
         }
 
@@ -407,7 +478,7 @@ impl ObservationConverter {
         // A -> amended and W -> entered-in-error; the R/I/S
         // arms are existing extensions, left as they are.
         match code {
-            "R" => "registered",
+            "R" | "O" => "registered",
             "P" => "preliminary",
             "F" => "final",
             "C" => "corrected",
@@ -417,7 +488,10 @@ impl ObservationConverter {
             "W" => "entered-in-error",
             "I" => "preliminary",
             "S" => "preliminary",
-            _ => "final",
+            // U: changed to final without retransmitting the result.
+            "U" | "" => "final",
+            // Never report a result as final that the sender did not.
+            _ => "unknown",
         }
         .to_string()
     }
@@ -512,12 +586,18 @@ impl ObservationConverter {
         )
     }
 
-    /// Format an HL7 TM (`HHMMSS[.S...]`) as FHIR `HH:MM:SS[.S...]`.
+    /// Format an HL7 TM (`HHMM[SS[.S...]]`) as FHIR `HH:MM:SS[.S...]`.
+    ///
+    /// FHIR requires seconds and allows zeros for ones that are not known.
     ///
     /// `None` when the stem is not a real clock time; a validated
     /// fractional second is preserved, and anything after it is
     /// trailing junk the digit-prefix checks ignore as before.
     fn convert_time(value: &str) -> Option<String> {
+        let (stem, _) = split_hl7_offset(value);
+        if stem.len() == 4 && stem.bytes().all(|b| b.is_ascii_digit()) {
+            return valid_hl7_hour_min(stem).then(|| format!("{}:{}:00", &stem[..2], &stem[2..]));
+        }
         let bytes = value.as_bytes();
         if bytes.len() < 6
             || !bytes[..6].iter().all(|b| b.is_ascii_digit())
@@ -539,7 +619,7 @@ impl ObservationConverter {
         ConversionError::InvalidFormat(
             "OBX-5".to_string(),
             "OBX".to_string(),
-            "expected HHMMSS time".to_string(),
+            "expected HHMM or HHMMSS time".to_string(),
         )
     }
 
@@ -551,6 +631,57 @@ impl ObservationConverter {
             "expected YYYYMMDDHHMMSS calendar datetime or YYYYMMDD date".to_string(),
         )
     }
+}
+
+/// The number in an HL7 NM. `f64` also reads `NaN` and `inf`, which are not
+/// numbers in HL7 or in JSON.
+pub(super) fn finite_number(value: &str) -> Option<f64> {
+    value
+        .parse::<f64>()
+        .ok()
+        .filter(|number| number.is_finite())
+}
+
+/// All of OBX-5 as text, one line for each repetition: components and
+/// subcomponents with their separators. The parts of an SN read as they are
+/// (`>100`). An empty repetition is an empty line; none are at the end.
+fn observation_lines(message: &Message, obx_index: usize, value_type: &str) -> Vec<String> {
+    let Some(field) = message
+        .segments
+        .iter()
+        .filter(|segment| segment.id == "OBX")
+        .nth(obx_index)
+        .and_then(|segment| segment.get_field(5))
+    else {
+        return Vec::new();
+    };
+    let subcomponent_separator = message.delimiters.subcomponent_separator.to_string();
+    let component_separator = match value_type {
+        "SN" => String::new(),
+        _ => message.delimiters.component_separator.to_string(),
+    };
+    let mut lines = Vec::new();
+    for repetition in &field.repetitions {
+        let mut valued = false;
+        let mut components = Vec::new();
+        for component in &repetition.components {
+            let parts: Vec<&str> = component
+                .subcomponents
+                .iter()
+                .map(|sub| sub.value.as_str())
+                .collect();
+            valued |= parts.iter().any(|part| !part.is_empty());
+            components.push(parts.join(&subcomponent_separator));
+        }
+        lines.push(match valued {
+            true => components.join(&component_separator),
+            false => String::new(),
+        });
+    }
+    while lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -989,5 +1120,141 @@ mod tests {
         let observations = ObservationConverter::convert_all(&message).unwrap();
         let ids: Vec<_> = observations.iter().map(|o| o.id.clone().unwrap()).collect();
         assert_eq!(ids, vec!["obs-1", "obs-2", "obs-3"]);
+    }
+
+    fn convert_obx(obx: &str) -> ConversionResult<Observation> {
+        let message = parse_message(&format!(
+            "MSH|^~\\&|A|B|C|D|20240315||ORU^R01|1|P|2.5\r{obx}"
+        ))
+        .unwrap();
+        ObservationConverter::convert_single(&message, 0)
+    }
+
+    #[test]
+    fn structured_numerics_keep_their_meaning() {
+        let convert =
+            |value: &str| convert_obx(&format!("OBX|1|SN|G^Glu||{value}|mg/dL|||||F")).unwrap();
+        let number = |quantity: Option<Quantity>| {
+            let quantity = quantity.unwrap();
+            (quantity.comparator, quantity.value.unwrap(), quantity.unit)
+        };
+        let unit = Some("mg/dL".to_string());
+
+        for value in ["^100", "=^100"] {
+            let obs = convert(value);
+            assert_eq!(number(obs.value_quantity), (None, 100.0, unit.clone()));
+        }
+        for comparator in ["<", "<=", ">", ">="] {
+            let obs = convert(&format!("{comparator}^100"));
+            assert_eq!(
+                number(obs.value_quantity),
+                (Some(comparator.to_string()), 100.0, unit.clone())
+            );
+            assert_eq!(obs.value_string, None);
+        }
+        let range = convert("^1^-^5").value_range.unwrap();
+        assert_eq!(number(range.low), (None, 1.0, unit.clone()));
+        assert_eq!(number(range.high), (None, 5.0, unit.clone()));
+        for separator in [":", "/"] {
+            let ratio = convert(&format!("^1^{separator}^128")).value_ratio.unwrap();
+            assert_eq!(number(ratio.numerator), (None, 1.0, unit.clone()));
+            assert_eq!(number(ratio.denominator), (None, 128.0, None));
+        }
+
+        // No FHIR type holds these: they are shown, never dropped.
+        for (value, text) in [
+            ("^2^+", "2+ mg/dL"),
+            ("<>^5", "<>5 mg/dL"),
+            (">100", ">100 mg/dL"),
+            (">^1^-^5", ">1-5 mg/dL"),
+            ("^5^-^1", "5-1 mg/dL"),
+            ("^1~^2", "1 mg/dL\n2 mg/dL"),
+        ] {
+            assert_eq!(
+                convert(value).value_string.as_deref(),
+                Some(text),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_value_is_dropped_without_a_trace() {
+        for (obx, text) in [
+            ("OBX|1|NM|G^Glu||5~6|mg/dL|||||F", "5 mg/dL\n6 mg/dL"),
+            ("OBX|1|NM|G^Glu||~6|mg/dL|||||F", "\n6 mg/dL"),
+            (
+                "OBX|1|CWE|G^Glu||A^Alpha^L~B^Beta^L||||||F",
+                "A^Alpha^L\nB^Beta^L",
+            ),
+            (
+                "OBX|1|DT|G^Glu||20240101~20240102||||||F",
+                "20240101\n20240102",
+            ),
+            ("OBX|1|CE|G^Glu||^^LN||||||F", "^^LN"),
+        ] {
+            let obs = convert_obx(obx).unwrap();
+            assert_eq!(obs.value_string.as_deref(), Some(text), "{obx}");
+            assert_eq!(obs.value_quantity, None);
+        }
+        // Empty repetitions are not values.
+        let obs = convert_obx("OBX|1|NM|G^Glu||5~|mg/dL|||||F").unwrap();
+        assert_eq!(obs.value_quantity.unwrap().value, Some(5.0));
+        let obs = convert_obx("OBX|1|TX|G^Glu||^^||||||F").unwrap();
+        assert_eq!(obs.value_string, None);
+    }
+
+    #[test]
+    fn text_values_are_not_cut_at_the_first_part() {
+        let string = |obx: &str| convert_obx(obx).unwrap().value_string;
+        assert_eq!(
+            string("OBX|1|TX|N^Note||line one~line two||||||F").as_deref(),
+            Some("line one\nline two")
+        );
+        assert_eq!(
+            string("OBX|1|XPN|N^Name||Doe^Jane||||||F").as_deref(),
+            Some("Doe^Jane")
+        );
+        assert_eq!(
+            string("OBX|1|XPN|N^Name||^Jane||||||F").as_deref(),
+            Some("^Jane")
+        );
+        assert_eq!(
+            string("OBX|1|ST|N^Note||R\\T\\D & more||||||F").as_deref(),
+            Some("R&D & more")
+        );
+    }
+
+    #[test]
+    fn a_number_that_json_cannot_hold_is_refused() {
+        for value in ["NaN", "inf", "1e999"] {
+            assert!(
+                convert_obx(&format!("OBX|1|NM|G^Glu||{value}||||||F")).is_err(),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_time_without_seconds_is_converted() {
+        let obs = convert_obx("OBX|1|TM|T^Time||1030||||||F").unwrap();
+        assert_eq!(obs.value_time.as_deref(), Some("10:30:00"));
+        assert!(convert_obx("OBX|1|TM|T^Time||2530||||||F").is_err());
+        assert!(convert_obx("OBX|1|TM|T^Time||103||||||F").is_err());
+    }
+
+    #[test]
+    fn a_status_is_final_only_when_the_message_says_so() {
+        let status = |code: &str| {
+            convert_obx(&format!("OBX|1|ST|N^Note||x||||||{code}"))
+                .unwrap()
+                .status
+        };
+        assert_eq!(status("F"), "final");
+        assert_eq!(status("U"), "final");
+        assert_eq!(status(""), "final"); // the documented default
+        assert_eq!(status("N"), "unknown");
+        assert_eq!(status("O"), "registered");
+        assert_eq!(status("?"), "unknown");
     }
 }

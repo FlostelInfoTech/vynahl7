@@ -83,7 +83,11 @@ impl PatientConverter {
         if let Ok(Some(birth_order)) = terser.get("PID-25")
             && !birth_order.is_empty()
             && let Ok(order) = birth_order.parse::<i32>()
+            && patient.multiple_birth_boolean != Some(false)
         {
+            // multipleBirth[x] is a choice: emit exactly one. The order says
+            // more than "Y"; "N" wins, because a single birth has an order too.
+            patient.multiple_birth_boolean = None;
             patient.multiple_birth_integer = Some(order);
         }
 
@@ -280,11 +284,12 @@ impl PatientConverter {
                 suffix: None,
             };
 
-            if !given.is_empty() {
-                let mut given_names = vec![given.to_string()];
-                if !middle.is_empty() {
-                    given_names.push(middle.to_string());
-                }
+            let given_names: Vec<String> = [given, middle]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .map(str::to_string)
+                .collect();
+            if !given_names.is_empty() {
                 name.given = Some(given_names);
             }
 
@@ -1347,5 +1352,44 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("PID-29"), "wrong location: {msg}");
         assert!(!msg.contains("PID-7"), "wrong location: {msg}");
+    }
+
+    #[test]
+    fn multiple_birth_is_one_value() {
+        // multipleBirth[x] is a choice: a resource with both is invalid.
+        for (indicator, order, boolean, integer) in [
+            ("Y", "2", None, Some(2)),
+            ("", "2", None, Some(2)),
+            ("Y", "", Some(true), None),
+            ("Y", "first", Some(true), None),
+            ("N", "1", Some(false), None),
+        ] {
+            let message = parse_message(&format!(
+                "MSH|^~\\&|A|B|C|D|20240315||ADT^A01|1|P|2.5\rPID|1{}{indicator}|{order}",
+                "|".repeat(23)
+            ))
+            .unwrap();
+            let patient = PatientConverter::convert(&message).unwrap();
+            assert_eq!(
+                patient.multiple_birth_boolean, boolean,
+                "{indicator}/{order}"
+            );
+            assert_eq!(
+                patient.multiple_birth_integer, integer,
+                "{indicator}/{order}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_middle_name_alone_is_kept() {
+        let message =
+            parse_message("MSH|^~\\&|A|B|C|D|20240315||ADT^A01|1|P|2.5\rPID|1||7||Doe^^Marie")
+                .unwrap();
+        let patient = PatientConverter::convert(&message).unwrap();
+        assert_eq!(
+            patient.name.unwrap()[0].given,
+            Some(vec!["Marie".to_string()])
+        );
     }
 }

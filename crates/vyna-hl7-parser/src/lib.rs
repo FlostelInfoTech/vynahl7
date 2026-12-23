@@ -15,8 +15,7 @@ mod config;
 mod optimized;
 pub mod streaming;
 
-use config::is_known_segment_id;
-pub use config::{ParseResult, ParseWarning, ParserConfig, WarningCode};
+pub use config::{ParseResult, ParseWarning, ParserConfig, WarningCode, is_known_segment_id};
 pub use streaming::{
     SegmentEvent, SegmentHandler, StreamingMessageBuilder, StreamingParser, parse_streaming,
     parse_streaming_with_config, process_with_handler, process_with_handler_with_config,
@@ -27,7 +26,6 @@ use vyna_hl7_core::{
     batch::{Batch, BatchHeader, BatchTrailer, File, FileHeader, FileTrailer},
     charset::CharacterSet,
     delimiters::Delimiters,
-    encoding::Encoding,
     error::{Error, Result},
     field::{Component, Field, Repetition, SubComponent},
     message::Message,
@@ -182,10 +180,14 @@ pub fn parse_message_with_config(
         };
 
         let segment_result = if idx == 0 {
-            parse_msh_segment_with_config(seg_str, &delimiters, config)
-        } else if is_msh_segment(seg_str) {
-            // Any MSH uses the MSH-1/2 path so fields stay aligned.
-            parse_msh_segment_with_config(seg_str, &delimiters, config)
+            parse_header_segment_with_config("MSH", seg_str, &delimiters, config)
+        } else if let Some(id) = header_id(seg_str) {
+            // Written as a header, so read as one: fields stay aligned.
+            if repeats_delimiters(seg_str, &delimiters) {
+                parse_header_segment_with_config(id, seg_str, &delimiters, config)
+            } else {
+                Err(Error::parse(OTHER_DELIMITERS))
+            }
         } else {
             parse_segment_with_config(seg_str, &delimiters, config)
         };
@@ -193,7 +195,11 @@ pub fn parse_message_with_config(
         match segment_result {
             Ok((segment, seg_warnings)) => {
                 message.add_segment(segment);
-                warnings.extend(seg_warnings);
+                warnings.extend(
+                    seg_warnings
+                        .into_iter()
+                        .map(|w| ParseWarning { location: idx, ..w }),
+                );
             }
             Err(e) => {
                 if config.continue_on_error {
@@ -203,7 +209,7 @@ pub fn parse_message_with_config(
                         code: WarningCode::SkippedSegment,
                     });
                 } else {
-                    return Err(e);
+                    return Err(in_segment(e, idx + 1));
                 }
             }
         }
@@ -213,6 +219,17 @@ pub fn parse_message_with_config(
         value: message,
         warnings,
     })
+}
+
+/// Say which segment of the message an error is about (counted from 1).
+///
+/// By number only: a line that is not a segment is often report text.
+pub(crate) fn in_segment(error: Error, number: usize) -> Error {
+    match error {
+        Error::Parse(reason) => Error::Parse(format!("segment {number}: {reason}")),
+        Error::Decoding(reason) => Error::Decoding(format!("segment {number}: {reason}")),
+        other => other,
+    }
 }
 
 /// Skip leading blank (whitespace-only) lines.
@@ -252,7 +269,7 @@ fn extract_delimiters_with_config(input: &str, config: &ParserConfig) -> Result<
         None => return Err(Error::parse("MSH segment too short")),
     };
     let encoding_chars = if input.len() >= 8 {
-        input.get(4..8)
+        input.get(4..encoding_characters_end(input, field_sep))
     } else {
         input.get(4..)
     };
@@ -295,53 +312,62 @@ fn extract_delimiters_with_config(input: &str, config: &ParserConfig) -> Result<
     Delimiters::from_encoding_characters(field_sep, encoding_chars)
 }
 
-/// True when a segment line carries the MSH id (exactly "MSH").
-fn is_msh_segment(seg_str: &str) -> bool {
-    if !seg_str.starts_with("MSH") {
-        return false;
-    }
-    if seg_str.len() == 3 {
-        return true;
-    }
-    // "MSH" is 3 ASCII bytes, so byte 3 is a char boundary.
-    !seg_str[3..]
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_alphanumeric())
-}
-
-/// Cap an echoed id at 32 chars plus length; short ids stay verbatim.
-/// Shared with the streaming path so both truncate alike.
-pub(crate) fn truncate_id(value: &str) -> String {
-    const MAX: usize = 32;
-    let count = value.chars().count();
-    if count <= MAX {
-        value.to_string()
-    } else {
-        let head: String = value.chars().take(MAX).collect();
-        format!("{head}... ({} chars total)", count)
+/// Where the encoding characters of a header segment (`MSH`, `FHS`, `BHS`)
+/// end: after four of them, or after the truncation character that HL7 v2.7
+/// allows as a fifth.
+///
+/// ⚠️ Only right before a field separator or the end of the segment. Anything
+/// else there is a missing separator, which must stay an error.
+pub(crate) fn encoding_characters_end(input: &str, field_sep: char) -> usize {
+    let mut after = input.get(8..).unwrap_or("").chars();
+    match (after.next(), after.next()) {
+        (Some(c), None | Some('\r' | '\n')) if c.is_ascii_punctuation() && c != field_sep => 9,
+        (Some(c), Some(next))
+            if c.is_ascii_punctuation() && c != field_sep && next == field_sep =>
+        {
+            9
+        }
+        _ => 8,
     }
 }
 
-/// Parse MSH segment with configuration
-fn parse_msh_segment_with_config(
+/// The id of a segment line that is a header (`MSH`, `FHS`, `BHS`).
+fn header_id(seg_str: &str) -> Option<&'static str> {
+    ["MSH", "FHS", "BHS"].into_iter().find(|id| {
+        seg_str
+            .strip_prefix(id)
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric()))
+    })
+}
+
+/// Whether a header segment after the first one can be read: it is the bare
+/// id, or repeats the delimiters of the message.
+///
+/// A header is written with the delimiters of the message, so anything else
+/// in their place would be lost. Shared with the streaming parser.
+pub(crate) fn repeats_delimiters(line: &str, delimiters: &Delimiters) -> bool {
+    let after_id = line.get(3..).unwrap_or("");
+    after_id.is_empty()
+        || after_id
+            .strip_prefix(delimiters.field_separator)
+            .is_some_and(|rest| rest.starts_with(&delimiters.encoding_characters()))
+}
+
+pub(crate) const LOWER_CASE_ID: &str = "Segment ID must be upper-case letters and digits";
+
+pub(crate) const OTHER_DELIMITERS: &str =
+    "header segment does not repeat the delimiters of the message";
+
+/// Parse a header segment (`MSH`, `FHS`, `BHS`) of a message
+fn parse_header_segment_with_config(
+    id: &str,
     input: &str,
     delimiters: &Delimiters,
     config: &ParserConfig,
 ) -> Result<(Segment, Vec<ParseWarning>)> {
     let mut warnings = Vec::new();
 
-    if !input.starts_with("MSH") {
-        return Err(Error::parse("MSH segment must start with 'MSH'"));
-    }
-
-    let mut segment = Segment::new("MSH");
-
-    // Add MSH-1 (field separator)
-    segment.add_field(Field::from_value(delimiters.field_separator.to_string()));
-
-    // Add MSH-2 (encoding characters)
-    segment.add_field(Field::from_value(delimiters.encoding_characters()));
+    let mut segment = Segment::new_header_with(id, delimiters);
 
     // Parse the rest of the fields. Only the bare header (no bytes
     // past the encoding characters) has no content fields;
@@ -396,14 +422,25 @@ fn parse_segment_with_config(
     }
 
     if id_len == 0 {
-        if config.allow_empty_segment_id {
+        // Only a blank line or one that starts with a separator can be held
+        // by a segment without an ID; other text would be lost unreported.
+        if config.allow_empty_segment_id
+            && (input.is_empty() || input.starts_with(delimiters.field_separator))
+        {
             warnings.push(ParseWarning {
                 location: 0,
                 message: "Empty segment ID".to_string(),
                 code: WarningCode::EmptySegment,
             });
-            // Return empty segment
-            return Ok((Segment::new(""), warnings));
+            let mut segment = Segment::new("");
+            if let Some(rest) = input.strip_prefix(delimiters.field_separator) {
+                for field_str in rest.split(delimiters.field_separator) {
+                    let field =
+                        parse_field_with_config(field_str, delimiters, config, &mut warnings)?;
+                    segment.add_field(field);
+                }
+            }
+            return Ok((segment, warnings));
         } else {
             return Err(Error::parse("Empty segment ID"));
         }
@@ -416,9 +453,7 @@ fn parse_segment_with_config(
 
     if id_len != 3 && !config.allow_non_standard_segment_ids {
         return Err(Error::parse(format!(
-            "Segment ID must be 3 characters, got {} ('{}')",
-            id_len,
-            truncate_id(segment_id)
+            "Segment ID must be 3 characters, got {id_len}"
         )));
     }
 
@@ -430,10 +465,27 @@ fn parse_segment_with_config(
         });
     }
 
-    if config.validate_segment_ids && !is_known_segment_id(segment_id) {
+    if id_len == 3 && segment_id.bytes().any(|b| b.is_ascii_lowercase()) {
+        if !config.allow_non_standard_segment_ids {
+            return Err(Error::parse(LOWER_CASE_ID));
+        }
         warnings.push(ParseWarning {
             location: 0,
-            message: format!("Unknown segment ID: {}", truncate_id(segment_id)),
+            message: LOWER_CASE_ID.to_string(),
+            code: WarningCode::NonStandardSegmentId,
+        });
+    }
+
+    if config.validate_segment_ids && !is_known_segment_id(segment_id) {
+        // Only what has the form of an id: a longer one is often report text.
+        let message = if id_len == 3 {
+            format!("Unknown segment ID: {segment_id}")
+        } else {
+            format!("Unknown segment ID of {id_len} characters")
+        };
+        warnings.push(ParseWarning {
+            location: 0,
+            message,
             code: WarningCode::UnknownSegmentId,
         });
     }
@@ -462,10 +514,7 @@ fn parse_segment_with_config(
                 });
                 return Ok((segment, warnings));
             }
-            return Err(Error::parse(format!(
-                "Expected field separator after segment ID, got '{}'",
-                next_char.unwrap_or(' ')
-            )));
+            return Err(Error::parse("Expected field separator after segment ID"));
         }
     };
     let field_strings: Vec<&str> = rest.split(delimiters.field_separator).collect();
@@ -567,10 +616,7 @@ fn parse_segment(input: &str, delimiters: &Delimiters) -> Result<Segment> {
     let rest = match after_id.strip_prefix(delimiters.field_separator) {
         Some(rest) => rest,
         None => {
-            return Err(Error::parse(format!(
-                "Expected field separator after segment ID, got '{}'",
-                after_id.chars().next().unwrap_or(' ')
-            )));
+            return Err(Error::parse("Expected field separator after segment ID"));
         }
     };
     let field_strings: Vec<&str> = rest.split(delimiters.field_separator).collect();
@@ -595,13 +641,10 @@ fn parse_repetition(
     config: &ParserConfig,
     warnings: &mut Vec<ParseWarning>,
 ) -> Result<Repetition> {
-    let mut repetition = Repetition::new();
-
     if input.is_empty() {
-        let mut comp = Component::new();
-        comp.add_subcomponent(SubComponent::new(""));
-        repetition.add_component(comp);
-        return Ok(repetition);
+        return Ok(Repetition {
+            components: vec![single(SubComponent::new(""))],
+        });
     }
 
     // Pre-allocate based on delimiter count
@@ -612,8 +655,15 @@ fn parse_repetition(
         components.push(parse_component(comp_str, delimiters, config, warnings)?);
     }
 
-    repetition.components = components;
-    Ok(repetition)
+    Ok(Repetition { components })
+}
+
+/// A component of one subcomponent, as nearly all are. `vec!` takes room for
+/// one; the first push to an empty `Vec` takes room for four.
+fn single(subcomponent: SubComponent) -> Component {
+    Component {
+        subcomponents: vec![subcomponent],
+    }
 }
 
 /// Parse a component (can contain subcomponents)
@@ -623,17 +673,13 @@ fn parse_component(
     config: &ParserConfig,
     warnings: &mut Vec<ParseWarning>,
 ) -> Result<Component> {
-    let mut component = Component::new();
-
     if input.is_empty() {
-        component.add_subcomponent(SubComponent::new(""));
-        return Ok(component);
+        return Ok(single(SubComponent::new("")));
     }
 
     // Fast path: no subcomponents (most common case)
     if !input.contains(delimiters.subcomponent_separator) {
-        component.add_subcomponent(parse_subcomponent(input, delimiters, config, warnings)?);
-        return Ok(component);
+        return parse_subcomponent(input, delimiters, config, warnings).map(single);
     }
 
     // Pre-allocate based on delimiter count
@@ -644,8 +690,7 @@ fn parse_component(
         subcomponents.push(parse_subcomponent(sub_str, delimiters, config, warnings)?);
     }
 
-    component.subcomponents = subcomponents;
-    Ok(component)
+    Ok(Component { subcomponents })
 }
 
 /// Parse a subcomponent (decode escape sequences)
@@ -664,18 +709,30 @@ fn parse_subcomponent(
         return Ok(SubComponent::new(input));
     }
 
-    match Encoding::decode(input, delimiters) {
-        Ok(decoded) => Ok(SubComponent::new(decoded)),
-        Err(e) if config.preserve_invalid_escapes => {
-            warnings.push(ParseWarning {
-                location: 0,
-                message: format!("Invalid escape sequence preserved as literal text: {e}"),
-                code: WarningCode::InvalidEscape,
-            });
-            Ok(SubComponent::new(input))
-        }
-        Err(e) => Err(e),
+    decode_subcomponent(input, delimiters, config, warnings)
+}
+
+/// Decode one subcomponent. With `preserve_invalid_escapes` an escape
+/// character that starts no escape sequence is literal text and a warning;
+/// otherwise it is an error. Shared with the streaming parser.
+pub(crate) fn decode_subcomponent(
+    input: &str,
+    delimiters: &Delimiters,
+    config: &ParserConfig,
+    warnings: &mut Vec<ParseWarning>,
+) -> Result<SubComponent> {
+    if !config.preserve_invalid_escapes {
+        return SubComponent::decode(input, delimiters);
     }
+    let (decoded, malformed) = SubComponent::decode_lossy(input, delimiters);
+    if malformed {
+        warnings.push(ParseWarning {
+            location: 0,
+            message: "Invalid escape sequence preserved as literal text".to_string(),
+            code: WarningCode::InvalidEscape,
+        });
+    }
+    Ok(decoded)
 }
 
 /// Parse a complete HL7 batch message
@@ -842,7 +899,7 @@ fn extract_delimiters_from_header(expected_prefix: &str, input: &str) -> Result<
     }
 
     let field_sep = input.as_bytes()[3] as char;
-    let encoding_chars = match input.get(4..8) {
+    let encoding_chars = match input.get(4..encoding_characters_end(input, field_sep)) {
         Some(chars) => chars,
         None => {
             return Err(Error::parse(format!(
@@ -917,12 +974,10 @@ fn parse_bhs_segment(input: &str, delimiters: &Delimiters) -> Result<BatchHeader
 fn parse_trailer_count(label: &str, value: Option<&str>) -> Result<Option<usize>> {
     match value.map(str::trim) {
         None | Some("") => Ok(None),
-        Some(text) => text.parse::<usize>().map(Some).map_err(|_| {
-            Error::parse(format!(
-                "Invalid {label}: '{}' is not a number",
-                truncate_id(text)
-            ))
-        }),
+        Some(text) => text
+            .parse::<usize>()
+            .map(Some)
+            .map_err(|_| Error::parse(format!("Invalid {label}: not a number"))),
     }
 }
 
@@ -995,17 +1050,11 @@ fn parse_bts_segment(input: &str, delimiters: &Delimiters) -> Result<BatchTraile
                     continue;
                 }
                 if !is_valid_nm(text) {
-                    return Err(Error::parse(format!(
-                        "Invalid BTS-3 batch total: '{}' is not a number",
-                        truncate_id(text)
-                    )));
+                    return Err(Error::parse("Invalid BTS-3 batch total: not a number"));
                 }
-                let total = text.parse::<f64>().map_err(|_| {
-                    Error::parse(format!(
-                        "Invalid BTS-3 batch total: '{}' is not a number",
-                        truncate_id(text)
-                    ))
-                })?;
+                let total = text
+                    .parse::<f64>()
+                    .map_err(|_| Error::parse("Invalid BTS-3 batch total: not a number"))?;
                 totals.push(total);
             }
         }
@@ -1115,7 +1164,7 @@ fn parse_datetime_field(label: &str, value: Option<&str>) -> Result<Option<Naive
         None => (head, 0),
         Some((d, frac)) => {
             if d.len() != 14 || frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
-                return Err(invalid_datetime(label, s));
+                return Err(invalid_datetime(label));
             }
             // ASCII-only, so byte slicing is a char boundary; digits
             // beyond nanosecond precision are truncated.
@@ -1132,7 +1181,7 @@ fn parse_datetime_field(label: &str, value: Option<&str>) -> Result<Option<Naive
     // date-only at midnight. Anything else (trailing garbage, short
     // heads, non-digits) is an error.
     if !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(invalid_datetime(label, s));
+        return Err(invalid_datetime(label));
     }
     // The digits are ASCII (checked above), so these slices
     // are char boundaries and the parses cannot fail; out-of-range
@@ -1143,14 +1192,14 @@ fn parse_datetime_field(label: &str, value: Option<&str>) -> Result<Option<Naive
         12 => (num(8), num(10), 0),
         10 => (num(8), 0, 0),
         8 => (0, 0, 0),
-        _ => return Err(invalid_datetime(label, s)),
+        _ => return Err(invalid_datetime(label)),
     };
     let year = digits[0..4].parse::<i32>().unwrap_or(-1);
     let date = chrono::NaiveDate::from_ymd_opt(year, num(4), num(6));
     let time = chrono::NaiveTime::from_hms_nano_opt(hour, minute, second, nanos);
     match (date, time) {
         (Some(d), Some(t)) => Ok(Some(NaiveDateTime::new(d, t))),
-        _ => Err(invalid_datetime(label, s)),
+        _ => Err(invalid_datetime(label)),
     }
 }
 
@@ -1163,27 +1212,26 @@ fn strip_validated_offset<'a>(label: &str, s: &'a str) -> Result<&'a str> {
     };
     let (head, offset) = s.split_at(at);
     if head.is_empty() {
-        return Err(invalid_datetime(label, s));
+        return Err(invalid_datetime(label));
     }
     // u32::parse accepts a leading '+', so digit shape is checked
     // explicitly first (mirrors core split_offset); offset[1..] is a
     // char boundary: the sign is one ASCII byte.
     let digits = &offset[1..];
     if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(invalid_datetime(label, s));
+        return Err(invalid_datetime(label));
     }
     let n: u32 = digits.parse().unwrap_or(u32::MAX);
     if n / 100 > 23 || n % 100 > 59 {
-        return Err(invalid_datetime(label, s));
+        return Err(invalid_datetime(label));
     }
     Ok(head)
 }
 
-/// Shared "bad header datetime" error naming the field and value.
-fn invalid_datetime(label: &str, s: &str) -> Error {
+/// Shared "bad header datetime" error naming the field, not the value.
+fn invalid_datetime(label: &str) -> Error {
     Error::parse(format!(
-        "Invalid {label} creation date/time: '{}' is not a valid date/time",
-        truncate_id(s)
+        "Invalid {label} creation date/time: not a valid date/time"
     ))
 }
 
@@ -1258,7 +1306,8 @@ mod tests {
         let msh = "MSH|^~\\&|SendApp|SendFac|RecApp|RecFac";
         let delims = Delimiters::default();
         let config = ParserConfig::strict();
-        let (segment, _warnings) = parse_msh_segment_with_config(msh, &delims, &config).unwrap();
+        let (segment, _warnings) =
+            parse_header_segment_with_config("MSH", msh, &delims, &config).unwrap();
 
         assert_eq!(segment.id, "MSH");
         assert_eq!(segment.get_field_value(3), Some("SendApp"));
@@ -1475,7 +1524,7 @@ mod tests {
     }
 
     #[test]
-    fn test_trailer_count_echo_is_truncated() {
+    fn test_trailer_errors_name_the_field_and_not_the_value() {
         let delims = Delimiters::default();
         let digits = "9".repeat(300);
         for input in [format!("BTS|{digits}"), format!("FTS|{digits}")] {
@@ -1483,16 +1532,15 @@ mod tests {
                 "BTS" => parse_bts_segment(&input, &delims).unwrap_err().to_string(),
                 _ => parse_fts_segment(&input, &delims).unwrap_err().to_string(),
             };
-            assert!(!err.contains(&digits), "must not echo full count");
-            assert!(err.contains("300 chars total"), "{err}");
+            assert!(!err.contains("999"), "{err}");
+            assert!(err.contains("TS-1"), "{err}");
         }
-        // Long BTS-3 echoes are capped as well.
         let junk = "z".repeat(300);
         let err = parse_bts_segment(&format!("BTS|1||{junk}"), &delims)
             .unwrap_err()
             .to_string();
-        assert!(!err.contains(&junk), "must not echo full total");
-        assert!(err.contains("300 chars total"), "{err}");
+        assert!(!err.contains("zzz"), "{err}");
+        assert!(err.contains("BTS-3"), "{err}");
     }
 
     #[test]
@@ -1517,7 +1565,7 @@ mod tests {
         let batch_text = format!("BHS|^~\\&|S|F|R|D|garbage-datetime||B1\r{msh}\rPID|1\rBTS|1");
         let err = parse_batch(&batch_text).unwrap_err().to_string();
         assert!(err.contains("BHS-7"), "{err}");
-        assert!(err.contains("garbage-datetime"), "{err}");
+        assert!(!err.contains("garbage"), "{err}");
         // Empty BHS-7 still means "no timestamp", not an error.
         let ok_text = format!("BHS|^~\\&|S|F|R|D|||B1\r{msh}\rPID|1\rBTS|1");
         let batch = parse_batch(&ok_text).unwrap();
@@ -1685,7 +1733,7 @@ FTS|5";
             .unwrap_err()
             .to_string();
         assert!(err.contains("BHS-7"), "{err}");
-        assert!(err.contains("garbage-datetime"), "{err}");
+        assert!(!err.contains("garbage"), "{err}");
     }
 
     #[test]
@@ -2163,20 +2211,19 @@ BTS|1";
 
     #[test]
     fn test_is_msh_segment_rejects_longer_ids() {
-        assert!(is_msh_segment("MSH|^~\\&|APP"));
-        assert!(is_msh_segment("MSH"));
-        assert!(!is_msh_segment("MSHA|1"));
-        assert!(!is_msh_segment("PID|1"));
+        assert_eq!(header_id("MSH|^~\\&|APP"), Some("MSH"));
+        assert_eq!(header_id("MSH"), Some("MSH"));
+        assert_eq!(header_id("MSHA|1"), None);
+        assert_eq!(header_id("PID|1"), None);
     }
 
     #[test]
-    fn test_long_segment_id_is_truncated_in_error() {
+    fn test_long_segment_id_is_not_quoted_in_error() {
         let long = "A".repeat(66);
         let msg = format!("MSH|^~\\&|A|B|C|D|20240101||ADT^A01|1|P|2.5\r{long}");
         let err = parse_message(&msg).unwrap_err().to_string();
-        assert!(!err.contains(&long), "{err}");
-        assert!(err.contains("66"), "{err}");
-        assert!(err.contains("chars total"), "{err}");
+        assert!(!err.contains("AAA"), "{err}");
+        assert!(err.contains("got 66"), "{err}");
     }
 
     #[test]
@@ -2200,5 +2247,58 @@ BTS|1";
         assert_eq!(message.segments[0].get_field_value(3), Some(""));
         let bare = parse_message("MSH|^~\\&").unwrap();
         assert_eq!(bare.segments[0].get_field(3), None);
+    }
+
+    #[test]
+    fn lower_case_ids_are_not_segments() {
+        let message = |line: &str| format!("MSH|^~\\&|A|B|C|D|20240101||ADT^A01|1|P|2.5\r{line}\r");
+        for line in ["the|x", "pid|1||x", "Pid|1", "hiv"] {
+            let input = message(line);
+            assert!(parse_message(&input).is_err(), "{line}");
+            assert!(streaming::parse_streaming(&input).is_err(), "{line}");
+            let lenient = parse_message_with_config(&input, &ParserConfig::lenient()).unwrap();
+            assert!(
+                lenient
+                    .warnings
+                    .iter()
+                    .any(|w| w.code == WarningCode::NonStandardSegmentId && w.location == 1),
+                "{line}: {:?}",
+                lenient.warnings
+            );
+            assert!(lenient.value.encode().contains(line));
+        }
+        assert!(parse_message(&message("ZX1|1")).is_ok());
+    }
+
+    #[test]
+    fn a_line_without_an_id_is_kept_or_reported() {
+        let parse = |line: &str| {
+            parse_message_with_config(
+                &format!("MSH|^~\\&|A|B|C|D|20240101||ADT^A01|1|P|2.5\r{line}\rPID|1\r"),
+                &ParserConfig::lenient(),
+            )
+            .unwrap()
+        };
+        let kept = parse("|TEXT|a^b");
+        assert!(kept.value.encode().contains("\r|TEXT|a^b\r"));
+        assert!(
+            kept.warnings
+                .iter()
+                .any(|w| w.code == WarningCode::EmptySegment && w.location == 1)
+        );
+        // No place in a segment for this: left out, and said so.
+        for line in ["- TEXT", "éa|TEXT"] {
+            let skipped = parse(line);
+            assert_eq!(skipped.value.segments.len(), 2, "{line}");
+            assert!(
+                skipped
+                    .warnings
+                    .iter()
+                    .any(|w| w.code == WarningCode::SkippedSegment && w.location == 1),
+                "{line}: {:?}",
+                skipped.warnings
+            );
+            assert!(skipped.warnings.iter().all(|w| !w.message.contains("TEXT")));
+        }
     }
 }

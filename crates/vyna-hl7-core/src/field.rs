@@ -8,18 +8,45 @@ use crate::error::Result;
 ///
 /// This is the smallest unit in HL7 message hierarchy.
 /// Example: In "Smith&John", "Smith" and "John" are subcomponents
+///
+/// A subcomponent that was read from a message is written back exactly as it
+/// was received, until its `value` is changed.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct SubComponent {
     /// The decoded subcomponent text
     pub value: String,
+    /// The text `value` was read from, where encoding `value` would give
+    /// another. ⚠️ `value` is public and can be assigned, so this counts only
+    /// while it still decodes to `value` (see [`SubComponent::encode`]).
+    /// Not shown by `Debug`: `value` may have been assigned to redact it.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    raw: Option<Box<str>>,
 }
+
+impl std::fmt::Debug for SubComponent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SubComponent")
+            .field("value", &self.value)
+            .finish()
+    }
+}
+
+/// Two subcomponents are equal if their values are, however they were written.
+impl PartialEq for SubComponent {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl Eq for SubComponent {}
 
 impl SubComponent {
     /// Create a new subcomponent
     pub fn new<S: Into<String>>(value: S) -> Self {
         Self {
             value: value.into(),
+            raw: None,
         }
     }
 
@@ -33,16 +60,46 @@ impl SubComponent {
         &self.value
     }
 
-    /// Encode the subcomponent value
+    /// Encode the subcomponent value: as it was received if it still has the
+    /// value it was read with, escaped otherwise
     pub fn encode(&self, delimiters: &Delimiters) -> String {
-        Encoding::encode(&self.value, delimiters)
+        let mut result = String::new();
+        self.encode_into(&mut result, delimiters);
+        result
+    }
+
+    fn encode_into(&self, out: &mut String, delimiters: &Delimiters) {
+        match &self.raw {
+            // The delimiters may be others than it was read with.
+            Some(raw)
+                if !raw.contains(|c| delimiters.is_delimiter(c) || c == '\r' || c == '\n')
+                    && Encoding::decode_lossy(raw, delimiters).0 == self.value =>
+            {
+                out.push_str(raw);
+            }
+            _ => Encoding::encode_into(out, &self.value, delimiters),
+        }
     }
 
     /// Decode from string
     pub fn decode(value: &str, delimiters: &Delimiters) -> Result<Self> {
-        Ok(Self {
-            value: Encoding::decode(value, delimiters)?,
-        })
+        Encoding::decode(value, delimiters)
+            .map(|decoded| Self::received(decoded, value, delimiters))
+    }
+
+    /// Decode from string, keeping what is not an escape sequence as literal
+    /// text; the flag says whether there was any (see
+    /// [`Encoding::decode_lossy`])
+    pub fn decode_lossy(value: &str, delimiters: &Delimiters) -> (Self, bool) {
+        let (decoded, malformed) = Encoding::decode_lossy(value, delimiters);
+        (Self::received(decoded, value, delimiters), malformed)
+    }
+
+    fn received(value: String, raw: &str, delimiters: &Delimiters) -> Self {
+        let raw = (raw.contains(delimiters.escape_character)
+            && Encoding::encode(&value, delimiters) != raw)
+            .then(|| raw.into());
+        Self { value, raw }
     }
 }
 
@@ -114,15 +171,18 @@ impl Component {
 
     /// Encode the component
     pub fn encode(&self, delimiters: &Delimiters) -> String {
-        let sep = delimiters.subcomponent_separator;
         let mut result = String::new();
+        self.encode_into(&mut result, delimiters);
+        result
+    }
+
+    fn encode_into(&self, out: &mut String, delimiters: &Delimiters) {
         for (i, sc) in self.subcomponents.iter().enumerate() {
             if i > 0 {
-                result.push(sep);
+                out.push(delimiters.subcomponent_separator);
             }
-            result.push_str(&sc.encode(delimiters));
+            sc.encode_into(out, delimiters);
         }
-        result
     }
 }
 
@@ -217,15 +277,18 @@ impl Repetition {
 
     /// Encode the repetition
     pub fn encode(&self, delimiters: &Delimiters) -> String {
-        let sep = delimiters.component_separator;
         let mut result = String::new();
+        self.encode_into(&mut result, delimiters);
+        result
+    }
+
+    fn encode_into(&self, out: &mut String, delimiters: &Delimiters) {
         for (i, c) in self.components.iter().enumerate() {
             if i > 0 {
-                result.push(sep);
+                out.push(delimiters.component_separator);
             }
-            result.push_str(&c.encode(delimiters));
+            c.encode_into(out, delimiters);
         }
-        result
     }
 }
 
@@ -339,15 +402,18 @@ impl Field {
 
     /// Encode the field
     pub fn encode(&self, delimiters: &Delimiters) -> String {
-        let sep = delimiters.repetition_separator;
         let mut result = String::new();
+        self.encode_into(&mut result, delimiters);
+        result
+    }
+
+    pub(crate) fn encode_into(&self, out: &mut String, delimiters: &Delimiters) {
         for (i, r) in self.repetitions.iter().enumerate() {
             if i > 0 {
-                result.push(sep);
+                out.push(delimiters.repetition_separator);
             }
-            result.push_str(&r.encode(delimiters));
+            r.encode_into(out, delimiters);
         }
-        result
     }
 
     /// Get component at path (e.g., \[0\]\[2\] for first repetition, third component)
@@ -406,6 +472,7 @@ mod tests {
                 repetition_separator: ';',
                 escape_character: '\\',
                 subcomponent_separator: '!',
+                truncation_character: None,
             };
             for delims in [Delimiters::default(), custom] {
                 let field = Field::from_delimited_with(&s, &delims);
@@ -422,6 +489,60 @@ mod tests {
             let decoded = Encoding::decode(&encoded, &delims).unwrap();
             prop_assert_eq!(decoded, s);
         }
+    }
+
+    #[test]
+    fn a_received_value_is_written_back_as_it_came() {
+        let delims = Delimiters::default();
+        for wire in [
+            "one\\.br\\two",
+            "\\H\\high\\N\\",
+            "a\\X0D0A\\b",
+            "a\\X0d\\b",
+            "\\X41\\",
+            "caf\\XC3A9\\",
+            "\\E\\.sp\\E\\",
+            "a\\.sp\\b",
+            "a\\F\\b",
+            "C:\\temp",
+            "\\\\srv\\share",
+        ] {
+            let (sc, _) = SubComponent::decode_lossy(wire, &delims);
+            assert_eq!(sc.encode(&delims), wire);
+            assert_eq!(sc.clone().encode(&delims), wire);
+        }
+    }
+
+    #[test]
+    fn a_changed_value_is_escaped_and_not_the_received_text() {
+        let delims = Delimiters::default();
+        let mut sc = SubComponent::decode("one\\.br\\two", &delims).unwrap();
+        assert_eq!(sc, SubComponent::new("one\ntwo"));
+        sc.value.push('|');
+        assert_eq!(sc.encode(&delims), "one\\X0A\\two\\F\\");
+    }
+
+    /// `value` is assigned to redact it; logs must not show the old text.
+    #[test]
+    fn debug_does_not_show_the_received_text() {
+        let delims = Delimiters::default();
+        let mut sc = SubComponent::decode("\\H\\DIABETES\\N\\", &delims).unwrap();
+        sc.value = "***".to_string();
+        assert_eq!(format!("{sc:?}"), "SubComponent { value: \"***\" }");
+    }
+
+    #[test]
+    fn received_text_is_not_reused_where_it_would_mean_something_else() {
+        let delims = Delimiters::default();
+        // '!' is text here and a separator there.
+        let other = Delimiters::from_encoding_characters('!', "^~\\&").unwrap();
+        let sc = SubComponent::decode("a!b\\H\\", &delims).unwrap();
+        assert_eq!(sc.encode(&delims), "a!b\\H\\");
+        assert_eq!(sc.encode(&other), "a\\F\\b");
+        // Another escape character: the old one is text.
+        let other = Delimiters::from_encoding_characters('|', "^~@&").unwrap();
+        let sc = SubComponent::decode("one\\.br\\two", &delims).unwrap();
+        assert_eq!(sc.encode(&other), "one@X0A@two");
     }
 
     #[test]
@@ -533,6 +654,7 @@ mod tests {
             repetition_separator: ';',
             escape_character: '\\',
             subcomponent_separator: '!',
+            truncation_character: None,
         };
         let field = Field::from_delimited_with("DOE:JOHN;A!B:C", &delims);
         assert_eq!(field.get_component(0, 0).unwrap().value(), Some("DOE"));

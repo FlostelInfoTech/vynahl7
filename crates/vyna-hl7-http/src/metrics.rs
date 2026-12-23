@@ -149,14 +149,20 @@ pub async fn metrics_middleware(request: Request, next: Next) -> Response {
     let path = request.uri().path().to_string();
     let start = Instant::now();
 
-    // Increment active connections
+    // The guard also counts down when the client goes away and this future
+    // is dropped before there is a response.
+    struct Active;
+    impl Drop for Active {
+        fn drop(&mut self) {
+            gauge!("http_active_connections").decrement(1.0);
+        }
+    }
     gauge!("http_active_connections").increment(1.0);
+    let active = Active;
 
     // Process request
     let response = next.run(request).await;
-
-    // Decrement active connections
-    gauge!("http_active_connections").decrement(1.0);
+    drop(active);
 
     let duration = start.elapsed();
     let status = response.status().as_u16().to_string();

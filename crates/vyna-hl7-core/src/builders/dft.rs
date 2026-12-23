@@ -1,11 +1,7 @@
 //! DFT (Detailed Financial Transaction) message builders
 
 use super::{MessageBuilder, generate_control_id};
-use crate::{
-    Version, error::Result, field::Field, message::Message, segment::Segment,
-    types::format_timestamp,
-};
-use chrono::Local;
+use crate::{Version, error::Result, field::Field, message::Message, segment::Segment};
 
 /// Builder for DFT^P03 - Post Detail Financial Transaction
 pub struct DftP03Builder {
@@ -117,7 +113,7 @@ impl DftP03Builder {
         pid.add_field(Field::from_value(""));
 
         if let Some((family, given)) = &self.patient_name {
-            pid.add_field(Field::from_delimited(format!("{}^{}", family, given)));
+            pid.add_field(super::name_field(family, given));
         }
 
         self.base.message.add_segment(pid);
@@ -129,7 +125,7 @@ impl DftP03Builder {
         ft1.add_field(Field::from_value("")); // Transaction Batch ID
         let txn_date = self
             .transaction_date
-            .unwrap_or_else(|| format_timestamp(&Local::now().naive_local()));
+            .unwrap_or_else(|| self.base.now_timestamp());
         ft1.add_field(Field::from_value(txn_date)); // FT1-4: Transaction Date
         ft1.add_field(Field::from_value("")); // Transaction Posting Date
         ft1.add_field(Field::from_value(

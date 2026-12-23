@@ -232,20 +232,20 @@ impl Segment {
             // Skip first 2 fields which are the delimiter definitions
             for field in self.fields.iter().skip(2) {
                 result.push(delimiters.field_separator);
-                result.push_str(&field.encode(delimiters));
+                field.encode_into(&mut result, delimiters);
             }
         } else {
             // Regular segments
             for field in &self.fields {
                 result.push(delimiters.field_separator);
-                result.push_str(&field.encode(delimiters));
+                field.encode_into(&mut result, delimiters);
             }
         }
 
         result
     }
 
-    /// Validate segment ID (must be 3 alphanumeric characters)
+    /// Validate segment ID (must be 3 upper-case letters or digits)
     pub fn validate_id(&self) -> Result<()> {
         if self.id.len() != 3 {
             return Err(Error::InvalidSegment(format!(
@@ -254,9 +254,13 @@ impl Segment {
             )));
         }
 
-        if !self.id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        if !self
+            .id
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        {
             return Err(Error::InvalidSegment(format!(
-                "Segment ID must be alphanumeric, got: {}",
+                "Segment ID must be upper-case letters and digits, got: {}",
                 truncate_id(&self.id)
             )));
         }
@@ -441,6 +445,7 @@ mod tests {
 
         let invalid_chars = Segment::new("PI!");
         assert!(invalid_chars.validate_id().is_err());
+        assert!(Segment::new("pid").validate_id().is_err());
     }
 
     #[test]

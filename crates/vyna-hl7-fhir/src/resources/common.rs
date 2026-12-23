@@ -173,6 +173,10 @@ pub struct Quantity {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
 
+    /// `<`, `<=`, `>=` or `>`: the actual value is below or above `value`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comparator: Option<String>,
+
     /// Human-readable unit of measure
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,

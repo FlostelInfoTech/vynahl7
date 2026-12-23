@@ -95,7 +95,7 @@ pub struct FtpTab {
     client_path: String,
     upload_filename: String,
     upload_content: String,
-    selected_file: Option<usize>,
+    selected_file: Option<String>,
     sftp_verify_host_key: bool,
 
     // Server settings
@@ -170,7 +170,7 @@ impl FtpTab {
                 .selectable_label(self.protocol == Protocol::Ftp, "FTP")
                 .clicked()
             {
-                self.protocol = Protocol::Ftp;
+                self.set_protocol(Protocol::Ftp, ctx);
                 self.client_port = "21".to_string();
                 self.server_port = "2121".to_string();
             }
@@ -178,7 +178,7 @@ impl FtpTab {
                 .selectable_label(self.protocol == Protocol::Sftp, "SFTP")
                 .clicked()
             {
-                self.protocol = Protocol::Sftp;
+                self.set_protocol(Protocol::Sftp, ctx);
                 self.client_port = "22".to_string();
                 self.server_port = "2222".to_string();
             }
@@ -363,7 +363,7 @@ impl FtpTab {
                                 ui.label(icon);
                             });
                             row.col(|ui| {
-                                let is_selected = self.selected_file == Some(i);
+                                let is_selected = self.selected_file.as_ref() == Some(&entry.name);
                                 if ui
                                     .selectable_label(is_selected, &entry.name)
                                     .double_clicked()
@@ -379,10 +379,14 @@ impl FtpTab {
                                         self.download_file(&entry.name, ctx.clone());
                                     }
                                 } else if ui
-                                    .interact(ui.max_rect(), ui.id().with(i), egui::Sense::click())
+                                    .interact(
+                                        ui.max_rect(),
+                                        ui.scope_id().with(i),
+                                        egui::Sense::click(),
+                                    )
                                     .clicked()
                                 {
-                                    self.selected_file = Some(i);
+                                    self.selected_file = Some(entry.name.clone());
                                 }
                             });
                             row.col(|ui| {
@@ -396,18 +400,18 @@ impl FtpTab {
 
             // Action buttons
             ui.horizontal(|ui| {
-                let has_file_selected = self
-                    .selected_file
-                    .is_some_and(|i| file_list.get(i).is_some_and(|e| !e.is_dir));
+                // By name: the list may have changed since the click.
+                let selected = file_list
+                    .iter()
+                    .find(|e| !e.is_dir && self.selected_file.as_ref() == Some(&e.name));
 
                 if ui
                     .add_enabled(
-                        has_file_selected && !transfer_in_progress,
+                        selected.is_some() && !transfer_in_progress,
                         egui::Button::new("Download"),
                     )
                     .clicked()
-                    && let Some(i) = self.selected_file
-                    && let Some(entry) = file_list.get(i)
+                    && let Some(entry) = selected
                 {
                     self.download_file(&entry.name, ctx.clone());
                 }
@@ -457,12 +461,21 @@ impl FtpTab {
                     && let Some(path) = rfd::FileDialog::new()
                         .add_filter("HL7 Messages", &["hl7", "txt"])
                         .pick_file()
-                    && let Ok(bytes) = std::fs::read(&path)
-                    && let Ok(content) = CharacterSet::decode_message(&bytes)
                 {
-                    self.upload_content = content;
-                    if let Some(filename) = path.file_name() {
-                        self.upload_filename = filename.to_string_lossy().to_string();
+                    let content = std::fs::read(&path)
+                        .map_err(|e| e.to_string())
+                        .and_then(|b| CharacterSet::decode_message(&b).map_err(|e| e.to_string()));
+                    match content {
+                        Ok(content) => {
+                            self.upload_content = content;
+                            if let Some(filename) = path.file_name() {
+                                self.upload_filename = filename.to_string_lossy().to_string();
+                            }
+                        }
+                        Err(e) => {
+                            let mut s = self.client_state.lock().unwrap();
+                            s.error = Some(format!("Cannot load file: {e}"));
+                        }
                     }
                 }
             });
@@ -674,6 +687,19 @@ impl FtpTab {
 
     // === Client Operations ===
 
+    /// Switch the protocol. A connection belongs to one protocol, so an
+    /// open one is closed.
+    fn set_protocol(&mut self, protocol: Protocol, ctx: &egui::Context) {
+        if self.protocol == protocol {
+            return;
+        }
+        self.protocol = protocol;
+        self.selected_file = None;
+        if self.client_state.lock().unwrap().connected {
+            self.disconnect_client(ctx.clone());
+        }
+    }
+
     fn connect_client(&mut self, ctx: egui::Context) {
         let protocol = self.protocol;
         let host = self.client_host.clone();
@@ -821,7 +847,13 @@ impl FtpTab {
             self.client_path.trim_end_matches('/'),
             self.upload_filename
         );
-        let content = self.upload_content.clone();
+        let content = match crate::utils::encode_wire(&self.upload_content) {
+            Ok((bytes, _)) => bytes,
+            Err(e) => {
+                self.client_state.lock().unwrap().error = Some(e);
+                return;
+            }
+        };
         let filename = self.upload_filename.clone();
         let state = self.client_state.clone();
         let list_path = self.client_path.clone();
@@ -1005,9 +1037,9 @@ impl FtpTab {
         let username = self.server_username.clone();
         let password = self.server_password.clone();
         let state = self.server_state.clone();
+        // A flag of its own: a server that is still stopping keeps the old one.
+        self.server_shutdown = Arc::new(AtomicBool::new(false));
         let shutdown = self.server_shutdown.clone();
-
-        shutdown.store(false, Ordering::SeqCst);
 
         {
             let mut s = state.lock().unwrap();
@@ -1151,7 +1183,7 @@ async fn ftp_upload(
     username: &str,
     password: &str,
     remote_path: &str,
-    content: &str,
+    content: &[u8],
 ) -> Result<(), String> {
     use suppaftp::tokio::AsyncFtpStream;
     use tokio::io::AsyncWriteExt;
@@ -1172,7 +1204,7 @@ async fn ftp_upload(
         .map_err(|e| format!("Upload failed: {}", e))?;
 
     stream
-        .write_all(content.as_bytes())
+        .write_all(content)
         .await
         .map_err(|e| format!("Write failed: {}", e))?;
 
@@ -1619,14 +1651,14 @@ async fn sftp_upload(
     username: &str,
     password: &str,
     remote_path: &str,
-    content: &str,
+    content: &[u8],
     verify_host_key: bool,
 ) -> Result<(), String> {
     let host = host.to_string();
     let username = username.to_string();
     let password = password.to_string();
     let remote_path = remote_path.to_string();
-    let content = content.to_string();
+    let content = content.to_vec();
 
     tokio::task::spawn_blocking(move || {
         sftp_upload_sync(
@@ -1649,7 +1681,7 @@ fn sftp_upload_sync(
     username: &str,
     password: &str,
     remote_path: &str,
-    content: &str,
+    content: &[u8],
     verify_host_key: bool,
 ) -> Result<(), String> {
     use std::io::Write;
@@ -1685,7 +1717,7 @@ fn sftp_upload_sync(
         .create(std::path::Path::new(remote_path))
         .map_err(|e| format!("Failed to create file '{}': {}", remote_path, e))?;
 
-    file.write_all(content.as_bytes())
+    file.write_all(content)
         .map_err(|e| format!("Failed to write to file: {}", e))?;
 
     Ok(())
@@ -1807,12 +1839,10 @@ async fn run_sftp_server(
     let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)
         .map_err(|e| format!("Failed to generate server key: {}", e))?;
 
-    let config = Config {
-        auth_rejection_time: Duration::from_secs(3),
-        auth_rejection_time_initial: Some(Duration::from_secs(0)),
-        keys: vec![key],
-        ..Default::default()
-    };
+    let mut config = Config::default();
+    config.auth_rejection_time = Duration::from_secs(3);
+    config.auth_rejection_time_initial = Some(Duration::from_secs(0));
+    config.keys = vec![key];
 
     let config = StdArc::new(config);
 

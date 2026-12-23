@@ -1,6 +1,7 @@
 //! Condition converter - PRB/DG1 segments to FHIR Condition resource
 
 use super::coding_systems::convert_coding_system;
+use super::procedure::ProcedureConverter;
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::condition::*;
@@ -108,17 +109,43 @@ impl ConditionConverter {
             });
         }
 
-        condition.clinical_status = Some(CodeableConcept {
-            coding: Some(vec![Coding {
-                system: Some(
-                    "http://terminology.hl7.org/CodeSystem/condition-clinical".to_string(),
-                ),
-                version: None,
-                code: Some("active".to_string()),
-                display: None,
-            }]),
-            text: None,
-        });
+        let field = |number: usize| {
+            terser
+                .get(&format!("PRB({})-{number}", prb_index + 1))
+                .ok()
+                .flatten()
+                .filter(|value| !value.is_empty())
+        };
+        // PRB-1: Action Code, "DE" in table 0287 and "D" in table 0206.
+        if matches!(field(1), Some("DE" | "D")) {
+            Self::set_entered_in_error(&mut condition);
+            return Ok(condition);
+        }
+        // PRB-14: Problem Life Cycle Status, else PRB-9: Actual Problem
+        // Resolution Date/Time. The table is the site's own: its codes and
+        // texts are read as "Active", "Active-Improving", "Inactive", ...
+        let life_cycle = terser
+            .get(&format!("PRB({})-14-2", prb_index + 1))
+            .ok()
+            .flatten();
+        let resolved_on = field(9);
+        let status = [field(14), life_cycle]
+            .into_iter()
+            .flatten()
+            .find_map(Self::clinical_status)
+            .unwrap_or(if resolved_on.is_some() {
+                "resolved"
+            } else {
+                "active"
+            });
+        // FHIR con-4: an active condition has no abatement. The date is
+        // ancillary: lenient by design (see crate docs "Invalid datetime
+        // handling").
+        if status != "active" {
+            condition.abatement_date_time =
+                resolved_on.and_then(|date| ProcedureConverter::convert_datetime(date).ok());
+        }
+        Self::set_clinical_status(&mut condition, status);
 
         Ok(condition)
     }
@@ -184,19 +211,49 @@ impl ConditionConverter {
             });
         }
 
-        condition.clinical_status = Some(CodeableConcept {
+        // DG1-21: Diagnosis Action Code
+        if let Ok(Some("D")) = terser.get(&format!("DG1({})-21", dg1_index + 1)) {
+            Self::set_entered_in_error(&mut condition);
+        } else {
+            Self::set_clinical_status(&mut condition, "active");
+        }
+
+        Ok(condition)
+    }
+
+    /// The FHIR clinical status that a life cycle status starts with
+    fn clinical_status(life_cycle: &str) -> Option<&'static str> {
+        let life_cycle = life_cycle.trim().to_ascii_lowercase();
+        ["active", "inactive", "resolved"]
+            .into_iter()
+            .find(|status| life_cycle.starts_with(status))
+    }
+
+    fn set_clinical_status(condition: &mut Condition, code: &str) {
+        condition.clinical_status = Some(Self::status_concept("condition-clinical", code));
+    }
+
+    /// FHIR con-5: a record made in error has no clinical status.
+    fn set_entered_in_error(condition: &mut Condition) {
+        condition.clinical_status = None;
+        condition.verification_status = Some(Self::status_concept(
+            "condition-ver-status",
+            "entered-in-error",
+        ));
+    }
+
+    fn status_concept(code_system: &str, code: &str) -> CodeableConcept {
+        CodeableConcept {
             coding: Some(vec![Coding {
-                system: Some(
-                    "http://terminology.hl7.org/CodeSystem/condition-clinical".to_string(),
-                ),
+                system: Some(format!(
+                    "http://terminology.hl7.org/CodeSystem/{code_system}"
+                )),
                 version: None,
-                code: Some("active".to_string()),
+                code: Some(code.to_string()),
                 display: None,
             }]),
             text: None,
-        });
-
-        Ok(condition)
+        }
     }
 }
 
@@ -377,5 +434,68 @@ mod tests {
         let code = conditions[0].code.as_ref().unwrap();
         assert_eq!(code.coding, None);
         assert_eq!(code.text.as_deref(), Some("Free text dx"));
+    }
+
+    fn convert_one(segment: &str) -> Condition {
+        let message = parse_message(&format!(
+            "MSH|^~\\&|A|B|C|D|20240315||PPR^PC1|1|P|2.5\rPID|1||12345\r{segment}"
+        ))
+        .unwrap();
+        ConditionConverter::convert_all(&message).unwrap().remove(0)
+    }
+
+    fn status_code(concept: &Option<CodeableConcept>) -> Option<&str> {
+        concept.as_ref()?.coding.as_ref()?[0].code.as_deref()
+    }
+
+    #[test]
+    fn problem_is_active_only_while_it_is() {
+        // PRB-9 actual resolution date, PRB-14 life cycle status.
+        for (resolved, life_cycle, status, abatement) in [
+            ("", "", "active", None),
+            ("20240301", "", "resolved", Some("2024-03-01")),
+            ("", "Resolved", "resolved", None),
+            ("", "^Inactive^L", "inactive", None),
+            ("", "Active-Improving", "active", None),
+            ("20240301", "Inactive", "inactive", Some("2024-03-01")),
+            // Active again: FHIR allows no abatement then.
+            ("20240301", "ACTIVE", "active", None),
+            ("", "Z9", "active", None),
+        ] {
+            let condition = convert_one(&format!(
+                "PRB|AD|20240315|1^HTN^SCT|P1|||||{resolved}|||||{life_cycle}"
+            ));
+            let case = format!("{resolved} {life_cycle}");
+            assert_eq!(
+                status_code(&condition.clinical_status),
+                Some(status),
+                "{case}"
+            );
+            assert_eq!(
+                condition.abatement_date_time.as_deref(),
+                abatement,
+                "{case}"
+            );
+            assert!(condition.verification_status.is_none(), "{case}");
+        }
+    }
+
+    #[test]
+    fn deleted_problem_or_diagnosis_is_entered_in_error() {
+        let diagnosis = format!("DG1|1||I10^Hypertension^ICD10{}D", "|".repeat(18));
+        for segment in [
+            "PRB|DE|20240315|1^HTN^SCT|P1",
+            "PRB|D|20240315|1|P1",
+            &diagnosis,
+        ] {
+            let condition = convert_one(segment);
+            assert_eq!(
+                status_code(&condition.verification_status),
+                Some("entered-in-error"),
+                "{segment}"
+            );
+            // FHIR con-5: no clinical status on a record made in error.
+            assert!(condition.clinical_status.is_none(), "{segment}");
+        }
     }
 }

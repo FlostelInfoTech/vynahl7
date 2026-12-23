@@ -23,6 +23,7 @@ pub mod query;
 pub mod query_result;
 
 use vyna_hl7_core::{
+    delimiters::Delimiters,
     error::{Error, Result},
     field::Field,
     message::Message,
@@ -131,14 +132,14 @@ impl<'a> Terser<'a> {
     /// Get a composite field's full value using path notation.
     ///
     /// Unlike [`Terser::get`], which resolves to the addressed
-    /// component, this returns every component joined by `^` when the
-    /// path names no component (e.g. `get_composite("OBX(1)-5")`).
+    /// component, this returns the whole repetition when the path
+    /// names no component (e.g. `get_composite("OBX(1)-5")`): HL7 text
+    /// with the standard delimiters (`^`, `&`, `\`), whichever the message
+    /// has, without empty components at the end. A delimiter that is part of
+    /// a value is escaped (`Smith \T\ Sons`), so
+    /// [`TerserMut::set_composite`] takes the text back without loss.
     /// Paths WITH a component delegate to the same resolution as
-    /// `get`, owned as a `String`.
-    ///
-    /// Only the first subcomponent of each component is included
-    /// (`A&B^C&D` yields `A^C`); use field encoding when the
-    /// wire-complete value is needed.
+    /// `get`, owned as a `String`, not escaped.
     pub fn get_composite(&self, path: &str) -> Result<Option<String>> {
         let parsed_path = TerserPath::parse(path)?;
 
@@ -176,7 +177,24 @@ impl<'a> Terser<'a> {
             None => return Ok(None),
         };
 
-        Ok(repetition.full_value())
+        // The delimiters themselves are not text to escape.
+        if segment.is_header() && matches!(parsed_path.field_index, 1 | 2) {
+            return Ok(repetition.full_value());
+        }
+
+        let delimiters = Delimiters::default();
+        let used = repetition
+            .components
+            .iter()
+            .rposition(|c| !c.is_empty())
+            .map_or(0, |last| last + 1);
+        let components: Vec<String> = repetition.components[..used]
+            .iter()
+            .map(|c| c.encode(&delimiters))
+            .collect();
+        Ok(Some(
+            components.join(&delimiters.component_separator.to_string()),
+        ))
     }
 }
 
@@ -235,6 +253,41 @@ impl<'a> TerserMut<'a> {
     pub fn set(&mut self, path: &str, value: &str) -> Result<()> {
         let parsed_path = TerserPath::parse(path)?;
 
+        Self::check_set_path(&parsed_path, path)?;
+
+        // Find or create the segment
+        let segment_index =
+            self.ensure_segment(&parsed_path.segment_id, parsed_path.segment_index)?;
+
+        // Ensure field exists and set the value
+        {
+            let segment = &mut self.message.segments[segment_index];
+
+            // Ensure field exists
+            while segment.fields.len() < parsed_path.field_index {
+                segment.add_field(Field::new());
+            }
+
+            let field = segment
+                .get_field_mut(parsed_path.field_index)
+                .ok_or_else(|| Error::terser_path("Failed to get field"))?;
+
+            // Set the value
+            Self::set_field_value_static(
+                field,
+                value,
+                parsed_path.repetition_index,
+                parsed_path.component_index,
+                parsed_path.subcomponent_index,
+            )?;
+        }
+
+        Ok(())
+    }
+
+    /// The limits every write has: no delimiter fields, no index 0, and no
+    /// index so high that filling the gap exhausts memory.
+    fn check_set_path(parsed_path: &TerserPath, path: &str) -> Result<()> {
         // MSH/FHS/BHS fields 1 and 2 are the message delimiters: encode
         // derives them from Delimiters and skips the stored fields, so a
         // write here would vanish. Reject it instead of dropping it.
@@ -278,34 +331,6 @@ impl<'a> TerserMut<'a> {
                 "Cannot set subcomponent without component index",
             ));
         }
-
-        // Find or create the segment
-        let segment_index =
-            self.ensure_segment(&parsed_path.segment_id, parsed_path.segment_index)?;
-
-        // Ensure field exists and set the value
-        {
-            let segment = &mut self.message.segments[segment_index];
-
-            // Ensure field exists
-            while segment.fields.len() < parsed_path.field_index {
-                segment.add_field(Field::new());
-            }
-
-            let field = segment
-                .get_field_mut(parsed_path.field_index)
-                .ok_or_else(|| Error::terser_path("Failed to get field"))?;
-
-            // Set the value
-            Self::set_field_value_static(
-                field,
-                value,
-                parsed_path.repetition_index,
-                parsed_path.component_index,
-                parsed_path.subcomponent_index,
-            )?;
-        }
-
         Ok(())
     }
 
@@ -313,10 +338,13 @@ impl<'a> TerserMut<'a> {
     /// [`Terser::get_composite`].
     ///
     /// When the path has NO component index, this replaces the **entire** field
-    /// value, decoding `value` on the component (`^`) and subcomponent (`&`)
-    /// separators. This differs from [`set`](Self::set), whose no-component case
+    /// value. `value` is HL7 text with the standard delimiters, whichever the
+    /// message has: it is split at `^` and `&`, and its escape sequences are
+    /// decoded (what is not one stays literal text). This differs from [`set`](Self::set), whose no-component case
     /// stores the value literally as a single component (so `set("PID-3", x)`
     /// on `MRN^^^FAC^MR` would keep the old structure readable beside it).
+    /// The other repetitions of the field go with it; a path that names a
+    /// repetition (`PID-3(2)`) replaces that repetition only.
     /// When a component index IS specified, it delegates to `set`
     /// (component-scoped, sibling components untouched).
     pub fn set_composite(&mut self, path: &str, value: &str) -> Result<()> {
@@ -328,10 +356,9 @@ impl<'a> TerserMut<'a> {
         if parsed_path.component_index.is_some() {
             return self.set(path, value);
         }
+        Self::check_set_path(&parsed_path, path)?;
 
-        // Copy the separators before borrowing the message mutably (char: Copy).
-        let comp_sep = self.message.delimiters.component_separator;
-        let sub_sep = self.message.delimiters.subcomponent_separator;
+        let delimiters = Delimiters::default();
 
         let segment_index =
             self.ensure_segment(&parsed_path.segment_id, parsed_path.segment_index)?;
@@ -344,20 +371,29 @@ impl<'a> TerserMut<'a> {
             .get_field_mut(parsed_path.field_index)
             .ok_or_else(|| Error::terser_path("Failed to set composite field"))?;
 
-        // Decode `value` into a single fresh repetition, mirroring how
-        // get_composite() joins the full value back with the separators.
+        // Decode `value` into a single fresh repetition, as get_composite()
+        // encodes it.
         let mut repetition = Repetition::new();
-        for comp_str in value.split(comp_sep) {
+        for comp_str in value.split(delimiters.component_separator) {
             let mut component = Component::new();
-            for sub_str in comp_str.split(sub_sep) {
-                component.add_subcomponent(SubComponent::new(sub_str));
+            for sub_str in comp_str.split(delimiters.subcomponent_separator) {
+                component.add_subcomponent(SubComponent::decode_lossy(sub_str, &delimiters).0);
             }
             repetition.add_component(component);
         }
 
-        // Replace the field wholesale — no leftover components from the old value.
-        field.repetitions.clear();
-        field.add_repetition(repetition);
+        // `PID-3(2)` names one repetition: the others are not part of it.
+        let names_repetition = path.split('-').nth(1).is_some_and(|f| f.contains('('));
+        if names_repetition {
+            while field.repetitions.len() <= parsed_path.repetition_index {
+                field.add_repetition(Repetition::new());
+            }
+            field.repetitions[parsed_path.repetition_index] = repetition;
+        } else {
+            // Replace the field wholesale — no leftover components from the old value.
+            field.repetitions.clear();
+            field.add_repetition(repetition);
+        }
 
         Ok(())
     }
@@ -1000,5 +1036,101 @@ mod tests {
         let terser = Terser::new(&message);
         assert_eq!(terser.get("PID-5-1").unwrap(), Some("JONES"));
         assert_eq!(terser.get("PID-5-2").unwrap(), Some("JOHN"));
+    }
+
+    #[test]
+    fn set_composite_with_a_repetition_keeps_the_others() {
+        let parse = || {
+            vyna_hl7_parser::parse_message(
+                "MSH|^~\\&|A|B|C|D|20240101||ADT^A01|1|P|2.5\rPID|1||A^^^F~B^^^G~C",
+            )
+            .unwrap()
+        };
+        let set = |path: &str| {
+            let mut message = parse();
+            TerserMut::new(&mut message)
+                .set_composite(path, "N^^^H")
+                .unwrap();
+            let encoded = message.encode();
+            encoded.rsplit('|').next().unwrap().to_string()
+        };
+        assert_eq!(set("PID-3(1)"), "N^^^H~B^^^G~C");
+        assert_eq!(set("PID-3(2)"), "A^^^F~N^^^H~C");
+        assert_eq!(set("PID-3(4)"), "A^^^F~B^^^G~C~N^^^H");
+        // Without a repetition the whole field is replaced, as documented.
+        assert_eq!(set("PID-3"), "N^^^H");
+    }
+
+    #[test]
+    fn set_composite_has_the_limits_of_set() {
+        let mut message =
+            vyna_hl7_parser::parse_message("MSH|^~\\&|A|B|C|D|20240101||ADT^A01|1|P|2.5\rPID|1")
+                .unwrap();
+        let before = message.clone();
+        for path in [
+            "MSH-1",
+            "MSH-2",
+            "PID-200000",
+            "PID-3(200000)",
+            "OBX(200000)-1",
+        ] {
+            assert!(
+                TerserMut::new(&mut message)
+                    .set_composite(path, "x")
+                    .is_err(),
+                "{path}"
+            );
+            assert_eq!(message, before, "{path}");
+        }
+    }
+
+    #[test]
+    fn composite_text_round_trips() {
+        // Everything but PID-3's other repetitions: subcomponents, escaped
+        // delimiters, escapes kept as received, under any delimiters.
+        for (header, field) in [
+            (
+                "MSH|^~\\&|A|B|C|D|20240315||ADT^A01|1|P|2.5",
+                "ID^^^FAC&1.2.3&ISO^MR",
+            ),
+            (
+                "MSH|^~\\&|A|B|C|D|20240315||ADT^A01|1|P|2.5",
+                "Smith \\T\\ Sons^a\\S\\b&c\\E\\d",
+            ),
+            (
+                "MSH|^~\\&|A|B|C|D|20240315||ADT^A01|1|P|2.5",
+                "line\\X0D\\two^\\H\\bold\\N\\",
+            ),
+            (
+                "MSH|!~\\@|A|B|C|D|20240315||ADT!A01|1|P|2.5",
+                "ID!!!FAC@1.2.3@ISO!M^R & co",
+            ),
+        ] {
+            let message = parse_message(&format!("{header}\rPID|1||{field}\r")).unwrap();
+            let text = Terser::new(&message)
+                .get_composite("PID-3")
+                .unwrap()
+                .unwrap();
+            let mut copy = message.clone();
+            let mut terser = TerserMut::new(&mut copy);
+            terser.set_composite("PID-3", "CIPHERTEXT").unwrap();
+            terser.set_composite("PID-3", &text).unwrap();
+            assert_eq!(copy.encode(), message.encode(), "{text}");
+        }
+    }
+
+    #[test]
+    fn composite_text_has_the_standard_delimiters() {
+        let message =
+            parse_message("MSH|!~\\@|A|B|C|D|20240315||ADT!A01|1|P|2.5\rPID|1||ID!!!FAC@1!MR!!\r")
+                .unwrap();
+        let terser = Terser::new(&message);
+        let get = |path| terser.get_composite(path).unwrap();
+        assert_eq!(get("MSH-9").as_deref(), Some("ADT^A01"));
+        assert_eq!(get("PID-3").as_deref(), Some("ID^^^FAC&1^MR"));
+        assert_eq!(get("PID-2").as_deref(), Some(""));
+        // The delimiters are not text to escape.
+        assert_eq!(get("MSH-1").as_deref(), Some("|"));
+        assert_eq!(get("MSH-2").as_deref(), Some("!~\\@"));
     }
 }

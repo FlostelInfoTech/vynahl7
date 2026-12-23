@@ -1,15 +1,7 @@
 //! Pharmacy message builders (RDE, RAS, RDS, RGV, RRA, RRD)
 
 use super::{MessageBuilder, generate_control_id};
-use crate::{
-    Version, error::Result, field::Field, message::Message, segment::Segment,
-    types::format_timestamp,
-};
-use chrono::Local;
-
-fn now_timestamp() -> String {
-    format_timestamp(&Local::now().naive_local())
-}
+use crate::{Version, error::Result, field::Field, message::Message, segment::Segment};
 
 fn pid_segment(patient_id: Option<&str>, patient_name: &Option<(String, String)>) -> Segment {
     let mut pid = Segment::new("PID");
@@ -19,7 +11,7 @@ fn pid_segment(patient_id: Option<&str>, patient_name: &Option<(String, String)>
     pid.add_field(Field::from_value(""));
 
     if let Some((family, given)) = patient_name {
-        pid.add_field(Field::from_delimited(format!("{family}^{given}")));
+        pid.add_field(super::name_field(family, given));
     }
 
     pid
@@ -333,7 +325,9 @@ impl RasO17Builder {
         self.base.message.add_segment(orc);
 
         // RXA segment
-        let start = self.datetime_start.unwrap_or_else(now_timestamp);
+        let start = self
+            .datetime_start
+            .unwrap_or_else(|| self.base.now_timestamp());
         let end = self.datetime_end.unwrap_or_else(|| start.clone());
         let mut rxa = Segment::new("RXA");
         rxa.add_field(Field::from_value("0")); // Give Sub-ID Counter
@@ -493,7 +487,8 @@ impl RdsO13Builder {
             self.dispense_code.as_deref().unwrap_or(""),
         )); // RXD-2: Dispense/Give Code
         rxd.add_field(Field::from_value(
-            self.datetime_dispensed.unwrap_or_else(now_timestamp),
+            self.datetime_dispensed
+                .unwrap_or_else(|| self.base.now_timestamp()),
         )); // RXD-3: Date/Time Dispensed
         rxd.add_field(Field::from_value(
             self.dispense_amount.as_deref().unwrap_or(""),

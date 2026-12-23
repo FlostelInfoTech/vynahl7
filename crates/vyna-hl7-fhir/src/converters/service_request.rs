@@ -55,13 +55,13 @@ impl ServiceRequestConverter {
             }
         };
 
-        // ORC-5: Order Status -> status
-        let status = terser
-            .get(&orc_path("5"))
-            .ok()
-            .flatten()
-            .map(Self::convert_status)
-            .unwrap_or_else(|| "active".to_string());
+        // ORC-5: Order Status -> status; without one, ORC-1: Order Control
+        // tells whether the order was cancelled, replaced or held.
+        let status = match (terser.get(&orc_path("5")), terser.get(&orc_path("1"))) {
+            (Ok(Some(status)), _) if !status.is_empty() => Self::convert_status(status),
+            (_, Ok(Some(control))) => Self::status_from_control(control).to_string(),
+            _ => "active".to_string(),
+        };
 
         // Intent is typically "order" for ORC segments
         let intent = "order".to_string();
@@ -387,11 +387,23 @@ impl ServiceRequestConverter {
             "ER" => "entered-in-error",
             "HD" => "on-hold", // On hold
             "IP" => "active",  // In process, unspecified
-            "RP" => "active",  // Order has been replaced
+            "RP" => "revoked", // Order has been replaced
             "SC" => "active",  // In process, scheduled
-            _ => "active",     // Default to active
+            _ => "unknown",
         }
         .to_string()
+    }
+
+    /// The FHIR ServiceRequest status that an ORC-1 order control code
+    /// (table 0119) implies
+    fn status_from_control(code: &str) -> &'static str {
+        match code {
+            "CA" | "CR" | "OC" => "revoked", // Cancel: request, done, unsolicited
+            "DC" | "DR" | "OD" => "revoked", // Discontinue
+            "RP" | "RQ" | "RU" => "revoked", // Replace; RO is the new order
+            "HD" | "HR" | "OH" => "on-hold",
+            _ => "active",
+        }
     }
 
     /// Convert HL7 v2 priority codes to FHIR ServiceRequest priority
@@ -1079,5 +1091,39 @@ mod tests {
             .map(|r| r.coding.as_ref().unwrap()[0].code.clone().unwrap())
             .collect();
         assert_eq!(codes, vec!["R1", "R2"]);
+    }
+
+    #[test]
+    fn status_is_active_only_when_the_order_is() {
+        let status = |control: &str, order_status: &str| {
+            let message = parse_message(&format!(
+                "MSH|^~\\&|CPOE|H|LAB|H|20240315||ORM^O01|1|P|2.5\r\
+                 PID|1||12345||DOE^JOHN\rORC|{control}|ORD123|||{order_status}"
+            ))
+            .unwrap();
+            ServiceRequestConverter::convert_all(&message).unwrap()[0]
+                .status
+                .clone()
+        };
+        for (control, order_status, expected) in [
+            ("NW", "", "active"),
+            ("SC", "IP", "active"),
+            ("SC", "ZZ", "unknown"),
+            ("SC", "RP", "revoked"),
+            // Without an order status, the order control says it.
+            ("CA", "", "revoked"),
+            ("OD", "", "revoked"),
+            ("RP", "", "revoked"),
+            ("RO", "", "active"),
+            ("HD", "", "on-hold"),
+            // An order status counts first.
+            ("CA", "CM", "completed"),
+        ] {
+            assert_eq!(
+                status(control, order_status),
+                expected,
+                "{control} {order_status}"
+            );
+        }
     }
 }

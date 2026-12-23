@@ -43,7 +43,7 @@ webpki-roots = { workspace = true, optional = true }
 
 # Security - Authentication (optional)
 base64 = { workspace = true, optional = true }
-jsonwebtoken = { version = "11", features = ["rust_crypto"], optional = true }
+jsonwebtoken = { version = "12", features = ["rust_crypto"], optional = true }
 
 # Protocol - WebSocket (optional)
 tokio-tungstenite = { version = "0.30", optional = true }
@@ -61,8 +61,8 @@ uuid = { workspace = true, optional = true }
 vyna-hl7-terser = { workspace = true, optional = true }
 
 # Operational - Metrics (optional)
-metrics = { version = "0.24", optional = true }
-metrics-exporter-prometheus = { version = "0.18", optional = true }
+metrics = { version = "0.25", optional = true }
+metrics-exporter-prometheus = { version = "0.19", optional = true }
 
 # Operational - Rate Limiting (optional)
 # Note: Rate limiting is provided as configuration helpers only.

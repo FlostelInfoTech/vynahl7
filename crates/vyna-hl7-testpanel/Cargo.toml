@@ -51,7 +51,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
 # File dialogs
-rfd = "0.17"
+rfd = "0.18"
 
 # HTTP client with TLS support
 reqwest = { workspace = true, features = ["rustls"] }
@@ -65,13 +65,13 @@ once_cell.workspace = true
 base64.workspace = true
 
 # SVG rendering for logo
-resvg = "0.48"
-usvg = "0.48"
+resvg = "0.51"
+usvg = "0.51"
 tiny-skia = "0.12"
 
 [build-dependencies]
-resvg = "0.48"
-usvg = "0.48"
+resvg = "0.51"
+usvg = "0.51"
 tiny-skia = "0.12"
 
 [target.'cfg(windows)'.build-dependencies]

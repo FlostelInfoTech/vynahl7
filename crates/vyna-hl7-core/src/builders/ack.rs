@@ -79,7 +79,7 @@ use crate::{
     segment::Segment,
     types::format_timestamp,
 };
-use chrono::Local;
+use chrono::Utc;
 
 /// Acknowledgment codes for Original Mode
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -538,7 +538,7 @@ impl AckBuilder {
         msh.add_field(Field::from_value(&self.original_sending_facility));
 
         // MSH-7: Date/Time of Message
-        let timestamp = format_timestamp(&Local::now().naive_local());
+        let timestamp = format_timestamp(&Utc::now().naive_utc());
         msh.add_field(Field::from_value(&timestamp));
 
         // MSH-8: Security (empty)

@@ -110,11 +110,6 @@ impl ImmunizationDose {
 fn set_field(segment: &mut Segment, index: usize, value: &str) {
     let _ = segment.set_field(index, Field::from_value(value));
 }
-/// Set a segment field from HL7-delimited content (`~`, `^`, `&` are split).
-fn set_delimited_field(segment: &mut Segment, index: usize, value: &str) {
-    let _ = segment.set_field(index, Field::from_delimited(value));
-}
-
 /// Builder for VXU^V04 - Unsolicited Vaccination Record Update
 pub struct VxuV04Builder {
     base: MessageBuilder,
@@ -235,7 +230,7 @@ impl VxuV04Builder {
             set_field(&mut pid, 3, id);
         }
         if let Some((family, given)) = self.patient_name.as_ref() {
-            set_delimited_field(&mut pid, 5, &format!("{family}^{given}"));
+            let _ = pid.set_field(5, super::name_field(family, given));
         }
         if let Some(dob) = self.date_of_birth.as_deref() {
             set_field(&mut pid, 7, dob);

@@ -304,7 +304,10 @@ impl TemplateValidator {
         parts.join("^")
     }
 
-    /// Validate a field's first repetition against component templates
+    /// Validate every repetition of a field against component templates.
+    ///
+    /// An empty field has nothing to check: whether it may be empty is what
+    /// `required` on the field says.
     fn validate_field_components(
         segment_id: &str,
         field_pos: usize,
@@ -312,7 +315,6 @@ impl TemplateValidator {
         components: &[crate::ComponentTemplate],
         result: &mut ValidationResult,
     ) {
-        let repetition = field.get_repetition(0);
         for comp_template in components {
             let location = format!("{}-{}-{}", segment_id, field_pos, comp_template.position);
             if comp_template.position == 0 {
@@ -323,10 +325,14 @@ impl TemplateValidator {
                 continue;
             }
             if comp_template.required {
-                let empty = repetition
-                    .and_then(|rep| rep.get_component(comp_template.position - 1))
-                    .map(|c| c.is_empty())
-                    .unwrap_or(true);
+                let empty = field
+                    .repetitions
+                    .iter()
+                    .filter(|rep| rep.components.iter().any(|c| !c.is_empty()))
+                    .any(|rep| {
+                        rep.get_component(comp_template.position - 1)
+                            .is_none_or(|c| c.is_empty())
+                    });
                 if empty {
                     result.add_error(
                         ValidationError::new("Required component is empty")
@@ -714,5 +720,30 @@ mod tests {
             "unexpected warnings: {:?}",
             result.warnings
         );
+    }
+
+    #[test]
+    fn required_components_are_checked_in_every_repetition() {
+        let mut template = MessageTemplate::new("Test", "2.5", "ADT", "A01");
+        let mut pid = SegmentTemplate::new("PID");
+        pid.add_field(
+            3,
+            FieldTemplate::new().with_components(vec![crate::ComponentTemplate::new(4).required()]),
+        );
+        template.add_segment(pid);
+        let errors = |pid3: &str| {
+            let message = vyna_hl7_parser::parse_message(&format!(
+                "MSH|^~\\&|APP|FACILITY|||20250115||ADT^A01|MSG001|P|2.5\rPID|1||{pid3}|x\r"
+            ))
+            .unwrap();
+            TemplateValidator::validate(&message, &template)
+                .errors
+                .len()
+        };
+        assert_eq!(errors("1^^^A~2^^^B"), 0);
+        assert_eq!(errors("1^^^A~2"), 1);
+        assert_eq!(errors("1~2"), 1);
+        // Optional and empty is the same as absent.
+        assert_eq!(errors(""), 0);
     }
 }

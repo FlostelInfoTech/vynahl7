@@ -4,7 +4,8 @@
 //! keeps messages in process memory while [`FileQueue`] journals them to
 //! disk, surviving restarts and crashes. Both share the [`MessageQueue`]
 //! contract: lease-based delivery with exponential-backoff retries and a
-//! dead-letter bin after [`RetryPolicy::max_attempts`] deliveries.
+//! dead-letter bin after [`RetryPolicy::max_attempts`] deliveries, whether
+//! they ended with a nack or with an expired lease.
 //!
 //! ```rust
 //! use std::collections::HashMap;
@@ -23,7 +24,8 @@
 //! [`FileQueue`] writes each message as a body/metadata pair through
 //! atomic renames with fsync, so an enqueued message survives a crash.
 //! Messages leased but never acknowledged return to pending when their
-//! lease expires (see [`RecoveryReport`] on open). One process may own a
+//! lease expires (see [`RecoveryReport`] on open), or go to the dead-letter
+//! bin if that was their last delivery. One process may own a
 //! directory; sharing a directory between processes is not supported.
 
 use std::collections::{HashMap, VecDeque};
@@ -199,8 +201,15 @@ pub trait MessageQueue {
     ) -> Result<String, QueueError>;
 
     /// Encode and store an HL7 message with no headers.
+    ///
+    /// The body is in the character set that MSH-18 declares, like a message
+    /// on the wire; read it with `CharacterSet::decode_message`. A message
+    /// that cannot be written in that set is refused.
     fn enqueue_message(&mut self, message: &Message) -> Result<String, QueueError> {
-        self.enqueue(message.encode().as_bytes(), HashMap::new())
+        let body = message
+            .encode_bytes()
+            .map_err(|e| QueueError::State(format!("cannot encode message: {e}")))?;
+        self.enqueue(&body, HashMap::new())
     }
 
     /// Lease the oldest visible message, or `None` when empty.
@@ -219,6 +228,10 @@ pub trait MessageQueue {
     /// Current depths.
     fn stats(&self) -> Result<QueueStats, QueueError>;
 }
+
+/// `last_error` of a message whose last delivery was neither acknowledged nor
+/// rejected.
+const LEASE_EXPIRED: &str = "lease expired on the last delivery";
 
 /// Process-wide id sequence: two handles on one directory must never mint
 /// the same id, so the counter cannot live per handle.
@@ -327,15 +340,33 @@ impl MemoryQueue {
         self.max_depth
     }
 
-    /// Expired leases return to pending, visible immediately.
+    /// Expired leases return to pending, visible immediately, or to the
+    /// dead-letter bin after the last delivery.
     fn sweep_expired_leases(&mut self) {
         let now = self.clock.now_ms();
+        let mut died = false;
         for entry in self.entries.values_mut() {
             if let EntryState::Inflight { leased_until_ms } = entry.state
                 && leased_until_ms <= now
             {
-                entry.state = EntryState::Pending { visible_at_ms: now };
+                if entry.attempts >= self.policy.max_attempts {
+                    entry.state = EntryState::Dead {
+                        last_error: Some(LEASE_EXPIRED.to_string()),
+                    };
+                    self.live = self.live.saturating_sub(1);
+                    died = true;
+                } else {
+                    entry.state = EntryState::Pending { visible_at_ms: now };
+                }
             }
+        }
+        if died {
+            let entries = &self.entries;
+            self.order.retain(|id| {
+                entries
+                    .get(id)
+                    .is_some_and(|e| !matches!(e.state, EntryState::Dead { .. }))
+            });
         }
     }
 }
@@ -589,7 +620,8 @@ impl FileQueue {
         Ok(list_ids(&self.pending)?.len() + list_ids(&self.inflight)?.len())
     }
 
-    /// Crash recovery: stale leases return to pending, corrupt or
+    /// Crash recovery: stale leases return to pending (to `dead/` after the
+    /// last delivery), corrupt or
     /// bodyless entries are quarantined under `dead/`. Callers must hold
     /// [`queue_lock`].
     ///
@@ -628,6 +660,13 @@ impl FileQueue {
                 Some(_) if read_body(&self.inflight, &id)?.is_none() => {
                     report.skipped.push(id.clone());
                     quarantine(&self.inflight, &self.dead, &id)?;
+                }
+                Some(mut meta)
+                    if meta.leased_until_ms <= now && meta.attempts >= self.policy.max_attempts =>
+                {
+                    meta.leased_until_ms = 0;
+                    meta.last_error = Some(LEASE_EXPIRED.to_string());
+                    move_entry(&self.inflight, &self.dead, &id, Some(&meta))?;
                 }
                 Some(mut meta) if meta.leased_until_ms <= now => {
                     meta.visible_at_ms = now;
@@ -1877,10 +1916,16 @@ mod tests {
         // dest-before-source-removal, so an unlocked stats() can catch
         // both copies and report 2.
         let stop = Arc::new(AtomicBool::new(false));
+        let samples = AtomicU64::new(0);
         std::thread::scope(|s| {
             let mover = s.spawn(|| {
                 let (mut queue, _) = FileQueue::open_with_policy(&dir, policy).unwrap();
-                for _ in 0..300 {
+                // The queue lock is not fair: without the pause this
+                // thread can hold it to the end and nothing is sampled.
+                let mut moves = 0;
+                while moves < 300 || (samples.load(Ordering::SeqCst) < 50 && moves < 3000) {
+                    moves += 1;
+                    std::thread::sleep(Duration::from_micros(100));
                     let leased = queue.dequeue().unwrap().expect("message visible");
                     assert!(matches!(
                         queue.nack(&leased.id, None).unwrap(),
@@ -1897,12 +1942,14 @@ mod tests {
                     // Nothing dead-letters here; dead_letters must stay
                     // empty (and race-free) throughout the movement.
                     assert!(queue.dead_letters().unwrap().is_empty());
+                    samples.fetch_add(1, Ordering::SeqCst);
                 }
                 worst
             });
             mover.join().unwrap();
             stop.store(true, Ordering::SeqCst);
             let worst = sampler.join().unwrap();
+            assert!(samples.load(Ordering::SeqCst) >= 50, "too few samples");
             assert_eq!(worst, 1, "stats() double-counted a moving message");
         });
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1928,5 +1975,91 @@ mod tests {
         let leased = queue.dequeue().unwrap().unwrap();
         assert_eq!(leased.id, id);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn enqueue_message_uses_the_declared_character_set() {
+        use vyna_hl7_core::charset::CharacterSet;
+
+        let text = "MSH|^~\\&|A|B|C|D|20240101||ADT^A01|1|P|2.5||||||8859/1\rPID|1||7||M\u{FC}ller";
+        let message = vyna_hl7_parser::parse_message(text).unwrap();
+        let mut queue = MemoryQueue::new();
+        queue.enqueue_message(&message).unwrap();
+        let body = queue.dequeue().unwrap().unwrap().body;
+        assert_eq!(CharacterSet::decode_message(&body).unwrap(), text);
+
+        // Not representable as declared: refused, not stored as something
+        // the reader will decode differently.
+        let bad = vyna_hl7_parser::parse_message(&text.replace('\u{FC}', "\u{4E00}")).unwrap();
+        assert!(matches!(
+            queue.enqueue_message(&bad),
+            Err(QueueError::State(_))
+        ));
+        assert_eq!(queue.stats().unwrap().pending, 0);
+    }
+
+    /// Lease the one message until its attempts are used up, never settling it.
+    fn let_every_lease_expire(queue: &mut dyn MessageQueue, clock: &ManualClock) {
+        for attempt in 1..=test_policy().max_attempts {
+            assert_eq!(queue.dequeue().unwrap().unwrap().attempts, attempt);
+            clock.advance(Duration::from_secs(6)); // past the 5s lease
+        }
+    }
+
+    #[test]
+    fn memory_expired_last_lease_dead_letters() {
+        // A message that kills its consumer is never nacked: only the lease
+        // ends, and that has to count against max_attempts too.
+        let clock = Arc::new(ManualClock::new(0));
+        let mut queue = MemoryQueue::with_policy_and_clock(test_policy(), clock.clone());
+        queue.set_max_depth(Some(1));
+        let id = queue.enqueue(b"MSH", HashMap::new()).unwrap();
+        let_every_lease_expire(&mut queue, &clock);
+
+        assert!(queue.dequeue().unwrap().is_none());
+        let dead = queue.dead_letters().unwrap();
+        assert_eq!(dead.len(), 1);
+        assert_eq!((dead[0].id.as_str(), dead[0].attempts), (id.as_str(), 3));
+        assert!(
+            dead[0]
+                .last_error
+                .as_deref()
+                .unwrap()
+                .contains("lease expired")
+        );
+        assert!(matches!(queue.ack(&id), Err(QueueError::Unknown(_))));
+        // A dead letter does not count against the cap.
+        queue.enqueue(b"MSH2", HashMap::new()).unwrap();
+    }
+
+    #[test]
+    fn file_expired_last_lease_dead_letters() {
+        for reopen in [false, true] {
+            let dir = scratch_dir();
+            let clock = Arc::new(ManualClock::new(0));
+            let open = || FileQueue::open_with_policy_and_clock(&dir, test_policy(), clock.clone());
+            let (mut queue, _) = open().unwrap();
+            let id = queue.enqueue(b"MSH", HashMap::new()).unwrap();
+            let_every_lease_expire(&mut queue, &clock);
+            if reopen {
+                let (reopened, report) = open().unwrap();
+                assert_eq!((report.requeued_stale, report.dead), (0, 1));
+                queue = reopened;
+            }
+
+            assert!(queue.dequeue().unwrap().is_none());
+            let dead = queue.dead_letters().unwrap();
+            assert_eq!(dead.len(), 1);
+            assert_eq!((dead[0].id.as_str(), dead[0].attempts), (id.as_str(), 3));
+            assert_eq!(dead[0].body, b"MSH");
+            assert!(
+                dead[0]
+                    .last_error
+                    .as_deref()
+                    .unwrap()
+                    .contains("lease expired")
+            );
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 }

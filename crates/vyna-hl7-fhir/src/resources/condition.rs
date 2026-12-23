@@ -50,6 +50,10 @@ pub struct Condition {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub onset_date_time: Option<String>,
 
+    /// Date the condition ended (not with an active clinical status)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub abatement_date_time: Option<String>,
+
     /// Date the record was created
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recorded_date: Option<String>,
@@ -76,6 +80,7 @@ impl Condition {
             subject: None,
             encounter: None,
             onset_date_time: None,
+            abatement_date_time: None,
             recorded_date: None,
         }
     }

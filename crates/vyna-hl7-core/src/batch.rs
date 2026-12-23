@@ -527,7 +527,7 @@ impl Batch {
 
         // Add all messages
         for message in &self.messages {
-            result.push(message.encode());
+            result.push(message.encode_with_separator(separator));
         }
 
         // Add BTS
@@ -901,5 +901,22 @@ mod tests {
         assert_eq!(segment.get_field_value(14), Some("RECVONLY"));
         let encoded = segment.encode(&crate::Delimiters::default());
         assert!(encoded.ends_with("|||RECVONLY"), "{encoded}");
+    }
+
+    #[test]
+    fn encode_with_separator_separates_every_segment() {
+        let mut batch = Batch::new();
+        batch.add_message(
+            AdtBuilder::a01(Version::V2_5)
+                .patient_id("12345")
+                .build()
+                .unwrap(),
+        );
+        assert!(!batch.encode_with_separator("\n").contains('\r'));
+        let mut file = File::new();
+        file.add_batch(batch);
+        let encoded = file.encode_with_separator("\n");
+        assert!(!encoded.contains('\r'));
+        assert!(encoded.lines().any(|line| line.starts_with("PID|")));
     }
 }

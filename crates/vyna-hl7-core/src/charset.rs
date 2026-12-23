@@ -355,7 +355,7 @@ fn encode_with_encoding(
     set: CharacterSet,
 ) -> Result<Vec<u8>> {
     let (bytes, _, had_errors) = encoding.encode(text);
-    if !had_errors {
+    if !had_errors && !text.contains(|c| becomes_ascii(encoding, c)) {
         return Ok(bytes.into_owned());
     }
     match set.find_unmappable(text) {
@@ -369,10 +369,23 @@ fn encode_with_encoding(
     }
 }
 
+/// Whether `encoding` writes the non-ASCII character `c` as an ASCII byte.
+///
+/// The Shift_JIS and EUC-JP encoders write YEN SIGN as 0x5C and OVERLINE as
+/// 0x7E. The reader takes these for `\` and `~`, which are HL7 delimiters by
+/// default, so the two characters count as unmappable.
+fn becomes_ascii(encoding: &'static encoding_rs::Encoding, c: char) -> bool {
+    matches!(c, '\u{A5}' | '\u{203E}')
+        && (encoding == encoding_rs::SHIFT_JIS || encoding == encoding_rs::EUC_JP)
+}
+
 /// First character with no representation under an `encoding_rs` encoding.
 fn find_unmappable_with(encoding: &'static encoding_rs::Encoding, text: &str) -> Option<char> {
     let mut buffer = [0u8; 4];
     text.chars().find(|c| {
+        if becomes_ascii(encoding, *c) {
+            return true;
+        }
         let encoded = c.encode_utf8(&mut buffer);
         let (_, _, failed) = encoding.encode(encoded);
         failed
@@ -878,5 +891,37 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("BOGUS-CHARSET"), "{err}");
+    }
+
+    #[test]
+    fn a_character_is_never_encoded_as_a_delimiter() {
+        // The encoders for these sets write YEN SIGN as 0x5C and OVERLINE
+        // as 0x7E: the default escape character and repetition separator.
+        for set in [CharacterSet::ShiftJis, CharacterSet::EucJp] {
+            for c in ['\u{A5}', '\u{203E}'] {
+                assert!(set.encode(&format!("1{c}2")).is_err(), "{set} {c}");
+                assert_eq!(set.find_unmappable(&format!("1{c}2")), Some(c));
+            }
+        }
+        // Every character that a set accepts comes back, or as a
+        // compatible form; none becomes ASCII.
+        for set in [
+            CharacterSet::ShiftJis,
+            CharacterSet::EucJp,
+            CharacterSet::EucKr,
+            CharacterSet::Gb18030,
+            CharacterSet::Big5,
+            CharacterSet::Iso2022Jp,
+        ]
+        .into_iter()
+        .chain((1..=16).filter(|n| *n != 12).map(CharacterSet::Iso8859))
+        {
+            for c in
+                ('\u{80}'..='\u{FFFF}').filter(|c| set.find_unmappable(&c.to_string()).is_none())
+            {
+                let back = set.decode(&set.encode(&c.to_string()).unwrap()).unwrap();
+                assert!(!back.is_ascii(), "{set}: U+{:04X} -> {back:?}", c as u32);
+            }
+        }
     }
 }

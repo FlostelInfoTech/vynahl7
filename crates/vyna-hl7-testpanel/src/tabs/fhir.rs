@@ -783,6 +783,15 @@ impl FhirTab {
     fn send_fhir_resource(&mut self) {
         let state = self.fhir_send_state.clone();
 
+        // Several resources are shown one after another, with headings: that
+        // is not a body a server can read.
+        if serde_json::from_str::<serde_json::Value>(&self.fhir_output).is_err() {
+            let mut s = state.lock().unwrap();
+            s.response = None;
+            s.error = Some("Only a single FHIR resource can be sent".to_string());
+            return;
+        }
+
         // Clear previous results
         {
             let mut s = state.lock().unwrap();

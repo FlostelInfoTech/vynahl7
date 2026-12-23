@@ -67,17 +67,23 @@ fn load_window_icon() -> Option<egui::IconData> {
     const FAVICON_SVG: &str = include_str!("../assets/favicon.svg");
 
     // Parse the SVG with system fonts
-    let mut fontdb = usvg::fontdb::Database::new();
-    fontdb.load_system_fonts();
-    fontdb.set_sans_serif_family("Arial");
-    fontdb.set_serif_family("Times New Roman");
+    let fonts = usvg::FontdbResolver::new(|| {
+        let mut fontdb = usvg::fontdb::Database::new();
+        fontdb.load_system_fonts();
+        fontdb.set_sans_serif_family("Arial");
+        fontdb.set_serif_family("Times New Roman");
+        fontdb
+    });
 
     let options = usvg::Options {
-        fontdb: std::sync::Arc::new(fontdb),
         font_family: "Arial".to_string(),
         ..Default::default()
     };
-    let tree = usvg::Tree::from_str(FAVICON_SVG, &options).ok()?;
+    let resolvers = usvg::Resolvers {
+        font: &fonts,
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_str(FAVICON_SVG, &options, &resolvers).ok()?;
 
     // Render at 64x64 for window icon
     let size = 64u32;

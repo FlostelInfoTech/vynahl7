@@ -62,8 +62,42 @@ fn occurrence_values<'a>(
     Some(values)
 }
 
+/// Whether `then_field` is valued wherever `applies` holds for
+/// `condition_field`.
+///
+/// Two unindexed paths into the same segment are compared occurrence by
+/// occurrence; other paths are read once each.
+fn holds_where(
+    msg: &Message,
+    condition_field: &str,
+    then_field: &str,
+    applies: impl Fn(&str) -> bool,
+) -> bool {
+    let terser = Terser::new(msg);
+    let segment = |path: &str| path.split('-').next().map(str::to_string);
+    let holds = |condition: Option<&str>, then: Option<&str>| {
+        !condition.is_some_and(&applies) || then.is_some_and(|value| !value.trim().is_empty())
+    };
+    if segment(condition_field) == segment(then_field)
+        && let Some(conditions) = occurrence_values(msg, &terser, condition_field)
+        && let Some(thens) = occurrence_values(msg, &terser, then_field)
+    {
+        return conditions
+            .into_iter()
+            .enumerate()
+            .all(|(index, condition)| holds(condition, thens.get(index).copied().flatten()));
+    }
+    holds(
+        terser.get(condition_field).ok().flatten(),
+        terser.get(then_field).ok().flatten(),
+    )
+}
+
 impl CrossFieldValidator {
     /// Create an if-then rule: if field A equals value, then field B must be valued
+    ///
+    /// When both are fields of the same segment, every occurrence of the
+    /// segment is checked by itself.
     ///
     /// # Examples
     ///
@@ -93,21 +127,9 @@ impl CrossFieldValidator {
         let then_field = then_field.into();
 
         ValidationRule::new(name, description, severity).with_condition(move |msg| {
-            let terser = Terser::new(msg);
-
-            // Check if condition field equals the specified value
-            if let Ok(Some(field_value)) = terser.get(&condition_field)
-                && field_value.trim() == condition_value.trim()
-            {
-                // If condition is true, check that then_field is valued
-                if let Ok(Some(then_value)) = terser.get(&then_field) {
-                    return !then_value.trim().is_empty();
-                }
-                return false; // then_field not found or empty
-            }
-
-            // Condition not met, so rule passes
-            true
+            holds_where(msg, &condition_field, &then_field, |value| {
+                value.trim() == condition_value.trim()
+            })
         })
     }
 
@@ -338,6 +360,9 @@ impl CrossFieldValidator {
 
     /// Create a "dependent fields" rule: if field A is valued, then field B must also be valued
     ///
+    /// When both are fields of the same segment, every occurrence of the
+    /// segment is checked by itself.
+    ///
     /// # Examples
     ///
     /// ```
@@ -364,20 +389,9 @@ impl CrossFieldValidator {
         let dependent_field = dependent_field.into();
 
         ValidationRule::new(name, description, severity).with_condition(move |msg| {
-            let terser = Terser::new(msg);
-
-            // Check if primary field is valued
-            if let Ok(Some(primary_value)) = terser.get(&primary_field)
-                && !primary_value.trim().is_empty()
-            {
-                // Primary is valued, check dependent
-                if let Ok(Some(dependent_value)) = terser.get(&dependent_field) {
-                    return !dependent_value.trim().is_empty();
-                }
-                return false; // Primary valued but dependent not
-            }
-
-            true // Primary not valued, so no dependency
+            holds_where(msg, &primary_field, &dependent_field, |value| {
+                !value.trim().is_empty()
+            })
         })
     }
 }
@@ -623,5 +637,47 @@ mod tests {
         let rule =
             CrossFieldValidator::field_in_set("t", "t", RuleSeverity::Error, "OBX-2", vec!["NM"]);
         assert!(rule.evaluate(&create_test_message()).is_none());
+    }
+
+    #[test]
+    fn test_conditional_rules_check_every_occurrence() {
+        let message = |second: &str| {
+            vyna_hl7_parser::parse_message(&format!(
+                "MSH|^~\\&|A|B|C|D|20240101||ORU^R01|1|P|2.5\r\
+                 OBX|1|NM|GLU||5|mg/dL\rOBX|2|ST|NOTE||text\r{second}"
+            ))
+            .unwrap()
+        };
+        let severity = RuleSeverity::Error;
+        let if_then =
+            CrossFieldValidator::if_then("units", "NM has units", severity, "OBX-2", "NM", "OBX-6");
+        let dependent = CrossFieldValidator::dependent_fields(
+            "units",
+            "Units need a value",
+            severity,
+            "OBX-6",
+            "OBX-5",
+        );
+
+        let good = message("OBX|3|NM|K||4|mmol/L");
+        assert!(if_then.evaluate(&good).is_none());
+        assert!(dependent.evaluate(&good).is_none());
+        assert!(if_then.evaluate(&message("OBX|3|NM|K||4")).is_some());
+        assert!(
+            dependent
+                .evaluate(&message("OBX|3|NM|K|||mmol/L"))
+                .is_some()
+        );
+
+        // An indexed path still means that one occurrence.
+        let first = CrossFieldValidator::if_then(
+            "units",
+            "NM has units",
+            severity,
+            "OBX(1)-2",
+            "NM",
+            "OBX(1)-6",
+        );
+        assert!(first.evaluate(&message("OBX|3|NM|K||4")).is_none());
     }
 }

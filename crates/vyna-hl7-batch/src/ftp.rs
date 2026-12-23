@@ -91,6 +91,24 @@ impl FtpConfig {
 pub struct FtpTransport {
     config: FtpConfig,
     stream: Option<AsyncFtpStream>,
+    /// The reply to every command has been read. A command that timed out
+    /// or was cancelled leaves its reply on the connection, where the next
+    /// command would take it for its own.
+    in_step: bool,
+}
+
+/// Run one command on the control connection, within the command timeout.
+macro_rules! command {
+    ($transport:expr, $($call:tt)+) => {{
+        let transport: &mut FtpTransport = &mut *$transport;
+        let timeout = transport.config.command_timeout;
+        let result = match transport.stream().await {
+            Ok(stream) => crate::timed(timeout, stream.$($call)+).await,
+            Err(e) => Err(e),
+        };
+        transport.settle(&result);
+        result
+    }};
 }
 
 /// Disambiguates staging names across same-process transports sharing one
@@ -103,6 +121,7 @@ impl FtpTransport {
         let mut transport = Self {
             config,
             stream: None,
+            in_step: false,
         };
         transport.reconnect().await?;
         Ok(transport)
@@ -131,11 +150,27 @@ impl FtpTransport {
         .await?;
         crate::timed(timeout, stream.transfer_type(FileType::Binary)).await?;
         self.stream = Some(stream);
+        self.in_step = true;
         Ok(())
     }
 
-    fn stream(&mut self) -> Result<&mut AsyncFtpStream, BatchError> {
+    /// The control connection, for one command: a new one if a reply is
+    /// outstanding on the old. It counts as out of step until
+    /// [`settle`](Self::settle), so a cancelled command is covered too.
+    async fn stream(&mut self) -> Result<&mut AsyncFtpStream, BatchError> {
+        if self.stream.is_some() && !self.in_step {
+            self.reconnect().await?;
+        }
+        self.in_step = false;
         self.stream.as_mut().ok_or(BatchError::NotConnected)
+    }
+
+    /// Record whether the command that gave `result` got its reply.
+    fn settle<T>(&mut self, result: &Result<T, BatchError>) {
+        self.in_step = !matches!(
+            result,
+            Err(BatchError::Timeout(_) | BatchError::Ftp(FtpError::ConnectionError(_)))
+        );
     }
 
     /// Create parent directories one level at a time, ignoring "already
@@ -147,8 +182,7 @@ impl FtpTransport {
                 prefix.push('/');
             }
             prefix.push_str(&part);
-            let timeout = self.config.command_timeout;
-            match crate::timed(timeout, self.stream()?.mkdir(&prefix)).await {
+            match command!(self, mkdir(&prefix)) {
                 Ok(()) => {}
                 Err(BatchError::Ftp(e)) if is_file_unavailable(&e) => {}
                 Err(e) => return Err(e),
@@ -160,8 +194,7 @@ impl FtpTransport {
     /// Single-round-trip listing via MLSD. Falls back to NLST when the
     /// server does not support it.
     async fn list_via_mlsd(&mut self, dir: Option<&str>) -> Result<Vec<FileEntry>, BatchError> {
-        let timeout = self.config.command_timeout;
-        let lines = crate::timed(timeout, self.stream()?.mlsd(dir)).await?;
+        let lines = command!(self, mlsd(dir))?;
         Ok(parse_mlsd_entries(dir, &lines))
     }
 
@@ -175,8 +208,7 @@ impl FtpTransport {
     /// directories on some servers, so their failure cannot gate the
     /// probe).
     async fn list_via_nlst(&mut self, dir: Option<&str>) -> Result<Vec<FileEntry>, BatchError> {
-        let timeout = self.config.command_timeout;
-        let names = match crate::timed(timeout, self.stream()?.nlst(dir)).await {
+        let names = match command!(self, nlst(dir)) {
             Ok(names) => names,
             Err(BatchError::Ftp(e)) if is_file_unavailable(&e) => return Ok(Vec::new()),
             Err(e) => return Err(e),
@@ -185,7 +217,7 @@ impl FtpTransport {
         // once so every probe can restore it. When PWD itself fails,
         // probing is skipped (degrading to the old list-everything shape
         // rather than breaking the listing).
-        let home = crate::timed(timeout, self.stream()?.pwd()).await.ok();
+        let home = command!(self, pwd()).ok();
         let mut entries = Vec::new();
         for name in names {
             // NLST may return bare names or full paths; only the final
@@ -207,14 +239,8 @@ impl FtpTransport {
             if self.is_remote_dir(&path, home.as_deref()).await? {
                 continue;
             }
-            let size = crate::timed(timeout, self.stream()?.size(&path))
-                .await
-                .ok()
-                .map(|s| s as u64);
-            let modified_ms = crate::timed(timeout, self.stream()?.mdtm(&path))
-                .await
-                .ok()
-                .and_then(|dt| dt.and_utc().timestamp_millis().try_into().ok());
+            let size = command!(self, size(&path)).ok().map(|s| s as u64);
+            let modified_ms = command!(self, mdtm(&path)).ok().and_then(utc_millis);
             entries.push(FileEntry {
                 path,
                 size,
@@ -235,17 +261,10 @@ impl FtpTransport {
         let Some(home) = home else {
             return Ok(false);
         };
-        let timeout = self.config.command_timeout;
-        if crate::timed(timeout, self.stream()?.cwd(path))
-            .await
-            .is_err()
-        {
+        if command!(self, cwd(path)).is_err() {
             return Ok(false);
         }
-        if crate::timed(timeout, self.stream()?.cwd(home))
-            .await
-            .is_err()
-        {
+        if command!(self, cwd(home)).is_err() {
             self.reconnect().await?;
         }
         Ok(true)
@@ -392,7 +411,7 @@ impl FileTransport for FtpTransport {
         let timeout = self.config.command_timeout;
         let limit = self.config.max_file_bytes;
         // Refuse huge files before RETR when the server reports a size.
-        if let Ok(size) = crate::timed(timeout, self.stream()?.size(&remote)).await
+        if let Ok(size) = command!(self, size(&remote))
             && size as u64 > limit
         {
             return Err(BatchError::TooLarge {
@@ -400,13 +419,15 @@ impl FileTransport for FtpTransport {
                 limit,
             });
         }
-        let download = match crate::timed(timeout, self.stream()?.retr_as_stream(&remote)).await {
+        let download = match command!(self, retr_as_stream(&remote)) {
             Ok(s) => s,
             Err(BatchError::Ftp(e)) if is_file_unavailable(&e) => {
                 return Err(BatchError::Invalid(format!("no such file: '{path}'")));
             }
             Err(e) => return Err(e),
         };
+        // The completion reply is outstanding until `finish` has read it.
+        self.in_step = false;
         // Cap the read as well: SIZE may be unsupported or lie.
         let mut capped = download.take(limit.saturating_add(1));
         let mut buf = Vec::new();
@@ -420,7 +441,8 @@ impl FileTransport for FtpTransport {
         let download = capped.into_inner();
         if buf.len() as u64 > limit {
             // Drain the completion reply (if any) before reporting.
-            let _ = crate::timed(timeout, download.finish()).await;
+            let finished = crate::timed(timeout, download.finish()).await;
+            self.settle(&finished);
             return Err(BatchError::TooLarge {
                 path: path.to_string(),
                 limit,
@@ -428,17 +450,17 @@ impl FileTransport for FtpTransport {
         }
         // Some servers accept RETR and report the missing file (550) only in
         // the transfer completion reply.
-        crate::timed(timeout, download.finish())
-            .await
-            .map_err(|e| {
-                if let BatchError::Ftp(inner) = &e
-                    && is_file_unavailable(inner)
-                {
-                    BatchError::Invalid(format!("no such file: '{path}'"))
-                } else {
-                    e
-                }
-            })?;
+        let finished = crate::timed(timeout, download.finish()).await;
+        self.settle(&finished);
+        finished.map_err(|e| {
+            if let BatchError::Ftp(inner) = &e
+                && is_file_unavailable(inner)
+            {
+                BatchError::Invalid(format!("no such file: '{path}'"))
+            } else {
+                e
+            }
+        })?;
         Ok(buf)
     }
 
@@ -454,13 +476,12 @@ impl FileTransport for FtpTransport {
         let remote = parts.join("/");
         let temp = staging_temp_name(&remote);
         let mut cursor = std::io::Cursor::new(data);
-        let timeout = self.config.command_timeout;
-        if let Err(e) = crate::timed(timeout, self.stream()?.put_file(&temp, &mut cursor)).await {
-            let _ = crate::timed(timeout, self.stream()?.rm(&temp)).await;
+        if let Err(e) = command!(self, put_file(&temp, &mut cursor)) {
+            let _ = command!(self, rm(&temp));
             return Err(e);
         }
-        if let Err(e) = crate::timed(timeout, self.stream()?.rename(temp.as_str(), &remote)).await {
-            let _ = crate::timed(timeout, self.stream()?.rm(&temp)).await;
+        if let Err(e) = command!(self, rename(temp.as_str(), &remote)) {
+            let _ = command!(self, rm(&temp));
             return Err(e);
         }
         Ok(())
@@ -468,8 +489,7 @@ impl FileTransport for FtpTransport {
 
     async fn delete(&mut self, path: &str) -> Result<(), BatchError> {
         let remote = clean_remote(path)?;
-        let timeout = self.config.command_timeout;
-        match crate::timed(timeout, self.stream()?.rm(&remote)).await {
+        match command!(self, rm(&remote)) {
             Ok(()) => Ok(()),
             Err(BatchError::Ftp(e)) if is_file_unavailable(&e) => Ok(()),
             Err(e) => Err(e),
@@ -488,8 +508,7 @@ impl FileTransport for FtpTransport {
             self.mkdir_p(&parent).await?;
         }
         let to_remote = parts.join("/");
-        let timeout = self.config.command_timeout;
-        match crate::timed(timeout, self.stream()?.rename(&from_remote, &to_remote)).await {
+        match command!(self, rename(&from_remote, &to_remote)) {
             Ok(()) => Ok(()),
             Err(BatchError::Ftp(e)) if is_file_unavailable(&e) => {
                 Err(BatchError::Invalid(format!("no such file: '{from}'")))
@@ -500,10 +519,20 @@ impl FileTransport for FtpTransport {
 
     async fn close(&mut self) -> Result<(), BatchError> {
         if let Some(mut stream) = self.stream.take() {
-            crate::timed(self.config.command_timeout, stream.quit()).await?;
+            // With a reply outstanding, QUIT has none to wait for.
+            if self.in_step {
+                crate::timed(self.config.command_timeout, stream.quit()).await?;
+            }
         }
         Ok(())
     }
+}
+
+/// Milliseconds since the epoch of an `MDTM` reply, which is in UTC
+/// (RFC 3659). Not known for a time before the epoch.
+fn utc_millis(time: jiff::civil::DateTime) -> Option<u64> {
+    let timestamp = jiff::tz::TimeZone::UTC.to_timestamp(time).ok()?;
+    timestamp.as_millisecond().try_into().ok()
 }
 
 #[cfg(test)]
@@ -531,6 +560,18 @@ mod tests {
     }
 
     #[test]
+    fn mdtm_times_are_utc() {
+        assert_eq!(
+            utc_millis(jiff::civil::date(2024, 1, 1).at(12, 0, 0, 0)),
+            Some(1_704_110_400_000)
+        );
+        assert_eq!(
+            utc_millis(jiff::civil::date(1969, 1, 1).at(0, 0, 0, 0)),
+            None
+        );
+    }
+
+    #[test]
     fn mlsd_lines_parse_to_entries() {
         let lines = vec![
             "type=file;size=57;modify=20240101120000; a.hl7".to_string(),
@@ -542,7 +583,7 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path, "inbox/a.hl7");
         assert_eq!(entries[0].size, Some(57));
-        assert!(entries[0].modified_ms.is_some());
+        assert!(entries[0].modified_ms == Some(1_704_110_400_000));
     }
 
     #[test]
@@ -780,6 +821,7 @@ mod tests {
         FtpTransport {
             config: FtpConfig::new("127.0.0.1:1", "u", "p"),
             stream: None,
+            in_step: false,
         }
     }
 
@@ -922,5 +964,58 @@ mod tests {
             Err(e) => panic!("unexpected error: {e:?}"),
             Ok(_) => panic!("expected a timeout, got a connection"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_late_reply_is_not_taken_for_the_next_command() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        // Deleting `slow` succeeds after the client has given up; deleting
+        // `busy` fails. Read off the same connection, the late reply says
+        // that `busy` was deleted.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let (reader, mut writer) = socket.into_split();
+                    let mut lines = BufReader::new(reader).lines();
+                    let _ = writer.write_all(b"220 fake\r\n").await;
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        let reply: &[u8] = match line.as_str() {
+                            "DELE slow" => {
+                                tokio::time::sleep(Duration::from_millis(600)).await;
+                                b"250 deleted\r\n"
+                            }
+                            "DELE busy" => b"450 busy\r\n",
+                            l if l.starts_with("USER") => b"331 password\r\n",
+                            l if l.starts_with("PASS") => b"230 in\r\n",
+                            l if l.starts_with("TYPE") => b"200 binary\r\n",
+                            _ => b"502 no\r\n",
+                        };
+                        if writer.write_all(reply).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+
+        let config = FtpConfig::new(&addr.to_string(), "u", "p")
+            .with_command_timeout(Some(Duration::from_millis(400)));
+        let mut ftp = FtpTransport::connect(config).await.unwrap();
+        assert!(matches!(
+            ftp.delete("slow").await,
+            Err(BatchError::Timeout(_))
+        ));
+        let result = ftp.delete("busy").await;
+        assert!(matches!(result, Err(BatchError::Ftp(_))), "got {result:?}");
+
+        // Closed by the caller: stays closed.
+        let _ = ftp.close().await;
+        assert!(matches!(
+            ftp.delete("busy").await,
+            Err(BatchError::NotConnected)
+        ));
     }
 }

@@ -230,7 +230,7 @@ fn generate_segment_with_name(
     let mut numbers: Vec<usize> = def.fields.keys().copied().collect();
     numbers.sort_unstable();
     for number in numbers {
-        if segment_id == "MSH" && (number == 1 || number == 2) {
+        if matches!(segment_id, "MSH" | "BHS" | "FHS") && (number == 1 || number == 2) {
             // MSH-1/2 hold the message delimiters, which live on the
             // message: encode derives them from Delimiters (skipping
             // stored fields) and TerserMut::set rejects writes there,

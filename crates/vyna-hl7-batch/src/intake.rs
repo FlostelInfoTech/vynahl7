@@ -401,7 +401,7 @@ fn trailer_count(line: &str) -> TrailerCount {
     let Some((sep, rest)) = fields_after_tag(line) else {
         return TrailerCount::Missing;
     };
-    let raw = rest.split(sep).next().unwrap_or("");
+    let raw = rest.split(sep).next().unwrap_or("").trim();
     if raw.is_empty() {
         return TrailerCount::Missing;
     }
@@ -643,5 +643,14 @@ mod tests {
         let intake = Intake::parse(&file.encode()).unwrap();
         assert_eq!(intake.ok_count(), 2);
         assert!(intake.verify_counts().is_ok());
+    }
+
+    #[test]
+    fn a_padded_trailer_count_is_a_count() {
+        // The parser trims BTS-1 and FTS-1 too.
+        let padded = batch_text().replace("BTS|2", "BTS| 2 ");
+        Intake::parse(&padded).unwrap().verify_counts().unwrap();
+        let blank = batch_text().replace("BTS|2", "BTS| ");
+        Intake::parse(&blank).unwrap().verify_counts().unwrap();
     }
 }

@@ -197,7 +197,7 @@ impl PprPc1Builder {
             set_field(&mut pid, 3, id);
         }
         if let Some((family, given)) = self.patient_name.as_ref() {
-            set_delimited_field(&mut pid, 5, &format!("{family}^{given}"));
+            let _ = pid.set_field(5, super::name_field(family, given));
         }
         if let Some(dob) = self.date_of_birth.as_deref() {
             set_field(&mut pid, 7, dob);

@@ -110,7 +110,7 @@ impl RichDftP03Builder {
 
     // ── EVN ────────────────────────────────────────────────────────
 
-    /// EVN-2 recorded date/time. Defaults to the current local time
+    /// EVN-2 recorded date/time. Defaults to the current time (UTC)
     /// when unset.
     pub fn event_datetime(mut self, datetime: &str) -> Self {
         self.event_datetime = Some(datetime.to_string());

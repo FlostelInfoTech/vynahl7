@@ -235,8 +235,8 @@ impl DiagnosticReportConverter {
 
     fn convert_status(code: &str) -> String {
         // IG ConceptMap table-hl70123-to-diagnostic-report-status:
-        // R -> partial, I/S -> registered; the default covers
-        // the IG-unmapped A/M/N/Y/Z and garbage.
+        // R -> partial, I/S -> registered. The IG does not map A
+        // (some, but not all, results available) or M/N/Y/Z.
         match code {
             "O" => "registered".to_string(),
             "P" => "preliminary".to_string(),
@@ -245,7 +245,10 @@ impl DiagnosticReportConverter {
             "F" => "final".to_string(),
             "C" => "corrected".to_string(),
             "X" => "cancelled".to_string(),
-            _ => "final".to_string(),
+            "A" => "partial".to_string(),
+            "" => "final".to_string(),
+            // Never report a result as final that the sender did not.
+            _ => "unknown".to_string(),
         }
     }
 
@@ -668,16 +671,35 @@ mod tests {
             ("F", "final"),
             ("C", "corrected"),
             ("X", "cancelled"),
-            ("A", "final"),
-            ("M", "final"),
-            ("N", "final"),
-            ("Y", "final"),
-            ("Z", "final"),
-            ("garbage", "final"),
+            // Table 0123: some results available, corrected but not final,
+            // results pending, no order, no patient.
+            ("A", "partial"),
+            ("M", "unknown"),
+            ("N", "unknown"),
+            ("Y", "unknown"),
+            ("Z", "unknown"),
+            ("garbage", "unknown"),
         ] {
             let message = message_for(status);
             let reports = DiagnosticReportConverter::convert_all(&message).unwrap();
             assert_eq!(reports[0].status, expected, "OBR-25 {status}");
+        }
+    }
+
+    #[test]
+    fn a_status_is_final_only_when_the_message_says_so() {
+        for (code, status) in [
+            ("F", "final"),
+            ("", "final"),
+            ("A", "partial"),
+            ("Y", "unknown"),
+            ("?", "unknown"),
+        ] {
+            assert_eq!(
+                DiagnosticReportConverter::convert_status(code),
+                status,
+                "{code}"
+            );
         }
     }
 }

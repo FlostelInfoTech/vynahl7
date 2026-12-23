@@ -1320,7 +1320,7 @@ impl AdtA40Builder {
             set_field(&mut pid, 3, id);
         }
         if let Some((family, given)) = self.base.patient_name.as_ref() {
-            set_delimited_field(&mut pid, 5, &format!("{family}^{given}"));
+            let _ = pid.set_field(5, super::name_field(family, given));
         }
         if let Some(dob) = self.base.dob.as_deref() {
             set_field(&mut pid, 7, dob);
@@ -1491,7 +1491,7 @@ impl AdtA34Builder {
             set_field(&mut pid, 3, id);
         }
         if let Some((family, given)) = self.base.patient_name.as_ref() {
-            set_delimited_field(&mut pid, 5, &format!("{family}^{given}"));
+            let _ = pid.set_field(5, super::name_field(family, given));
         }
         if let Some(dob) = self.base.dob.as_deref() {
             set_field(&mut pid, 7, dob);
@@ -1505,7 +1505,7 @@ impl AdtA34Builder {
         let mut mrg = Segment::new("MRG");
         set_delimited_field(&mut mrg, 1, self.prior_patient_id.as_deref().unwrap_or(""));
         if let Some((family, given)) = self.prior_patient_name.as_ref() {
-            set_delimited_field(&mut mrg, 7, &format!("{family}^{given}"));
+            let _ = mrg.set_field(7, super::name_field(family, given));
         }
         self.base.base.message.add_segment(mrg);
 

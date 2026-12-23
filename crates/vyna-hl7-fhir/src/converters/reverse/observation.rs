@@ -39,7 +39,13 @@ impl ObservationReverseConverter {
         Self::set_observation_value(&mut obx, observation, &value_type)?;
 
         // OBX-6: Units
-        if let Some(ref value_quantity) = observation.value_quantity
+        let range = observation.value_range.as_ref();
+        let ratio = observation.value_ratio.as_ref();
+        if let Some(value_quantity) = observation
+            .value_quantity
+            .as_ref()
+            .or_else(|| range.and_then(|range| range.low.as_ref().or(range.high.as_ref())))
+            .or_else(|| ratio.and_then(|ratio| ratio.numerator.as_ref()))
             && let Some(ref unit) = value_quantity.unit
         {
             let _ = obx.set_field_value(6, unit);
@@ -85,7 +91,13 @@ impl ObservationReverseConverter {
 
     /// Determine the HL7 v2 value type from the observation
     fn determine_value_type(observation: &Observation) -> String {
-        if observation.value_quantity.is_some() || observation.value_integer.is_some() {
+        let compared = |quantity: &Quantity| quantity.comparator.is_some();
+        if observation.value_quantity.as_ref().is_some_and(compared)
+            || observation.value_range.is_some()
+            || observation.value_ratio.is_some()
+        {
+            "SN".to_string() // Structured Numeric
+        } else if observation.value_quantity.is_some() || observation.value_integer.is_some() {
             "NM".to_string() // Numeric
         } else if observation.value_string.is_some() {
             "ST".to_string() // String
@@ -137,6 +149,28 @@ impl ObservationReverseConverter {
         Ok(())
     }
 
+    /// Set OBX-5 to an SN: comparator, number, separator, number.
+    fn set_structured_numeric(
+        obx: &mut Segment,
+        comparator: &str,
+        first: Option<f64>,
+        separator: &str,
+        second: Option<f64>,
+    ) {
+        let number = |value: Option<f64>| value.map(|v| v.to_string()).unwrap_or_default();
+        let parts = [
+            comparator.to_string(),
+            number(first),
+            separator.to_string(),
+            number(second),
+        ];
+        for (index, part) in parts.into_iter().enumerate() {
+            if !part.is_empty() {
+                let _ = obx.set_component(5, 0, index, part);
+            }
+        }
+    }
+
     /// Set the observation value in OBX-5
     fn set_observation_value(
         obx: &mut Segment,
@@ -144,9 +178,26 @@ impl ObservationReverseConverter {
         _value_type: &str,
     ) -> ConversionResult<()> {
         if let Some(ref quantity) = observation.value_quantity {
-            if let Some(value) = quantity.value {
-                let _ = obx.set_field_value(5, value.to_string());
+            match (quantity.value, &quantity.comparator) {
+                (Some(value), Some(comparator)) => {
+                    Self::set_structured_numeric(obx, comparator, Some(value), "", None);
+                }
+                (Some(value), None) => {
+                    let _ = obx.set_field_value(5, value.to_string());
+                }
+                (None, _) => {}
             }
+        } else if let Some(ref range) = observation.value_range {
+            let bound = |quantity: &Option<Quantity>| quantity.as_ref().and_then(|q| q.value);
+            match (bound(&range.low), bound(&range.high)) {
+                (low @ Some(_), None) => Self::set_structured_numeric(obx, ">=", low, "", None),
+                (None, high @ Some(_)) => Self::set_structured_numeric(obx, "<=", high, "", None),
+                (low, high) => Self::set_structured_numeric(obx, "", low, "-", high),
+            }
+        } else if let Some(ref ratio) = observation.value_ratio {
+            let part = |quantity: &Option<Quantity>| quantity.as_ref().and_then(|q| q.value);
+            let (numerator, denominator) = (part(&ratio.numerator), part(&ratio.denominator));
+            Self::set_structured_numeric(obx, "", numerator, ":", denominator);
         } else if let Some(integer) = observation.value_integer {
             let _ = obx.set_field_value(5, integer.to_string());
         } else if let Some(ref string_value) = observation.value_string {
@@ -225,7 +276,9 @@ impl ObservationReverseConverter {
             // D, not W: the forward converter reads D as
             // entered-in-error and W as final.
             "entered-in-error" => "D", // Deleted (entered in error)
-            _ => "F",                  // Default to final
+            // HL7 has no code for it; never call such a result final.
+            "unknown" => "P",
+            _ => "F", // Default to final
         }
         .to_string()
     }
@@ -285,6 +338,7 @@ mod tests {
         let mut obs = Observation::new("final".to_string(), create_code());
 
         obs.value_quantity = Some(Quantity {
+            comparator: None,
             value: Some(100.0),
             unit: Some("mg/dL".to_string()),
             system: Some("http://unitsofmeasure.org".to_string()),
@@ -293,12 +347,14 @@ mod tests {
 
         obs.reference_range = Some(vec![ObservationReferenceRange {
             low: Some(Quantity {
+                comparator: None,
                 value: Some(70.0),
                 unit: Some("mg/dL".to_string()),
                 system: None,
                 code: None,
             }),
             high: Some(Quantity {
+                comparator: None,
                 value: Some(100.0),
                 unit: Some("mg/dL".to_string()),
                 system: None,
@@ -326,6 +382,7 @@ mod tests {
     fn test_determine_value_type() {
         let mut obs = Observation::new("final".to_string(), create_code());
         obs.value_quantity = Some(Quantity {
+            comparator: None,
             value: Some(100.0),
             unit: None,
             system: None,
@@ -376,12 +433,14 @@ mod tests {
     fn test_format_reference_range() {
         let range = ObservationReferenceRange {
             low: Some(Quantity {
+                comparator: None,
                 value: Some(70.0),
                 unit: None,
                 system: None,
                 code: None,
             }),
             high: Some(Quantity {
+                comparator: None,
                 value: Some(100.0),
                 unit: None,
                 system: None,
@@ -696,5 +755,31 @@ mod tests {
         assert_eq!(coding[0].code.as_deref(), Some("H"));
         assert_eq!(coding[0].display.as_deref(), Some("High"));
         assert_eq!(interp.text.as_deref(), Some("High"));
+    }
+
+    #[test]
+    fn structured_numerics_round_trip() {
+        use crate::converters::observation::ObservationConverter;
+
+        for value in [">^100", "<=^0.5", "^1^-^5", "^1^:^128"] {
+            let text = format!(
+                "MSH|^~\\&|A|B|C|D|20240315||ORU^R01|1|P|2.5\rOBX|1|SN|G^Glu||{value}|mg/dL|||||F"
+            );
+            let message = vyna_hl7_parser::parse_message(&text).unwrap();
+            let observation = ObservationConverter::convert_single(&message, 0).unwrap();
+            let obx = ObservationReverseConverter::convert(&observation, 1).unwrap();
+            assert_eq!(obx.get_field_value(2), Some("SN"), "{value}");
+            assert_eq!(obx.get_field_value(6), Some("mg/dL"), "{value}");
+            let encoded = obx.encode(&message.delimiters);
+            assert!(encoded.contains(&format!("|{value}|")), "{encoded}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_status_does_not_become_final() {
+        assert_eq!(
+            ObservationReverseConverter::convert_status_to_hl7("unknown"),
+            "P"
+        );
     }
 }

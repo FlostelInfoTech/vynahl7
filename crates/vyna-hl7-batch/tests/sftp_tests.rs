@@ -11,7 +11,7 @@ use std::sync::Arc;
 use russh::server::{Auth, Msg, Session};
 use russh::{Channel, ChannelId};
 use russh_sftp::protocol::{
-    Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, Status, StatusCode,
+    Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, SftpHandle, Status, StatusCode,
 };
 use vyna_hl7_batch::sftp::{HostKeyPolicy, SftpAuth, SftpConfig, SftpTransport};
 use vyna_hl7_batch::{BatchError, FileTransport, Poller};
@@ -29,8 +29,8 @@ struct OpenTestFile {
 
 struct FsSftp {
     root: PathBuf,
-    files: HashMap<String, OpenTestFile>,
-    dirs: HashMap<String, VecDeque<(String, FileAttributes)>>,
+    files: HashMap<SftpHandle, OpenTestFile>,
+    dirs: HashMap<SftpHandle, VecDeque<(String, FileAttributes)>>,
     next_handle: u64,
 }
 
@@ -56,9 +56,9 @@ impl FsSftp {
         Ok(resolved)
     }
 
-    fn take_handle(&mut self) -> String {
+    fn take_handle(&mut self) -> SftpHandle {
         self.next_handle += 1;
-        format!("h{}", self.next_handle)
+        format!("h{}", self.next_handle).into()
     }
 }
 
@@ -119,7 +119,7 @@ impl russh_sftp::server::Handler for FsSftp {
         Ok(Handle { id, handle })
     }
 
-    async fn close(&mut self, id: u32, handle: String) -> Result<Status, Self::Error> {
+    async fn close(&mut self, id: u32, handle: SftpHandle) -> Result<Status, Self::Error> {
         self.files.remove(&handle);
         self.dirs.remove(&handle);
         Ok(ok_status(id))
@@ -128,7 +128,7 @@ impl russh_sftp::server::Handler for FsSftp {
     async fn read(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
         offset: u64,
         len: u32,
     ) -> Result<Data, Self::Error> {
@@ -148,7 +148,7 @@ impl russh_sftp::server::Handler for FsSftp {
     async fn write(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
         offset: u64,
         data: Vec<u8>,
     ) -> Result<Status, Self::Error> {
@@ -192,7 +192,7 @@ impl russh_sftp::server::Handler for FsSftp {
         Ok(Handle { id, handle })
     }
 
-    async fn readdir(&mut self, id: u32, handle: String) -> Result<Name, Self::Error> {
+    async fn readdir(&mut self, id: u32, handle: SftpHandle) -> Result<Name, Self::Error> {
         let entries = self.dirs.get_mut(&handle).ok_or(StatusCode::Failure)?;
         if entries.is_empty() {
             return Err(StatusCode::Eof);
@@ -289,13 +289,13 @@ impl russh::server::Handler for TestSsh {
     async fn auth_publickey(
         &mut self,
         user: &str,
-        public_key: &russh::keys::PublicKey,
+        key: russh::server::VerifiedPublicKey<'_>,
     ) -> Result<Auth, Self::Error> {
         if user == self.user
             && self
                 .authorized
                 .iter()
-                .any(|k| k.key_data() == public_key.key_data())
+                .any(|k| k.key_data() == key.public_key.key_data())
         {
             Ok(Auth::Accept)
         } else {
@@ -357,12 +357,11 @@ async fn start_server(suffix: &str, authorized: Vec<russh::keys::PublicKey>) -> 
     let host_key =
         russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
     let host_key_line = host_key.public_key().to_openssh().unwrap();
-    let config = Arc::new(russh::server::Config {
-        auth_rejection_time: std::time::Duration::from_secs(1),
-        auth_rejection_time_initial: Some(std::time::Duration::from_secs(0)),
-        keys: vec![host_key],
-        ..Default::default()
-    });
+    let mut config = russh::server::Config::default();
+    config.auth_rejection_time = std::time::Duration::from_secs(1);
+    config.auth_rejection_time_initial = Some(std::time::Duration::from_secs(0));
+    config.keys = vec![host_key];
+    let config = Arc::new(config);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let handler = TestSsh {

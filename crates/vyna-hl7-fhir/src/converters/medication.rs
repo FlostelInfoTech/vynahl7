@@ -54,7 +54,13 @@ impl MedicationConverter {
         } else {
             format!("RXA({})-20", rxa_index + 1)
         };
-        let status = if let Ok(Some(status_code)) = terser.get(&status_path) {
+        // RXA-21: Action Code. A deleted record tells of no administration.
+        let action_path = format!("RXA({})-21", rxa_index + 1);
+        let status = if let Ok(Some("D")) = terser.get(&action_path) {
+            "entered-in-error".to_string()
+        } else if let Ok(Some(status_code)) = terser.get(&status_path)
+            && !status_code.is_empty()
+        {
             Self::convert_status(status_code)
         } else {
             "completed".to_string()
@@ -129,7 +135,7 @@ impl MedicationConverter {
         {
             // A present-but-unparseable amount is an error, not a
             // silent omission of the dosage.
-            let value = amount.parse::<f64>().map_err(|_| {
+            let value = super::observation::finite_number(amount).ok_or_else(|| {
                 // Redacted: never embed the source value (may be PHI).
                 ConversionError::InvalidDataType(
                     "RXA-6".to_string(),
@@ -138,6 +144,7 @@ impl MedicationConverter {
                 )
             })?;
             let mut dose = Quantity {
+                comparator: None,
                 value: Some(value),
                 unit: None,
                 system: Some("http://unitsofmeasure.org".to_string()),
@@ -157,10 +164,13 @@ impl MedicationConverter {
                 dose.code = Some(units.to_string());
             }
 
-            admin.dosage = Some(MedicationAdministrationDosage {
-                route: None,
-                dose: Some(dose),
-            });
+            // 999 without units stands for an amount that is not known.
+            if value != 999.0 || dose.unit.is_some() {
+                admin.dosage = Some(MedicationAdministrationDosage {
+                    route: None,
+                    dose: Some(dose),
+                });
+            }
         }
 
         // RXR-1: Route -> dosage.route, paired with this RXA by
@@ -327,7 +337,7 @@ impl MedicationConverter {
             "PA" => "stopped".to_string(),
             "NA" => "not-done".to_string(),
             "RE" => "not-done".to_string(),
-            _ => "completed".to_string(),
+            _ => "unknown".to_string(),
         }
     }
 
@@ -792,5 +802,27 @@ mod tests {
         let code = medication.code.as_ref().unwrap();
         assert_eq!(code.coding, None);
         assert_eq!(code.text.as_deref(), Some("Aspirin free text"));
+    }
+
+    #[test]
+    fn unknown_status_deletion_and_unknown_amount() {
+        let convert = |amount: &str, units: &str, status: &str, action: &str| {
+            let message = parse_message(&format!(
+                "MSH|^~\\&|A|B|C|D|20240315||RAS^O17|1|P|2.5\r\
+                 PID|1||12345||DOE^JOHN\r\
+                 RXA|0|1|20240315100000||1^Drug^NDC|{amount}|{units}|||||||||||||{status}|{action}"
+            ))
+            .unwrap();
+            MedicationConverter::convert_all(&message)
+                .unwrap()
+                .remove(0)
+        };
+        assert_eq!(convert("5", "mg", "ZZ", "").status, "unknown");
+        assert_eq!(convert("5", "mg", "", "").status, "completed");
+        assert_eq!(convert("5", "mg", "CP", "D").status, "entered-in-error");
+        // 999 without units is "amount unknown"; with units it is a dose.
+        let dose = |admin: MedicationAdministration| admin.dosage.and_then(|d| d.dose?.value);
+        assert_eq!(dose(convert("999", "", "CP", "")), None);
+        assert_eq!(dose(convert("999", "mg", "CP", "")), Some(999.0));
     }
 }

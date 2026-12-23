@@ -2,7 +2,7 @@
 
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
-use vyna_hl7_core::{Component, Delimiters, Field, Message, Repetition};
+use vyna_hl7_core::{CharacterSet, Component, Delimiters, Field, Message, Repetition};
 use vyna_hl7_validator::{MessageSchema, schema_loader};
 
 /// Display a field value without escape encoding (for UI display)
@@ -780,6 +780,34 @@ fn add_component_nodes(
             }
         }
     }
+}
+
+/// Normalize line endings to CR and encode in the MSH-18 charset.
+///
+/// For everything that leaves the panel: files, MLLP, HTTP and FTP.
+/// Raw UTF-8 bytes are written only when the message carries no usable MSH-18
+/// declaration, and unmappable text is a loud error, never silent
+/// replacement.
+pub fn encode_wire(content: &str) -> Result<(Vec<u8>, String), String> {
+    let wire = content.replace("\r\n", "\r").replace('\n', "\r");
+    match declared_charset(&wire) {
+        Some(set) => set
+            .encode(&wire)
+            .map(|bytes| (bytes, set.msh18()))
+            .map_err(|e| format!("Cannot encode message in {}: {}", set.msh18(), e)),
+        None => Ok((wire.into_bytes(), CharacterSet::default().msh18())),
+    }
+}
+
+/// MSH-18 charset declared by wire text, when present and usable.
+fn declared_charset(wire: &str) -> Option<CharacterSet> {
+    let msh = wire.split('\r').find(|line| line.starts_with("MSH|"))?;
+    // MSH-1 is the separator itself, so MSH-18 sits at split index 17.
+    let raw = msh.split('|').nth(17)?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    CharacterSet::from_msh18(raw).ok()
 }
 
 /// A tree node for hierarchical display

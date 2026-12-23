@@ -220,7 +220,7 @@ impl SpecimenConverter {
         {
             // A present-but-unparseable amount is an error, not a
             // silent omission of the quantity.
-            let amount = amount_str.parse::<f64>().map_err(|_| {
+            let amount = super::observation::finite_number(amount_str).ok_or_else(|| {
                 ConversionError::InvalidDataType(
                     "SPM-12".to_string(),
                     "numeric".to_string(),
@@ -229,6 +229,7 @@ impl SpecimenConverter {
                 )
             })?;
             let mut quantity = Quantity {
+                comparator: None,
                 value: Some(amount),
                 unit: None,
                 system: Some("http://unitsofmeasure.org".to_string()),

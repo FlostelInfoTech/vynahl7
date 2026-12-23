@@ -437,7 +437,7 @@ impl TlsClientConfig {
 
 /// Builder for [`TlsClientConfig`] with an optional explicit [`CryptoProvider`].
 ///
-/// The plain constructors resolve the provider per [`crypto_provider`]
+/// The plain constructors resolve the provider themselves
 /// (installed process default, else `aws-lc-rs`). Use this builder when the
 /// application must pin a provider per connection — a `ring` deployment, say —
 /// without touching the process-global default and without risking the
@@ -452,7 +452,8 @@ pub struct TlsClientConfigBuilder {
 
 #[cfg(feature = "tls")]
 impl TlsClientConfigBuilder {
-    /// Start a builder resolving the provider per [`crypto_provider`].
+    /// Start a builder that uses the installed process default provider, else
+    /// `aws-lc-rs`.
     pub fn new() -> Self {
         Self::default()
     }
@@ -783,7 +784,7 @@ impl TlsServerConfig {
 
 /// Builder for [`TlsServerConfig`] with an optional explicit [`CryptoProvider`].
 ///
-/// The plain constructors resolve the provider per [`crypto_provider`]
+/// The plain constructors resolve the provider themselves
 /// (installed process default, else `aws-lc-rs`). Use this builder when the
 /// application must pin a provider per listener — a `ring` deployment, say —
 /// without touching the process-global default and without risking the
@@ -798,7 +799,8 @@ pub struct TlsServerConfigBuilder {
 
 #[cfg(feature = "tls")]
 impl TlsServerConfigBuilder {
-    /// Start a builder resolving the provider per [`crypto_provider`].
+    /// Start a builder that uses the installed process default provider, else
+    /// `aws-lc-rs`.
     pub fn new() -> Self {
         Self::default()
     }
@@ -1047,6 +1049,7 @@ mod tests {
     /// feature ever drops off, the test fails to COMPILE rather than
     /// passing over a single-provider build.
     #[test]
+    #[allow(deprecated)] // `ring` on purpose
     fn tls_constructors_build_under_dual_providers() {
         // Compile guards: both providers must be present for this test to
         // mean anything. (Values unused — only their existence matters.)
@@ -1079,6 +1082,7 @@ mod tests {
     /// every terminal without inference and without `install_default`.
     /// Builder-without-provider must match the plain constructors.
     #[test]
+    #[allow(deprecated)] // `ring` on purpose
     fn tls_builders_accept_explicit_provider() {
         let ring = Arc::new(rustls::crypto::ring::default_provider());
         let cert = FIXTURE_CERT_PEM.as_bytes();

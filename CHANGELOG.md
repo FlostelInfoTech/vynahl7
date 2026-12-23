@@ -1,5 +1,68 @@
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-23
+
+### Added
+
+- `Delimiters::truncation_character`: MSH-2 may have the fifth character HL7 v2.7 allows (`^~\&#`). It is kept and written back; it separates and escapes nothing
+- `MllpReadHalf::receive_payload_opt`: the bytes of a message, neither decoded nor parsed, for receivers that answer messages they cannot parse
+- `Encoding::decode_lossy` and `SubComponent::decode_lossy`
+- `is_known_segment_id` in vyna-hl7-parser: whether an ID is a segment of the HL7 standard
+
+### Fixed
+
+- Formatting and character set escapes (`\.sp\`, `\.in+4\`, `\.ti-2\`, `\.ce\`, `\.fi\`, `\.nf\`, `\C2842\`, `\M242A42\`) are valid HL7 and no longer an error. They stay in the value as written and are written back
+- A value read from a message is encoded exactly as it was received until it is changed. `\.br\` was written as `\X0A\`, `\H\` and `\N\` were dropped, and `\Z01\` was written as `\E\Z01\E\`
+- With `preserve_invalid_escapes`, an escape character that starts no sequence (`C:\temp`) no longer keeps the escapes after it from being decoded
+- A `BHS` or `FHS` segment inside a message is read as the header it is written as; its first two fields were lost on encode
+- The v2.7 and v2.8 schemas allow the truncation character: MSH-2 may have five characters
+- `TerserMut::set_composite` with a repetition (`PID-3(2)`) replaces that repetition only; it cleared the whole field. It has the limits of `set`: no write to MSH-1 or MSH-2, no index above the cap
+- FHIR `Observation`: an SN becomes a quantity (with its comparator), a range or a ratio, in both directions. `>^100` became the text `>`, and `^100` had no value. Repetitions of OBX-5, and components of types without a FHIR value of their own, are kept as text; only the first was. `NaN` and `inf` are errors, not a quantity without a value. A TM without seconds is converted
+- FHIR `Observation` and `DiagnosticReport`: a status the sender did not call final is no longer `final`. OBX-11 `O` is `registered`, OBR-25 `A` is `partial`, and codes without a FHIR status are `unknown`
+- FHIR `Patient`: PID-24 and PID-25 give one `multipleBirth[x]`, not two, which is invalid; a middle name without a given name is kept
+- XML decoding keeps the spaces next to an entity: `Smith &amp; Jones` was read as `Smith&Jones`
+- `MessageQueue::enqueue_message` stores the message in the character set of its MSH-18, and refuses one that does not fit; it was always UTF-8
+- Shift_JIS and EUC-JP: `¥` and `‾` are refused as unmappable. They were written as `\` and `~`, which are delimiters to the reader
+- Transformation rules accept segment IDs with digits (`PV1-3`, `IN1-4`)
+- `MllpPool`: a send that is cancelled gives its place in the pool back. After `max_connections` of them the pool was blocked for good
+- `Poller` reads a new file with the path, size and time of one it has archived, quarantined or deleted; it was skipped
+- `FtpTransport` connects again after a command that timed out, was cancelled or lost its connection. The late reply was taken for the answer to the next command, so a file could be reported deleted that was not
+- `Intake` accepts a BTS-1 or FTS-1 with spaces around the number, like the parser
+- `Batch::encode_with_separator` and `File::encode_with_separator` use the separator inside the messages too
+- A WebSocket response that its MSH-18 character set cannot hold is an error frame, not UTF-8 bytes
+- The `if_then` and `dependent_fields` rules check every occurrence of a segment, like `field_valued`; only the first `OBX` was checked
+- The CLI and the WASM JSON show fields 1 and 2 of `BHS` and `FHS` as they are, not escaped
+- `logging_middleware` does not put the correlation ID of a waiting request on the log lines of others
+- The `http_active_connections` metric counts down when a client goes away before the response
+- `Terser::get_composite` returns the whole field, subcomponents included, and escapes its values, so `set_composite` puts back what was read. `A&B` was read as `A`, and a `^` in a value became a separator
+- `MemoryQueue` and `FileQueue`: a message whose lease expires on its last delivery goes to the dead letters. It was delivered again without end
+- FHIR: a deleted or cancelled record is no longer current. RXA-21 `D`, PRB-1 `DE`, DG1-21 `D` and PR1-20 `D` are `entered-in-error`; ORC-1 cancel, discontinue and replace codes are `revoked`, and hold codes `on-hold`, where ORC-5 is empty. ORC-5 and RXA-20 codes without a FHIR status are `unknown`; an `Immunization` has no such status, so there they are an error. RXA-6 `999` (amount unknown) is not a dose of 999
+- FHIR `Condition`: a resolved problem (PRB-14, or PRB-9 with a date) is `resolved` with an `abatementDateTime`; it was `active`
+- Lenient parsing keeps a line that starts with the field separator as a segment with an empty ID, with its fields. Other text without an ID is reported as `SKIPPED_SEGMENT`. Both were lost with only an `EMPTY_SEGMENT` warning
+- `ParseWarning::location` is the index of the segment; it was 0 for most warnings
+- `validate_segment_ids` knows 38 more segments (`BUI`, `EQP`, `ITM`, `QCK`, `TCC`, …)
+- Builders: a patient name is text in every builder, as in ADT. A `&`, `^` or `~` in a name was read as structure
+- `QryA19Builder` writes QRD-8 as ID, family, given; the family name was in the place of the ID, and the ID was dropped
+- `AckBuilder`, the pharmacy, DFT and QRY builders and the batch and file headers mint every timestamp from UTC, like MSH-7 of the other builders (with `with_local_timestamps` where the builder has it). They used local time, so one message could hold both
+- Template validation checks required components in every repetition, and not in an optional field that is empty
+- Code generation leaves out fields 1 and 2 of `BHS` and `FHS`, which the derive macros refuse
+- Test panel: messages are sent and uploaded in the character set of their MSH-18; the MLLP server answers every frame it receives at once; Download fetches the file that is selected after the list changed; a server can be restarted at once; only a single FHIR resource is sent; room and bed are in their own components of PV1-3; an incomplete HTTP request is an error
+
+### Changed
+
+- **Breaking:** `Delimiters` has a new public field and `SubComponent` a private one, so neither can be built from a literal without `..`. Subcomponents compare by `value`
+- **Breaking:** the FHIR `Quantity` has a new public field, `comparator`, and `Condition` has `abatement_date_time`
+- **Breaking:** a segment ID with lower-case letters (`pid|1`, or report text such as `the|x`) is an error, as `Segment::validate_id` now says too. With `allow_non_standard_segment_ids` it is accepted with a warning
+- `Encoding::encode` writes `\.sp\`, `\C2842\`, `\Z01\` and the like as they are; it escaped their backslashes
+- Delimiters must be ASCII punctuation. A line break, a letter or a digit was accepted, and the message could not be read back
+- Parsing takes room for one value per field and not for four; it is faster on typical results
+- Encoding writes into one buffer instead of one per value, and takes less than half the time
+- A header segment (`MSH`, `BHS`, `FHS`) after the first of a message must repeat its delimiters or be the bare id. Anything else (`MSH|x`) was accepted, and lost on encode
+- Parse errors and warnings do not quote the message, which can be patient text; an unknown segment ID of three characters is still named. Errors about segments and escape sequences give the number of the segment
+- Dependencies are at their latest versions, among them `russh` 0.67, `russh-sftp` 4, `suppaftp` 13, `quick-xml` 0.43, `serde-saphyr` 3.1, `jsonwebtoken` 12, `metrics` 0.25 and `egui` 0.38. A JWT configuration with an empty HMAC secret is now refused
+- `cargo deny` has an exception for RUSTSEC-2026-0543 (`chrono` is unmaintained; there is no fixed version). Only VynaHL7 itself still uses it; the move to `jiff` is planned for 0.13.0
+- `Debug` of a `SubComponent` shows its `value` only, not the received text, which a caller may have redacted by assigning `value`
+
 ## [0.11.3] - 2026-12-21
 
 ### Added

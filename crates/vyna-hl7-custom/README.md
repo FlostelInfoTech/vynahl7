@@ -21,8 +21,8 @@ Add the dependency to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-vyna-hl7-custom = "0.11.0"
-vyna-hl7-parser = "0.11.0"
+vyna-hl7-custom = "0.12.0"
+vyna-hl7-parser = "0.12.0"
 ```
 
 Define a custom Z-segment:

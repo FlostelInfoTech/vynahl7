@@ -65,6 +65,18 @@ enum Frame {
     Subcomponent { number: usize, text: String },
 }
 
+impl Frame {
+    /// The text collected for this element, if it can hold a value.
+    fn text_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Frame::Field { text, .. }
+            | Frame::Component { text, .. }
+            | Frame::Subcomponent { text, .. } => Some(text),
+            Frame::Root | Frame::Ignored | Frame::Segment { .. } => None,
+        }
+    }
+}
+
 /// Maximum field, component, or subcomponent number accepted in an
 /// element name (e.g. `PID.5`, `PID.5.1`, `PID.5.1.2`).
 ///
@@ -99,7 +111,6 @@ impl XmlDecoder {
     /// subcomponents. Numbered positions (including gaps) are preserved.
     pub fn decode(&self, xml: &str) -> XmlResult<Message> {
         let mut reader = Reader::from_str(xml);
-        reader.config_mut().trim_text(self.config.strip_whitespace);
 
         let mut message = Message::new();
         let mut current_segment: Option<Segment> = None;
@@ -107,10 +118,15 @@ impl XmlDecoder {
         let mut stack: Vec<Frame> = Vec::new();
         let mut seen_root = false;
         let mut depth = 0;
+        // Length of the literal whitespace at the end of the open value. It
+        // is formatting if the element ends there, and part of the value if
+        // an entity or more text follows (`Smith &amp; Jones`).
+        let mut trailing = 0;
 
         loop {
             match reader.read_event() {
                 Ok(Event::Start(e)) => {
+                    trailing = 0;
                     depth += 1;
                     self.check_depth(depth)?;
                     let name = e.name().as_ref().to_string();
@@ -133,6 +149,7 @@ impl XmlDecoder {
                     );
                 }
                 Ok(Event::Empty(e)) => {
+                    trailing = 0;
                     depth += 1;
                     self.check_depth(depth)?;
                     let name = e.name().as_ref().to_string();
@@ -166,6 +183,10 @@ impl XmlDecoder {
                     depth -= 1;
                 }
                 Ok(Event::End(_)) => {
+                    if let Some(value) = stack.last_mut().and_then(Frame::text_mut) {
+                        value.truncate(value.len() - trailing);
+                    }
+                    trailing = 0;
                     if let Some(frame) = stack.pop() {
                         self.close_frame(
                             frame,
@@ -180,20 +201,33 @@ impl XmlDecoder {
                 Ok(Event::Text(e)) => {
                     let raw = e.into_inner();
                     let text = unescape(&raw)?;
-                    let trimmed = if self.config.strip_whitespace {
-                        text.trim()
+                    let at_start = stack
+                        .last_mut()
+                        .and_then(Frame::text_mut)
+                        .is_none_or(|value| value.is_empty());
+                    let kept = if self.config.strip_whitespace && at_start {
+                        text.trim_start()
                     } else {
                         &text
                     };
-                    if !trimmed.is_empty() {
-                        self.push_text(&mut stack, trimmed)?;
+                    if !kept.is_empty() {
+                        self.push_text(&mut stack, kept)?;
+                    }
+                    if self.config.strip_whitespace {
+                        let content = kept.trim_end().len();
+                        trailing = match content {
+                            0 => trailing + kept.len(),
+                            _ => kept.len() - content,
+                        };
                     }
                 }
                 Ok(Event::CData(e)) => {
+                    trailing = 0;
                     let text = e.into_inner();
                     self.push_text(&mut stack, &text)?;
                 }
                 Ok(Event::GeneralRef(e)) => {
+                    trailing = 0;
                     // Entity references arrive as their own events
                     // (e.g. `&amp;` between two Text events); resolve
                     // them so values like `A&amp;B` survive intact.
@@ -1153,5 +1187,26 @@ mod tests {
                 .value(),
             Some("Smith")
         );
+    }
+
+    #[test]
+    fn spaces_next_to_an_entity_are_kept() {
+        let decode = |value: &str| {
+            let xml = format!("<R>\n <PID>\n  <PID.5>{value}</PID.5>\n </PID>\n</R>");
+            let message = XmlDecoder::new().decode(&xml).unwrap();
+            message.segments[0].get_field_value(5).map(str::to_string)
+        };
+        assert_eq!(
+            decode("Smith &amp; Jones").as_deref(),
+            Some("Smith & Jones")
+        );
+        assert_eq!(decode("a &lt; b &gt; c").as_deref(), Some("a < b > c"));
+        assert_eq!(decode("one <!-- x -->two").as_deref(), Some("one two"));
+        // The whitespace around a value is still formatting.
+        assert_eq!(decode("\n   A &amp; B\n  ").as_deref(), Some("A & B"));
+        assert_eq!(decode("  plain  ").as_deref(), Some("plain"));
+        // Written as a reference or as CDATA it is part of the value.
+        assert_eq!(decode("&#32;A&#32;").as_deref(), Some(" A "));
+        assert_eq!(decode("<![CDATA[ A ]]>").as_deref(), Some(" A "));
     }
 }

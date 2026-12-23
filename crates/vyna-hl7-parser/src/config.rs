@@ -80,7 +80,8 @@ pub struct ParserConfig {
 
     /// Allow empty segment ID
     ///
-    /// When true, lines starting with "|" are skipped
+    /// When true, a line starting with "|" is kept as a segment with an
+    /// empty ID, with an `EmptySegment` warning
     /// When false, such lines cause an error
     /// Default: false (strict)
     pub allow_empty_segment_id: bool,
@@ -125,7 +126,13 @@ pub struct ParserConfig {
     pub validate_segment_ids: bool,
 }
 
-/// Standard HL7 v2.x segment IDs (all versions through 2.8).
+/// Standard HL7 v2.x segment IDs of all versions, in order.
+///
+/// ⚠️ hl7.org is the authority. Its segment index could not be read when this
+/// list was last extended (2026-12): the IDs are those of the shipped schemas,
+/// those HAPI implements for v2.1 to v2.8, and newer ones that have a page on
+/// v2plus.hl7.org (`CTR`, `DEV`, `DPS`, `DST`, `MCP`, `OMC`, `PM1`). An ID
+/// missing here only gives a warning; add one once hl7.org confirms it.
 ///
 /// Used by `ParserConfig::validate_segment_ids`: any parsed segment ID
 /// not in this table produces an `UnknownSegmentId` warning. Site-defined
@@ -133,23 +140,37 @@ pub struct ParserConfig {
 /// Note `BLC` (Blood Code) and `BLG` (Billing) are distinct real segments.
 pub(crate) const KNOWN_SEGMENT_IDS: &[&str] = &[
     "ABS", "ACC", "ADD", "ADJ", "AFF", "AIG", "AIL", "AIP", "AIS", "AL1", "APR", "ARQ", "ARV",
-    "AUT", "BHS", "BLC", "BLG", "BPO", "BPX", "BTS", "BTX", "CDM", "CDO", "CM0", "CM1", "CM2",
-    "CNS", "CON", "CSP", "CSR", "CSS", "CTD", "CTI", "DB1", "DG1", "DON", "DRG", "DSC", "DSP",
-    "ECD", "ECR", "EDU", "EQL", "EQU", "ERQ", "ERR", "EVN", "FAC", "FHS", "FT1", "FTS", "GOL",
-    "GP1", "GP2", "GT1", "IAM", "IN1", "IN2", "IN3", "INV", "IPC", "ISD", "LAN", "LCH", "LDP",
-    "LOC", "LRL", "MFA", "MFE", "MFI", "MRG", "MSA", "MSH", "NCK", "NDS", "NK1", "NPU", "NSC",
-    "NST", "NTE", "OBR", "OBX", "ODS", "ODT", "OH1", "OH2", "OH3", "OH4", "OM1", "OM2", "OM3",
-    "OM4", "OM5", "OM6", "OM7", "ORC", "ORG", "ORO", "OVR", "PCR", "PD1", "PDC", "PDA", "PEO",
-    "PES", "PID", "PR1", "PRA", "PRB", "PRC", "PRD", "PRT", "PSG", "PSH", "PTH", "PV1", "PV2",
-    "PYE", "QAK", "QID", "QPD", "QRD", "QRF", "QRI", "RCP", "RDF", "RDT", "REL", "RF1", "RGS",
-    "RMI", "ROL", "RQ1", "RQD", "RX1", "RXA", "RXC", "RXD", "RXE", "RXG", "RXO", "RXR", "RXV",
-    "SAC", "SCH", "SDD", "SFT", "SID", "SPM", "STF", "TCD", "TQ1", "TQ2", "TXA", "UAC", "UB1",
-    "UB2", "URD", "URS", "VAR",
+    "AUT", "BHS", "BLC", "BLG", "BPO", "BPX", "BTS", "BTX", "BUI", "CDM", "CDO", "CER", "CM0",
+    "CM1", "CM2", "CNS", "CON", "CSP", "CSR", "CSS", "CTD", "CTI", "CTR", "DB1", "DEV", "DG1",
+    "DMI", "DON", "DPS", "DRG", "DSC", "DSP", "DST", "ECD", "ECR", "EDU", "EQL", "EQP", "EQU",
+    "ERQ", "ERR", "EVN", "FAC", "FHS", "FT1", "FTS", "GOL", "GP1", "GP2", "GT1", "IAM", "IAR",
+    "IIM", "ILT", "IN1", "IN2", "IN3", "INV", "IPC", "IPR", "ISD", "ITM", "IVC", "IVT", "LAN",
+    "LCC", "LCH", "LDP", "LOC", "LRL", "MCP", "MFA", "MFE", "MFI", "MRG", "MSA", "MSH", "NCK",
+    "NDS", "NK1", "NPU", "NSC", "NST", "NTE", "OBR", "OBX", "ODS", "ODT", "OH1", "OH2", "OH3",
+    "OH4", "OM1", "OM2", "OM3", "OM4", "OM5", "OM6", "OM7", "OMC", "ORC", "ORG", "ORO", "OVR",
+    "PAC", "PCE", "PCR", "PD1", "PDA", "PDC", "PEO", "PES", "PID", "PKG", "PM1", "PMT", "PR1",
+    "PRA", "PRB", "PRC", "PRD", "PRT", "PSG", "PSH", "PSL", "PSS", "PTH", "PV1", "PV2", "PYE",
+    "QAK", "QCK", "QID", "QPD", "QRD", "QRF", "QRI", "RCP", "RDF", "RDT", "REL", "RF1", "RFI",
+    "RGS", "RMI", "ROL", "RQ1", "RQD", "RX1", "RXA", "RXC", "RXD", "RXE", "RXG", "RXO", "RXR",
+    "RXV", "SAC", "SCD", "SCH", "SCP", "SDD", "SFT", "SGH", "SGT", "SHP", "SID", "SLT", "SPM",
+    "SPR", "STF", "STZ", "TCC", "TCD", "TQ1", "TQ2", "TXA", "UAC", "UB1", "UB2", "URD", "URS",
+    "VAR", "VND", "VTQ",
 ];
 
-/// Check whether `id` is a standard HL7 segment ID.
-pub(crate) fn is_known_segment_id(id: &str) -> bool {
-    KNOWN_SEGMENT_IDS.contains(&id)
+/// Check whether `id` is a segment ID of the HL7 v2.x standard, of any
+/// version.
+///
+/// Site-defined segments (`Z..`) are not. IDs are case-sensitive.
+///
+/// ```rust
+/// use vyna_hl7_parser::is_known_segment_id;
+///
+/// assert!(is_known_segment_id("PID"));
+/// assert!(!is_known_segment_id("pid"));
+/// assert!(!is_known_segment_id("ZPV"));
+/// ```
+pub fn is_known_segment_id(id: &str) -> bool {
+    KNOWN_SEGMENT_IDS.binary_search(&id).is_ok()
 }
 
 impl Default for ParserConfig {
@@ -290,7 +311,8 @@ impl ParserConfig {
 /// Warning generated during lenient parsing
 #[derive(Debug, Clone)]
 pub struct ParseWarning {
-    /// Line or segment index where warning occurred
+    /// Index of the segment line the warning is about (0 is the first,
+    /// `MSH`; blank lines that are skipped do not count)
     pub location: usize,
     /// Warning message
     pub message: String,
@@ -309,7 +331,7 @@ pub enum WarningCode {
     WhitespaceStripped,
     /// Invalid escape sequence was preserved
     InvalidEscape,
-    /// Empty segment was skipped
+    /// Segment without an ID was accepted
     EmptySegment,
     /// Blank line was skipped
     BlankLine,
@@ -465,5 +487,14 @@ mod tests {
         assert!(is_known_segment_id("BLC"));
         // TAX is a table-0203 code value, not a segment ID.
         assert!(!is_known_segment_id("TAX"));
+    }
+
+    #[test]
+    fn known_segment_ids_are_sorted_and_complete() {
+        assert!(KNOWN_SEGMENT_IDS.is_sorted());
+        for id in ["BUI", "EQP", "ITM", "QCK", "SLT", "TCC", "VTQ"] {
+            assert!(is_known_segment_id(id), "{id}");
+        }
+        assert!(!is_known_segment_id("ZX1") && !is_known_segment_id("pid"));
     }
 }

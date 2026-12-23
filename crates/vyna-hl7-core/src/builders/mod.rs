@@ -122,6 +122,17 @@ impl MessageBuilder {
         self
     }
 
+    /// The current time as this builder writes it: UTC, or local after
+    /// `with_local_timestamps`. Every minted timestamp comes from here, so
+    /// one message never mixes the two.
+    pub(crate) fn now_timestamp(&self) -> String {
+        if self.utc_timestamps {
+            format_timestamp(&Utc::now().naive_utc())
+        } else {
+            format_timestamp(&Local::now().naive_local())
+        }
+    }
+
     /// Create MSH segment with basic fields
     pub fn create_msh(
         &self,
@@ -149,11 +160,7 @@ impl MessageBuilder {
 
         // MSH-7: Date/Time of Message. UTC, matching every other
         // timestamp in the message; local only via `with_local_timestamps`.
-        let timestamp = if self.utc_timestamps {
-            format_timestamp(&Utc::now().naive_utc())
-        } else {
-            format_timestamp(&Local::now().naive_local())
-        };
+        let timestamp = self.now_timestamp();
         msh.add_field(Field::from_value(&timestamp));
 
         // MSH-8: Security (empty)
@@ -205,10 +212,8 @@ impl MessageBuilder {
         // EVN-2: Recorded Date/Time
         let timestamp = if let Some(dt) = recorded_datetime {
             dt.to_string()
-        } else if self.utc_timestamps {
-            format_timestamp(&Utc::now().naive_utc())
         } else {
-            format_timestamp(&Local::now().naive_local())
+            self.now_timestamp()
         };
         evn.add_field(Field::from_value(&timestamp));
 
@@ -243,6 +248,17 @@ impl MessageBuilder {
 
 /// Process-wide sequence mixed into generated control IDs.
 static CONTROL_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A person's name (`XPN`) from its two parts. They are text: a `^`, `&` or
+/// `~` in a name is escaped, not read as structure.
+pub(crate) fn name_field(family: &str, given: &str) -> Field {
+    let mut repetition = Repetition::new();
+    repetition.add_component(Component::from_value(family));
+    repetition.add_component(Component::from_value(given));
+    let mut field = Field::new();
+    field.add_repetition(repetition);
+    field
+}
 
 /// Generate a unique message control ID.
 ///

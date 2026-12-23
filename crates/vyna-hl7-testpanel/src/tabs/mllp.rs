@@ -1,6 +1,7 @@
 //! MLLP Tab - Send and receive messages via MLLP protocol
 
 use crate::samples;
+use crate::utils::encode_wire;
 use egui::{self, Color32, RichText};
 use egui_extras::{Size, StripBuilder};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -373,10 +374,9 @@ impl MllpTab {
 
         let state = self.state.clone();
         let auto_ack = self.server_auto_ack;
+        // A flag of its own: a server that is still stopping keeps the old one.
+        self.server_shutdown = Arc::new(AtomicBool::new(false));
         let shutdown = self.server_shutdown.clone();
-
-        // Reset shutdown flag
-        shutdown.store(false, Ordering::SeqCst);
 
         {
             let mut s = state.lock().unwrap();
@@ -420,15 +420,9 @@ async fn send_mllp_message(addr: &str, message: &str, timeout_secs: u32) -> Resu
     const FS: u8 = 0x1C; // End byte 1
     const CR: u8 = 0x0D; // End byte 2
 
-    // Normalize line endings to CR
-    let normalized_message = message.replace("\r\n", "\r").replace('\n', "\r");
-
-    // Frame the message with MLLP envelope
-    let mut framed = Vec::with_capacity(normalized_message.len() + 3);
-    framed.push(VT);
-    framed.extend_from_slice(normalized_message.as_bytes());
-    framed.push(FS);
-    framed.push(CR);
+    // CR line endings, and the bytes of the character set MSH-18 declares
+    let (payload, _) = encode_wire(message)?;
+    let framed = vyna_hl7_mllp::MllpFrame::wrap_bytes(&payload);
 
     // Connect with timeout
     let connect_timeout = Duration::from_secs(timeout_secs as u64);
@@ -625,6 +619,8 @@ async fn run_mllp_server(
                                 break;
                             }
                             Ok(Ok(n)) => {
+                                // The end of a frame may have been split.
+                                let mut unread = message_buf.len().saturating_sub(1);
                                 message_buf.extend_from_slice(&buf[..n]);
 
                                 if message_buf.len() > MAX_FRAME_SIZE {
@@ -645,20 +641,9 @@ async fn run_mllp_server(
                                 }
 
                                 // Check for complete MLLP frame
-                                if message_buf.len() >= 2
-                                    && message_buf[message_buf.len() - 2] == FS
-                                    && message_buf[message_buf.len() - 1] == CR
-                                {
-                                    // Extract message
-                                    let start = if message_buf.first() == Some(&VT) {
-                                        1
-                                    } else {
-                                        0
-                                    };
-                                    let end = message_buf.len() - 2;
-
-                                    let decoded =
-                                        CharacterSet::decode_message(&message_buf[start..end]);
+                                while let Some(payload) = take_frame(&mut message_buf, unread) {
+                                    unread = 0;
+                                    let decoded = CharacterSet::decode_message(&payload);
                                     let decode_err = decoded.as_ref().err().map(|e| e.to_string());
                                     if let Ok(hl7_message) = decoded {
                                         // Log received message
@@ -718,9 +703,6 @@ async fn run_mllp_server(
                                         });
                                         ctx_clone.request_repaint();
                                     }
-
-                                    // Clear buffer for next message
-                                    message_buf.clear();
                                 }
                             }
                             Ok(Err(e)) => {
@@ -757,6 +739,27 @@ async fn run_mllp_server(
 }
 
 /// Format an HL7 message for display by converting segment separators to line feeds
+/// Take the first complete MLLP frame out of `buf` and return its payload.
+/// One read may bring several frames, or parts of them; what is before
+/// `scan_from` is known to hold no end of a frame.
+fn take_frame(buf: &mut Vec<u8>, scan_from: usize) -> Option<Vec<u8>> {
+    let end_marker = [vyna_hl7_mllp::END_OF_BLOCK, vyna_hl7_mllp::CARRIAGE_RETURN];
+    let end = scan_from
+        + buf
+            .get(scan_from..)?
+            .windows(2)
+            .position(|pair| pair == end_marker)?;
+    let mut frame: Vec<u8> = buf.drain(..end + 2).collect();
+    frame.truncate(end);
+    if let Some(start) = frame
+        .iter()
+        .position(|b| *b == vyna_hl7_mllp::START_OF_BLOCK)
+    {
+        frame.drain(..=start);
+    }
+    Some(frame)
+}
+
 fn format_hl7_for_display(message: &str) -> String {
     // HL7 uses \r as segment separator - convert to \n for display
     message
@@ -1012,5 +1015,39 @@ mod tests {
     #[test]
     fn server_binds_loopback_by_default() {
         assert_eq!(server_listen_addr(2575), "127.0.0.1:2575");
+    }
+
+    #[test]
+    fn frames_are_taken_one_by_one() {
+        let mut buf = b"\x0bone\x1c\r\x0btwo\x1c\r\x0bthr".to_vec();
+        assert_eq!(take_frame(&mut buf, 0).unwrap(), b"one");
+        assert_eq!(take_frame(&mut buf, 0).unwrap(), b"two");
+        assert!(take_frame(&mut buf, 0).is_none());
+        let scanned = buf.len();
+        buf.extend_from_slice(b"ee\x1c");
+        assert!(take_frame(&mut buf, scanned - 1).is_none());
+        let scanned = buf.len();
+        buf.push(b'\r');
+        assert_eq!(take_frame(&mut buf, scanned - 1).unwrap(), b"three");
+        assert!(buf.is_empty());
+    }
+
+    #[tokio::test]
+    async fn client_sends_the_declared_character_set() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 1024];
+            let n = stream.read(&mut buf).await.unwrap();
+            stream.write_all(b"\x0bMSH|^~\\&|\x1c\r").await.unwrap();
+            buf.truncate(n);
+            buf
+        });
+        let message =
+            "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|M1|P|2.5||||||8859/1\nPID|1||1||M\u{fc}ller";
+        send_mllp_message(&addr, message, 5).await.unwrap();
+        let sent = server.await.unwrap();
+        assert!(sent.windows(6).any(|w| w == b"M\xfcller"), "{sent:?}");
     }
 }

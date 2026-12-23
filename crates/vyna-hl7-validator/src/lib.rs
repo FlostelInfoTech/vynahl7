@@ -2593,6 +2593,31 @@ mod tests {
         );
     }
 
+    /// HL7 v2.7 allows a truncation character as the fifth of MSH-2.
+    #[test]
+    fn msh2_may_have_a_truncation_character_from_v2_7_on() {
+        for (version, name, allowed) in [
+            (Version::V2_6, "2.6", false),
+            (Version::V2_7, "2.7", true),
+            (Version::V2_8, "2.8", true),
+        ] {
+            let mut msg = Message::new();
+            let mut msh = Segment::new("MSH");
+            msh.set_field(2, Field::from_value("^~\\&#")).unwrap();
+            msh.set_field(9, Field::from_delimited("ORU^R01")).unwrap();
+            msh.set_field(12, Field::from_value(name)).unwrap();
+            msg.add_segment(msh);
+            let result = Validator::for_message_type(version, "ORU", "R01")
+                .unwrap()
+                .validate(&msg);
+            let too_long = result
+                .errors
+                .iter()
+                .any(|e| e.error_type == ValidationErrorType::InvalidLength);
+            assert_eq!(too_long, !allowed, "{name}: {:?}", result.errors);
+        }
+    }
+
     #[test]
     fn test_shipped_schema_obr27_length_measures_first_component() {
         // v2.7 ORU_R01 OBR-27 (TQ, max 200, no component defs) with a

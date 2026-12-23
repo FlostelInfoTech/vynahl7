@@ -1,6 +1,6 @@
 # Software Design Specification — VynaHL7
 
-Companion to the [requirements](requirements.md). Covers the 0.11.0
+Companion to the [requirements](requirements.md). Covers the 0.12.0
 workspace: 23 crates, Rust edition 2024, `rust-version` 1.99.
 
 ## 1. Crate catalog and dependency direction
@@ -58,10 +58,18 @@ Message
                      └─ Subcomponent (split on &)
 ```
 
-Values encode with HL7 escapes (`\F\ \S\ \T\ \R\ \E\`); the MSH
+Values encode with HL7 escapes (`\F\ \S\ \T\ \R\ \E\`). Escapes that stand
+for no character (`\.sp\`, `\C2842\`, `\Z01\`) stay in the value and are
+written as they are. A `SubComponent` also keeps the text it was read from
+where encoding its value would give another; it is used only while it still
+decodes to the value, which callers may assign; `Debug` leaves it out.
+Header segments (`MSH`, `BHS`, `FHS`) after the first must repeat the
+delimiters of the message, as they are written with those. The MSH
 segment regenerates MSH-1/MSH-2 from the active delimiters on encode.
 Terser paths are 1-based (`OBX(2)-5`); repetition indexes in paths
 follow the same 1-based addressing documented in the terser crate.
+`get_composite` returns escaped text with the standard delimiters, which
+`set_composite` reads back without loss.
 
 ## 3. Parser
 
@@ -101,7 +109,8 @@ Fluent per-trigger builders (`AdtBuilder::a01`, `BarP01Builder`,
   literal values through `Field::from_value` (delimiters escaped).
 - OBX-5 takes the shape of OBX-2: coded/composite types split,
   `ST`/`TX`/`FT` stay literal.
-- Free-text fields (NTE, descriptions) always stay literal.
+- Free-text fields (NTE, descriptions) and the parts of a person's name
+  always stay literal.
 
 Conformance over codegen: instead of generating builders from schemas,
 `builder_conformance.rs` (84 tests) proves every message builder with a
@@ -113,7 +122,7 @@ A rich clinical layer (`builders::rich`, `Rich*` builders) carries full
 payloads — demographics, visits, allergies, contacts — for the ADT, SIU,
 DFT, ORU, MDM, pharmacy, laboratory, billing, and referral families. It
 uses the one shared `MessageBuilder` base rather than forking it, so
-wire-affecting fixes exist exactly once. All builders mint MSH-7/EVN-2
+wire-affecting fixes exist exactly once. All builders mint timestamps
 from UTC and declare UTF-8 in MSH-18; `with_local_timestamps` /
 `without_character_set` opt out for partners that need local time or
 the shorter header. MSH-9 structure stays per-builder opt-in via
@@ -139,7 +148,9 @@ the shorter header. MSH-9 structure stays per-builder opt-in via
   Patient, Observation, Encounter, DiagnosticReport, Practitioner,
   AllergyIntolerance, Condition, Procedure, Immunization, Medication,
   ServiceRequest, Specimen; 4 reverse: Patient, Observation, Encounter,
-  Practitioner) with Bundle assembly.
+  Practitioner) with Bundle assembly. A value that has no FHIR type of
+  its own becomes text (`valueString`) or an error; it is never dropped
+  or cut. A status is `final` only if the sender said so.
 - **XML**: direct ER7 ↔ XML transcoding functions.
 - **convert**: schema-driven cross-version conversion reporting a
   `ConversionReport`.

@@ -1026,7 +1026,7 @@ impl BuilderTab {
         );
 
         // Build assigned location
-        let assigned_location = format!("{}^{}", self.room, self.bed);
+        let assigned_location = format!("^{}^{}", self.room, self.bed);
 
         // One trigger per picker choice. Every arm builds through the
         // A01 builder shape (it alone carries the
@@ -1204,7 +1204,7 @@ mod tests {
                 .unwrap()
                 .split('|')
                 .collect();
-            assert_eq!(pv1_fields[3], "ICU^101-A");
+            assert_eq!(pv1_fields[3], "^ICU^101-A");
             assert_eq!(pv1_fields[7], "1234567890^SMITH, JOHN D MD");
         }
     }

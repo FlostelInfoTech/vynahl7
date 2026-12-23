@@ -366,7 +366,7 @@ pub fn verify_jwt(
 
     let decoding_key = match config.algorithm {
         Algorithm::HS256 | Algorithm::HS384 | Algorithm::HS512 => {
-            DecodingKey::from_secret(&config.secret)
+            DecodingKey::from_secret(&config.secret)?
         }
         Algorithm::RS256 | Algorithm::RS384 | Algorithm::RS512 => {
             DecodingKey::from_rsa_pem(&config.secret)?
@@ -586,7 +586,7 @@ mod jwt_tests {
         encode(
             &Header::new(algorithm),
             claims,
-            &EncodingKey::from_secret(SECRET),
+            &EncodingKey::from_secret(SECRET).unwrap(),
         )
         .unwrap()
     }
@@ -723,7 +723,7 @@ mod jwt_tests {
         encode(
             &Header::new(Algorithm::HS256),
             claims,
-            &EncodingKey::from_secret(SECRET),
+            &EncodingKey::from_secret(SECRET).unwrap(),
         )
         .unwrap()
     }

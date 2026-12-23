@@ -40,7 +40,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 
 use vyna_hl7_core::error::{Error, Result};
 use vyna_hl7_core::message::Message;
@@ -170,6 +170,48 @@ impl PooledConnection {
     }
 }
 
+/// A connection in use and its place in the pool.
+///
+/// Dropping it gives the place back and closes the connection: a send that
+/// was cancelled must not leave its reply to the next message.
+struct Checkout<'a> {
+    pool: &'a MllpPool,
+    conn: Option<PooledConnection>,
+    // After `conn`: the place is free once the connection is gone.
+    _permit: OwnedSemaphorePermit,
+}
+
+impl<'a> Checkout<'a> {
+    fn new(pool: &'a MllpPool, mut conn: PooledConnection, permit: OwnedSemaphorePermit) -> Self {
+        conn.touch();
+        pool.active_count.fetch_add(1, Ordering::SeqCst);
+        Self {
+            pool,
+            conn: Some(conn),
+            _permit: permit,
+        }
+    }
+
+    /// Close the connection and give the place back.
+    async fn close(mut self) {
+        if let Some(conn) = self.conn.take() {
+            self.pool.lock_stats().connections_closed += 1;
+            drop(conn.client.close().await);
+        }
+    }
+}
+
+impl Drop for Checkout<'_> {
+    fn drop(&mut self) {
+        self.pool.active_count.fetch_sub(1, Ordering::SeqCst);
+        let mut stats = self.pool.lock_stats();
+        stats.active_connections = stats.active_connections.saturating_sub(1);
+        if self.conn.is_some() {
+            stats.connections_closed += 1;
+        }
+    }
+}
+
 /// Statistics for the connection pool
 #[derive(Debug, Clone, Default)]
 pub struct PoolStats {
@@ -199,7 +241,7 @@ pub struct MllpPool {
     config: PoolConfig,
     connections: Arc<Mutex<VecDeque<PooledConnection>>>,
     semaphore: Arc<Semaphore>,
-    stats: Arc<Mutex<PoolStats>>,
+    stats: Arc<std::sync::Mutex<PoolStats>>,
     active_count: Arc<AtomicUsize>,
     #[cfg(feature = "tls")]
     tls_config: Option<TlsClientConfig>,
@@ -225,7 +267,7 @@ impl MllpPool {
             address: address.to_string(),
             connections: Arc::new(Mutex::new(VecDeque::with_capacity(config.max_connections))),
             semaphore: Arc::new(Semaphore::new(config.max_connections)),
-            stats: Arc::new(Mutex::new(PoolStats::default())),
+            stats: Arc::new(std::sync::Mutex::new(PoolStats::default())),
             active_count: Arc::new(AtomicUsize::new(0)),
             #[cfg(feature = "tls")]
             tls_config: None,
@@ -266,7 +308,7 @@ impl MllpPool {
             address: address.to_string(),
             connections: Arc::new(Mutex::new(VecDeque::with_capacity(config.max_connections))),
             semaphore: Arc::new(Semaphore::new(config.max_connections)),
-            stats: Arc::new(Mutex::new(PoolStats::default())),
+            stats: Arc::new(std::sync::Mutex::new(PoolStats::default())),
             active_count: Arc::new(AtomicUsize::new(0)),
             tls_config: Some(tls_config),
             server_name: Some(server_name.to_string()),
@@ -287,7 +329,7 @@ impl MllpPool {
             let mut connections = self.connections.lock().await;
             connections.push_back(conn);
 
-            let mut stats = self.stats.lock().await;
+            let mut stats = self.lock_stats();
             stats.connections_created += 1;
             stats.idle_connections += 1;
         }
@@ -311,7 +353,7 @@ impl MllpPool {
     }
 
     /// Acquire a connection from the pool
-    async fn acquire(&self) -> Result<PooledConnection> {
+    async fn acquire(&self) -> Result<Checkout<'_>> {
         // Fast path: a permit available immediately means no waiting.
         let permit = match self.semaphore.clone().try_acquire_owned() {
             Ok(permit) => permit,
@@ -321,7 +363,7 @@ impl MllpPool {
             Err(_) => {
                 // All permits are checked out: this request really waits.
                 {
-                    let mut stats = self.stats.lock().await;
+                    let mut stats = self.lock_stats();
                     stats.waits += 1;
                 }
                 tokio::time::timeout(
@@ -330,11 +372,7 @@ impl MllpPool {
                 )
                 .await
                 .map_err(|_| {
-                    // Update timeout stats
-                    let mut stats = self.stats.try_lock().ok();
-                    if let Some(ref mut s) = stats {
-                        s.timeouts += 1;
-                    }
+                    self.lock_stats().timeouts += 1;
                     Error::Network(format!(
                         "Connection pool acquire timeout after {:?}",
                         self.config.acquire_timeout
@@ -346,122 +384,101 @@ impl MllpPool {
 
         // Try to get an existing connection
         loop {
-            let mut connections = self.connections.lock().await;
-
-            if let Some(mut conn) = connections.pop_front() {
-                // Check if connection is still valid
-                if conn.is_expired(&self.config) || conn.is_idle(&self.config) {
-                    // Connection expired, close it and try again
-                    drop(connections);
-                    drop(conn.client.close().await);
-
-                    let mut stats = self.stats.lock().await;
-                    stats.connections_closed += 1;
-                    stats.idle_connections = stats.idle_connections.saturating_sub(1);
-
-                    continue;
-                }
-
-                // Good connection found
-                conn.touch();
-
-                let mut stats = self.stats.lock().await;
-                stats.acquires += 1;
-                stats.idle_connections = stats.idle_connections.saturating_sub(1);
-                stats.active_connections += 1;
-
-                self.active_count.fetch_add(1, Ordering::SeqCst);
-
-                // Forget the permit - we'll release it when the connection is returned
-                std::mem::forget(permit);
-
-                return Ok(conn);
-            } else {
+            let idle = self.connections.lock().await.pop_front();
+            let Some(conn) = idle else {
                 // No idle connections, create a new one
-                drop(connections);
-
                 let client = self.create_connection().await?;
-                let mut conn = PooledConnection::new(client);
-                conn.touch();
-
-                let mut stats = self.stats.lock().await;
+                let checkout = Checkout::new(self, PooledConnection::new(client), permit);
+                let mut stats = self.lock_stats();
                 stats.connections_created += 1;
                 stats.acquires += 1;
                 stats.active_connections += 1;
+                drop(stats);
+                return Ok(checkout);
+            };
 
-                self.active_count.fetch_add(1, Ordering::SeqCst);
-
-                // Forget the permit - we'll release it when the connection is returned
-                std::mem::forget(permit);
-
-                return Ok(conn);
+            // Check if connection is still valid
+            if conn.is_expired(&self.config) || conn.is_idle(&self.config) {
+                // Connection expired, close it and try again
+                {
+                    let mut stats = self.lock_stats();
+                    stats.connections_closed += 1;
+                    stats.idle_connections = stats.idle_connections.saturating_sub(1);
+                }
+                drop(conn.client.close().await);
+                continue;
             }
+
+            // Good connection found
+            let checkout = Checkout::new(self, conn, permit);
+            let mut stats = self.lock_stats();
+            stats.acquires += 1;
+            stats.idle_connections = stats.idle_connections.saturating_sub(1);
+            stats.active_connections += 1;
+            drop(stats);
+            return Ok(checkout);
         }
     }
 
     /// Return a connection to the pool
-    async fn release(&self, mut conn: PooledConnection) {
-        self.active_count.fetch_sub(1, Ordering::SeqCst);
-
+    async fn release(&self, mut checkout: Checkout<'_>) {
         // Check if we should keep this connection
-        if conn.is_expired(&self.config) {
-            // Close expired connection
-            drop(conn.client.close().await);
-
-            let mut stats = self.stats.lock().await;
-            stats.connections_closed += 1;
-            stats.active_connections = stats.active_connections.saturating_sub(1);
-        } else {
-            // Return to pool
-            conn.touch();
-
-            let mut connections = self.connections.lock().await;
-            let mut stats = self.stats.lock().await;
-
-            connections.push_back(conn);
-            stats.recycles += 1;
-            stats.active_connections = stats.active_connections.saturating_sub(1);
-            stats.idle_connections += 1;
+        if checkout
+            .conn
+            .as_ref()
+            .is_some_and(|conn| conn.is_expired(&self.config))
+        {
+            checkout.close().await;
+            return;
         }
 
-        // Release the semaphore permit
-        self.semaphore.add_permits(1);
+        let mut connections = self.connections.lock().await;
+        if let Some(mut conn) = checkout.conn.take() {
+            conn.touch();
+            connections.push_back(conn);
+            let mut stats = self.lock_stats();
+            stats.recycles += 1;
+            stats.idle_connections += 1;
+        }
+        // Dropping the checkout frees the place, now that the connection
+        // is there for whoever takes it.
     }
 
     /// Send a message using a pooled connection
     ///
     /// This method acquires a connection from the pool, sends the message,
-    /// and returns the connection to the pool.
+    /// and returns the connection to the pool. When the send fails, or the
+    /// returned future is dropped before it completes, the connection is
+    /// closed instead.
     pub async fn send(&self, message: &Message) -> Result<Message> {
-        let mut conn = self.acquire().await?;
+        let mut checkout = self.acquire().await?;
+        let conn = checkout
+            .conn
+            .as_mut()
+            .ok_or_else(|| Error::Network("Connection pool gave no connection".to_string()))?;
 
-        let result = conn.client.send_message(message).await;
-
-        match result {
+        match conn.client.send_message(message).await {
             Ok(ack) => {
                 // Success - return connection to pool
-                self.release(conn).await;
+                self.release(checkout).await;
                 Ok(ack)
             }
             Err(e) => {
                 // Error - close the connection and don't return to pool
-                drop(conn.client.close().await);
-
-                self.active_count.fetch_sub(1, Ordering::SeqCst);
-                self.semaphore.add_permits(1);
-
-                let mut stats = self.stats.lock().await;
-                stats.connections_closed += 1;
-                stats.active_connections = stats.active_connections.saturating_sub(1);
-
+                checkout.close().await;
                 Err(e)
             }
         }
     }
 
+    /// The counters. The lock is never held across an await.
+    fn lock_stats(&self) -> std::sync::MutexGuard<'_, PoolStats> {
+        self.stats.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Get current pool statistics
     pub async fn stats(&self) -> PoolStats {
-        self.stats.lock().await.clone()
+        self.lock_stats().clone()
     }
 
     /// Get the number of currently active (in-use) connections
@@ -482,7 +499,7 @@ impl MllpPool {
             drop(conn.client.close().await);
         }
 
-        let mut stats = self.stats.lock().await;
+        let mut stats = self.lock_stats();
         stats.connections_closed += stats.idle_connections;
         stats.idle_connections = 0;
     }
@@ -490,11 +507,9 @@ impl MllpPool {
     /// Remove idle and expired connections
     pub async fn cleanup(&self) {
         let mut connections = self.connections.lock().await;
-        let mut stats = self.stats.lock().await;
 
         // NOTE: idle connections hold no semaphore permits (a permit is
-        // only consumed while a connection is checked out, and returned
-        // in `release`), so evicting them must NOT add permits back.
+        // only held by a `Checkout`), so evicting them must NOT add permits back.
         let mut kept = VecDeque::with_capacity(connections.len());
         let mut removed = 0;
         while let Some(conn) = connections.pop_front() {
@@ -508,6 +523,7 @@ impl MllpPool {
             }
         }
         *connections = kept;
+        let mut stats = self.lock_stats();
         stats.connections_closed += removed;
         stats.idle_connections = connections.len();
     }
@@ -530,9 +546,14 @@ impl MllpPool {
                     Ok(client) => {
                         let conn = PooledConnection::new(client);
                         let mut connections = self.connections.lock().await;
+                        // Others may have connected in the meantime.
+                        let active = self.active_count.load(Ordering::SeqCst);
+                        if connections.len() + active >= target {
+                            break;
+                        }
                         connections.push_back(conn);
 
-                        let mut stats = self.stats.lock().await;
+                        let mut stats = self.lock_stats();
                         stats.connections_created += 1;
                         stats.idle_connections += 1;
                     }
@@ -868,5 +889,47 @@ mod tests {
         assert_eq!(stats.waits, 1);
         assert_eq!(stats.timeouts, 0);
         pool.close().await;
+    }
+
+    /// The first connection is accepted and never answered; every later
+    /// one is acknowledged.
+    async fn spawn_server_with_silent_first_connection() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move {
+            let (_silent, _) = listener.accept().await.unwrap();
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                while matches!(socket.read(&mut buf).await, Ok(n) if n > 0) {
+                    let ack =
+                        "\x0BMSH|^~\\&|SRV|F|SND|F|20240101||ACK^A01|1|P|2.5\rMSA|AA|1\r\x1C\x0D";
+                    socket.write_all(ack.as_bytes()).await.unwrap();
+                }
+            }
+        });
+        addr
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_send_gives_its_place_back() {
+        let addr = spawn_server_with_silent_first_connection().await;
+        let config = PoolConfig::new()
+            .with_max_connections(1)
+            .with_min_connections(0)
+            .with_acquire_timeout(Duration::from_secs(2));
+        let pool = MllpPool::with_config(&addr, config).await.unwrap();
+        let message = test_message();
+
+        let cancelled = tokio::time::timeout(Duration::from_millis(200), pool.send(&message)).await;
+        assert!(cancelled.is_err(), "the first connection never answers");
+        assert_eq!(pool.active_connections(), 0);
+        let stats = pool.stats().await;
+        assert_eq!(stats.active_connections, 0);
+        assert_eq!(stats.connections_closed, 1);
+
+        // The only place in the pool is free again, and the connection
+        // with the unanswered message is not reused.
+        pool.send(&message).await.unwrap();
+        assert_eq!(pool.stats().await.connections_created, 2);
     }
 }

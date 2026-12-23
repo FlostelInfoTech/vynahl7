@@ -1,6 +1,6 @@
 # Software Requirements Specification — VynaHL7
 
-Version: 0.11.0 (this document tracks the workspace; update per
+Version: 0.12.0 (this document tracks the workspace; update per
 [docs rules](README.md)). VynaHL7 is a Rust workspace (23 crates) for
 parsing, validating, building, converting, and transporting HL7 v2.x
 healthcare messages.
@@ -16,6 +16,9 @@ pointer to the suite that proves it. Roadmap items are marked
   tests, workspace suite.
 - REQ-PARSE-020: The parser shall support strict (default, spec-compliant)
   and lenient (tolerant of real-world deviations) modes via `ParserConfig`.
+  Strict mode refuses segment IDs that are not three upper-case letters
+  or digits. Lenient mode keeps a line it cannot read as a segment, or
+  reports it; every warning gives the index of its segment.
   Verify: parser mode tests.
 - REQ-PARSE-030: The parser shall provide streaming parsing for large
   inputs (`streaming` module). Verify: parser streaming tests.
@@ -33,6 +36,11 @@ pointer to the suite that proves it. Roadmap items are marked
   an equal model, with delimiter characters in literal values
   escape-encoded (`\F\`, `\S\`, `\T\`, `\R\`, `\E\`). Verify: core
   encode tests, builder round-trip conformance.
+- REQ-CORE-025: A value read from a message shall be encoded as it was
+  received until it is changed, whatever escape sequences it holds.
+  Parse errors shall not quote message content. A header segment inside
+  a message keeps its fields or is refused. Verify:
+  `crates/vyna-hl7-parser/tests/received_text.rs`.
 - REQ-CORE-030: `Field::from_value` shall store input literally as one
   component (delimiters escaped on output); `Field::from_delimited`
   shall split `~`/`^`/`&` into structure. Verify: `field.rs` unit tests.
@@ -58,8 +66,7 @@ pointer to the suite that proves it. Roadmap items are marked
   base with the per-trigger builders and declaring UTF-8 in MSH-18
   with UTC-minted MSH-7/EVN-2. Verify: `builder_conformance.rs`
   rich tests, `rich_smoke.rs`.
-- REQ-CORE-090: All message builders shall mint MSH-7 and default
-  EVN-2 from UTC and declare UTF-8 in MSH-18, with
+- REQ-CORE-090: All message builders shall mint every timestamp from UTC and declare UTF-8 in MSH-18, with
   `with_local_timestamps` / `without_character_set` opt-outs.
   Verify: base unit tests, `builder_conformance.rs` MSH assertions.
 
@@ -209,7 +216,7 @@ pointer to the suite that proves it. Roadmap items are marked
 | Robustness | cargo-fuzz parse/roundtrip (weekly scheduled CI) |
 | Full gate | `cargo test --workspace` green across default and all-features builds, clippy clean |
 
-## 11. Roadmap (explicitly out of scope for 0.11.0)
+## 11. Roadmap (explicitly out of scope for 0.12.0)
 
 - QBP/RSP/batch message schemas (validator falls back honestly today).
 - Full CVX (0292) registry refresh from the CDC source (covers 01–122,

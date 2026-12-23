@@ -48,7 +48,7 @@ use crate::{
     error::Result,
     message::Message,
 };
-use chrono::{Local, NaiveDateTime};
+use chrono::{NaiveDateTime, Utc};
 
 /// Builder for creating batch messages with a fluent API
 ///
@@ -192,7 +192,7 @@ impl BatchBuilder {
     pub fn build(mut self) -> Result<Batch> {
         // Set creation datetime if not set
         if self.header.creation_datetime.is_none() {
-            self.header.creation_datetime = Some(Local::now().naive_local());
+            self.header.creation_datetime = Some(Utc::now().naive_utc());
         }
 
         // Set message count in trailer
@@ -357,7 +357,7 @@ impl FileBuilder {
     pub fn build(mut self) -> Result<File> {
         // Set creation datetime if not set
         if self.header.creation_datetime.is_none() {
-            self.header.creation_datetime = Some(Local::now().naive_local());
+            self.header.creation_datetime = Some(Utc::now().naive_utc());
         }
 
         // Set batch count in trailer

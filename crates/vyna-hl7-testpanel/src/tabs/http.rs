@@ -1,6 +1,7 @@
 //! HTTP Tab - Send and receive HL7 messages via HTTP/HTTPS
 
 use crate::samples;
+use crate::utils::encode_wire;
 use egui::{self, Color32, RichText};
 use egui_extras::{Size, StripBuilder};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -745,10 +746,9 @@ impl HttpTab {
 
         let state = self.state.clone();
         let auto_ack = self.server_auto_ack;
+        // A flag of its own: a server that is still stopping keeps the old one.
+        self.server_shutdown = Arc::new(AtomicBool::new(false));
         let shutdown = self.server_shutdown.clone();
-
-        // Reset shutdown flag
-        shutdown.store(false, Ordering::SeqCst);
 
         {
             let mut s = state.lock().unwrap();
@@ -782,11 +782,10 @@ impl HttpTab {
 
     fn start_load_test(&mut self, ctx: egui::Context) {
         let state = self.state.clone();
+        // A flag of its own: a run that is still stopping keeps the old one.
+        self.load_test_shutdown = Arc::new(AtomicBool::new(false));
         let shutdown = self.load_test_shutdown.clone();
         let count = self.load_test_count.value();
-
-        // Reset shutdown flag and state
-        shutdown.store(false, Ordering::SeqCst);
 
         {
             let mut s = state.lock().unwrap();
@@ -892,8 +891,8 @@ async fn send_http_request(request: SendHttpRequest) -> Result<HttpResponse, Str
         return Err("URL must start with http:// or https://".to_string());
     }
 
-    // Normalize line endings to CR for HL7
-    let normalized_message = message.replace("\r\n", "\r").replace('\n', "\r");
+    // CR line endings, and the bytes of the character set MSH-18 declares
+    let (payload, _) = encode_wire(&message)?;
 
     // Verify TLS certificates unless the user explicitly opted out:
     // credentials and PHI must not cross an unauthenticated channel.
@@ -937,7 +936,7 @@ async fn send_http_request(request: SendHttpRequest) -> Result<HttpResponse, Str
 
     // Send request with body
     let response = req
-        .body(normalized_message)
+        .body(payload)
         .send()
         .await
         .map_err(|e| format!("Request failed: {}", e))?;
@@ -956,7 +955,9 @@ async fn send_http_request(request: SendHttpRequest) -> Result<HttpResponse, Str
         .map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string()))
         .collect();
 
-    let body = read_capped_response_text(response).await?;
+    // An acknowledgment comes in the character set of its own MSH-18.
+    let bytes = read_capped_response_bytes(response).await?;
+    let body = CharacterSet::decode_message(&bytes).map_err(|e| e.to_string())?;
 
     Ok(HttpResponse {
         status_code,
@@ -1057,11 +1058,13 @@ enum RequestHeadError {
     Timeout,
     /// The head exceeded the line/byte caps.
     TooLarge(String),
+    /// The head is cut off, or its `Content-Length` is not a number.
+    Malformed(String),
 }
 
 /// Read the request line and headers with a per-line timeout and
-/// line/byte caps. Timeouts and over-cap heads fail; plain read
-/// errors end the head, as before.
+/// line/byte caps. A head that is not complete is an error: its body
+/// cannot be found.
 async fn read_http_request_head<R>(
     reader: &mut tokio::io::BufReader<R>,
     per_line_timeout: std::time::Duration,
@@ -1098,7 +1101,12 @@ where
         let mut line = String::new();
         match tokio::time::timeout(per_line_timeout, reader.read_line(&mut line)).await {
             Err(_) => return Err(RequestHeadError::Timeout),
-            Ok(Err(_)) => break,
+            Ok(Err(e)) => return Err(RequestHeadError::Read(e.to_string())),
+            Ok(Ok(0)) => {
+                return Err(RequestHeadError::Malformed(
+                    "connection closed inside the request head".to_string(),
+                ));
+            }
             Ok(Ok(_)) => {}
         }
         if line.trim().is_empty() {
@@ -1121,7 +1129,9 @@ where
         if let Some((key, value)) = line.split_once(':')
             && key.trim().eq_ignore_ascii_case("content-length")
         {
-            content_length = value.trim().parse().unwrap_or(0);
+            content_length = value.trim().parse().map_err(|_| {
+                RequestHeadError::Malformed("Content-Length is not a number".to_string())
+            })?;
         }
     }
 
@@ -1220,7 +1230,9 @@ async fn run_http_server(
                         .await
                     {
                         Ok(head) => head,
-                        Err(RequestHeadError::Read(detail)) => {
+                        Err(
+                            RequestHeadError::Read(detail) | RequestHeadError::Malformed(detail),
+                        ) => {
                             let mut s = state_clone.lock().unwrap();
                             s.server_messages.push(LogEntry {
                                 timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
@@ -1502,8 +1514,17 @@ async fn run_http_load_test(params: HttpLoadTest) {
         }
     };
 
-    // Normalize message once
-    let normalized_message = message.replace("\r\n", "\r").replace('\n', "\r");
+    // Encode the message once
+    let payload = match encode_wire(&message) {
+        Ok((payload, _)) => payload,
+        Err(e) => {
+            let mut s = state.lock().unwrap();
+            s.load_test_running = false;
+            s.load_test_errors = count;
+            s.client_error = Some(e);
+            return;
+        }
+    };
 
     // Throughput tracking
     let start_time = std::time::Instant::now();
@@ -1547,7 +1568,7 @@ async fn run_http_load_test(params: HttpLoadTest) {
         }
 
         // Send
-        let result = req.body(normalized_message.clone()).send().await;
+        let result = req.body(payload.clone()).send().await;
 
         // Update sent count
         {
@@ -1615,6 +1636,21 @@ async fn run_http_load_test(params: HttpLoadTest) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn incomplete_request_heads_are_errors() {
+        for head in [
+            "POST / HTTP/1.1\r\nContent-Length: ten\r\n\r\n",
+            "POST / HTTP/1.1\r\nHost: x\r\n",
+        ] {
+            let mut reader = tokio::io::BufReader::new(head.as_bytes());
+            let result = read_http_request_head(&mut reader, HTTP_HEAD_READ_TIMEOUT).await;
+            assert!(
+                matches!(result, Err(RequestHeadError::Malformed(_))),
+                "{head:?}"
+            );
+        }
+    }
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;

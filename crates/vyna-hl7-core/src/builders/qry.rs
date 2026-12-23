@@ -7,9 +7,7 @@ use crate::{
     field::{Component, Field, Repetition},
     message::Message,
     segment::Segment,
-    types::format_timestamp,
 };
-use chrono::Local;
 
 /// Build a field with one component per `^`-separated part, so composite
 /// values validate per-component like parsed messages do.
@@ -124,7 +122,7 @@ impl QryA19Builder {
         let mut qrd = Segment::new("QRD");
 
         // QRD-1: Query Date/Time
-        let timestamp = format_timestamp(&Local::now().naive_local());
+        let timestamp = self.base.now_timestamp();
         qrd.add_field(Field::from_value(&timestamp));
 
         // QRD-2: Query Format Code (R = Record-oriented)
@@ -147,15 +145,18 @@ impl QryA19Builder {
             self.quantity_limited_request.as_deref().unwrap_or(""),
         ));
 
-        // QRD-8: Who Subject Filter
+        // QRD-8: Who Subject Filter (XCN: ID, then family and given name)
+        let mut who = Repetition::new();
+        who.add_component(Component::from_value(
+            self.patient_id.as_deref().unwrap_or(""),
+        ));
         if let Some((family, given)) = &self.patient_name {
-            let name = format!("{}^{}", family, given);
-            qrd.add_field(Field::from_delimited(&name));
-        } else if let Some(id) = &self.patient_id {
-            qrd.add_field(Field::from_value(id));
-        } else {
-            qrd.add_field(Field::from_value(""));
+            who.add_component(Component::from_value(family));
+            who.add_component(Component::from_value(given));
         }
+        let mut who_field = Field::new();
+        who_field.add_repetition(who);
+        qrd.add_field(who_field);
 
         // QRD-9: What Subject Filter - DEM for demographics
         qrd.add_field(Field::from_value("DEM"));
@@ -267,7 +268,7 @@ impl QryQ01Builder {
         // QRD segment
         let mut qrd = Segment::new("QRD");
 
-        let timestamp = format_timestamp(&Local::now().naive_local());
+        let timestamp = self.base.now_timestamp();
         qrd.add_field(Field::from_value(&timestamp));
         qrd.add_field(Field::from_value("R")); // Format
         qrd.add_field(Field::from_value("I")); // Priority
@@ -394,7 +395,7 @@ impl QryQ02Builder {
         // QRD segment
         let mut qrd = Segment::new("QRD");
 
-        let timestamp = format_timestamp(&Local::now().naive_local());
+        let timestamp = self.base.now_timestamp();
         qrd.add_field(Field::from_value(&timestamp));
         qrd.add_field(Field::from_value("R")); // Format
         qrd.add_field(Field::from_value("D")); // Priority - Deferred

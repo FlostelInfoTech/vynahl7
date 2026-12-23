@@ -4,6 +4,7 @@ use crate::logo;
 use crate::tabs::{
     BuilderTab, FhirTab, FtpTab, HttpTab, MllpTab, ParserTab, TerserTab, ValidatorTab, XmlTab,
 };
+use crate::utils::encode_wire;
 use eframe::egui::{self, Color32, RichText, Stroke};
 use std::path::PathBuf;
 use vyna_hl7_core::CharacterSet;
@@ -218,7 +219,7 @@ impl VynaHL7TestPanel {
             // Encode in the MSH-18 charset so a reopen decodes
             // the same bytes; unmappable text fails loudly instead
             // of saving mojibake.
-            match encode_for_file_save(content) {
+            match encode_wire(content) {
                 Ok((bytes, charset)) => match std::fs::write(&path, &bytes) {
                     Ok(()) => {
                         self.current_file = Some(path.clone());
@@ -595,43 +596,16 @@ impl eframe::App for VynaHL7TestPanel {
     }
 }
 
-/// Normalize line endings to CR and encode in the MSH-18 charset.
-///
-/// Mirrors the builder tab's `encode_for_save`: raw UTF-8 bytes are
-/// written only when the message carries no usable MSH-18
-/// declaration, and unmappable text is a loud error, never silent
-/// replacement.
-fn encode_for_file_save(content: &str) -> Result<(Vec<u8>, String), String> {
-    let wire = content.replace("\r\n", "\r").replace('\n', "\r");
-    match declared_charset(&wire) {
-        Some(set) => set
-            .encode(&wire)
-            .map(|bytes| (bytes, set.msh18()))
-            .map_err(|e| format!("Cannot encode message in {}: {}", set.msh18(), e)),
-        None => Ok((wire.into_bytes(), CharacterSet::default().msh18())),
-    }
-}
-
-/// MSH-18 charset declared by wire text, when present and usable.
-fn declared_charset(wire: &str) -> Option<CharacterSet> {
-    let msh = wire.split('\r').find(|line| line.starts_with("MSH|"))?;
-    // MSH-1 is the separator itself, so MSH-18 sits at split index 17.
-    let raw = msh.split('|').nth(17)?.trim();
-    if raw.is_empty() {
-        return None;
-    }
-    CharacterSet::from_msh18(raw).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vyna_hl7_core::CharacterSet;
 
     #[test]
     fn file_save_round_trips_latin1_charset() {
         let content = "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|M1|P|2.5||||||8859/1\r\
              PID|1||1||Müller\r";
-        let (bytes, charset) = encode_for_file_save(content).unwrap();
+        let (bytes, charset) = encode_wire(content).unwrap();
         assert_eq!(charset, "8859/1");
         assert!(bytes.contains(&0xFC)); // single-byte ü, not UTF-8
         let reopened = CharacterSet::decode_message(&bytes).unwrap();
@@ -643,13 +617,13 @@ mod tests {
     fn file_save_rejects_unmappable_characters() {
         let content = "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|M1|P|2.5||||||ASCII\r\
              PID|1||1||Müller\r";
-        let err = encode_for_file_save(content).unwrap_err();
+        let err = encode_wire(content).unwrap_err();
         assert!(err.contains("ASCII"), "unexpected error: {err}");
     }
 
     #[test]
     fn file_save_defaults_to_utf8_without_msh18() {
-        let (bytes, _) = encode_for_file_save("MSH|^~\\&|S\rPID|1||1||Müller\r").unwrap();
+        let (bytes, _) = encode_wire("MSH|^~\\&|S\rPID|1||1||Müller\r").unwrap();
         assert_eq!(bytes, "MSH|^~\\&|S\rPID|1||1||Müller\r".as_bytes());
     }
 }

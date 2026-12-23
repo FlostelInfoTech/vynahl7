@@ -1283,6 +1283,29 @@ impl MllpReadHalf {
     /// an idle `Ok(None)` return (or an outright drop) mid-frame leaves the
     /// partially received bytes buffered for the next call.
     pub async fn receive_message_opt(&mut self) -> Result<Option<Message>> {
+        let Some(frame) = self.receive_frame_opt().await? else {
+            return Ok(None);
+        };
+        parse_message(&unwrap_received(&frame, self.charset_override)?).map(Some)
+    }
+
+    /// Receive the bytes of a message, neither decoded nor parsed.
+    ///
+    /// For a receiver that answers messages it cannot parse, or keeps them as
+    /// they were received: with [`Self::receive_message_opt`] such a message
+    /// is only an error. Decode them with [`CharacterSet::decode_message`];
+    /// a charset override does not apply.
+    ///
+    /// Idle, failure and cancel safety are those of
+    /// [`Self::receive_message_opt`].
+    pub async fn receive_payload_opt(&mut self) -> Result<Option<Vec<u8>>> {
+        let Some(frame) = self.receive_frame_opt().await? else {
+            return Ok(None);
+        };
+        MllpFrame::payload(&frame).map(|payload| Some(payload.to_vec()))
+    }
+
+    async fn receive_frame_opt(&mut self) -> Result<Option<Vec<u8>>> {
         match tokio::time::timeout(self.read_timeout, self.receive_buffered()).await {
             Ok(result) => result.map(Some),
             Err(_elapsed) => Ok(None),
@@ -1295,15 +1318,14 @@ impl MllpReadHalf {
     /// The only await point is the socket read, and bytes are appended to
     /// `self.buffer` synchronously after it completes — which is what makes
     /// the public receive methods cancel-safe.
-    async fn receive_buffered(&mut self) -> Result<Message> {
+    async fn receive_buffered(&mut self) -> Result<Vec<u8>> {
         loop {
             if let Some(frame) = take_complete_frame(
                 &mut self.buffer,
                 self.max_message_size,
                 &mut self.buffer_scan,
             )? {
-                let hl7_text = unwrap_received(&frame, self.charset_override)?;
-                return parse_message(&hl7_text);
+                return Ok(frame);
             }
 
             let mut chunk = [0u8; 4096];
@@ -2083,6 +2105,28 @@ mod tests {
         let (first, second) = server_task.await.unwrap();
         assert_eq!(first.get_control_id(), Some("M1"));
         assert_eq!(second.get_control_id(), Some("M2"));
+    }
+
+    #[tokio::test]
+    async fn the_payload_is_received_though_it_does_not_parse() {
+        use tokio::io::AsyncWriteExt;
+
+        let server = MllpServer::bind("127.0.0.1:0").await.unwrap();
+        let mut sock = TcpStream::connect(server.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (mut read_half, _write_half) = server.accept().await.unwrap().into_split();
+
+        let bad = b"MSH|^~\\&|S|F\rnot a segment \xFF";
+        let good = "MSH|^~\\&|S|F|R|F|20240115||ADT^A01|M2|P|2.5\r";
+        sock.write_all(&MllpFrame::wrap_bytes(bad)).await.unwrap();
+        sock.write_all(&MllpFrame::wrap(good)).await.unwrap();
+
+        let payload = read_half.receive_payload_opt().await.unwrap();
+        assert_eq!(payload.as_deref(), Some(&bad[..]));
+        // The next message is not affected.
+        let next = read_half.receive_message().await.unwrap();
+        assert_eq!(next.get_control_id(), Some("M2"));
     }
 
     /// ENH-001: downstream `bind_tls` error assertions need `MllpServer:

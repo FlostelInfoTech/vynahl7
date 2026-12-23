@@ -7,8 +7,12 @@ targets = [
 
 [advisories]
 ignore = [
-    # No active exceptions. Document any addition with the RUSTSEC id
-    # and why it does not apply.
+    # Document every exception with the RUSTSEC id and the reason for it.
+    #
+    # chrono is unmaintained: no known vulnerability, and no version without
+    # the notice. Only the workspace itself still uses it; remove this when
+    # that has moved to jiff (planned for 0.13.0).
+    "RUSTSEC-2026-0543",
 ]
 
 [licenses]

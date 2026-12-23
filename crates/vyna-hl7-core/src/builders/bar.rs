@@ -204,7 +204,7 @@ impl BarP01Builder {
         if self.patient_account.is_some() {
             // PID-5 must exist (even empty) so the PID-18 padding lands.
             if let Some((family, given)) = &self.patient_name {
-                pid.add_field(Field::from_delimited(format!("{family}^{given}")));
+                pid.add_field(super::name_field(family, given));
             } else {
                 pid.add_field(Field::from_value(""));
             }
@@ -215,7 +215,7 @@ impl BarP01Builder {
                 self.patient_account.as_deref().unwrap_or(""),
             )); // PID-18: Patient Account
         } else if let Some((family, given)) = &self.patient_name {
-            pid.add_field(Field::from_delimited(format!("{family}^{given}")));
+            pid.add_field(super::name_field(family, given));
         }
 
         self.base.message.add_segment(pid);
@@ -267,7 +267,7 @@ impl BarP01Builder {
             let mut gt1 = Segment::new("GT1");
             gt1.add_field(Field::from_value("1")); // GT1-1: Set ID
             gt1.add_field(Field::from_value("")); // GT1-2: Guarantor Number
-            gt1.add_field(Field::from_delimited(format!("{family}^{given}"))); // GT1-3: Guarantor Name
+            gt1.add_field(super::name_field(family, given)); // GT1-3: Guarantor Name
             self.base.message.add_segment(gt1);
         }
 

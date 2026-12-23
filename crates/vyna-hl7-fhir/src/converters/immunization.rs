@@ -60,8 +60,13 @@ impl ImmunizationConverter {
             .get(&path("20"))
             .ok()
             .flatten()
-            .map(Self::convert_status)
-            .unwrap_or_else(|| "completed".to_string());
+            .filter(|code| !code.is_empty())
+            .map_or(Ok("completed".to_string()), Self::convert_status)?;
+        // RXA-21: Action Code. A deleted record tells of no vaccination.
+        let status = match terser.get(&path("21")) {
+            Ok(Some("D")) => "entered-in-error".to_string(),
+            _ => status,
+        };
 
         // RXA-5: Administered Code -> vaccineCode
         let vaccine_code = Self::extract_vaccine_code(&terser, &path("5"))?;
@@ -221,7 +226,7 @@ impl ImmunizationConverter {
         {
             // A present-but-unparseable amount is an error, not a
             // silent omission of the dose quantity.
-            let amount = amount_str.parse::<f64>().map_err(|_| {
+            let amount = super::observation::finite_number(amount_str).ok_or_else(|| {
                 ConversionError::InvalidDataType(
                     "RXA-6".to_string(),
                     "numeric".to_string(),
@@ -229,7 +234,10 @@ impl ImmunizationConverter {
                     "unparseable numeric value".to_string(),
                 )
             })?;
+            // 999 stands for an amount that is not known.
+            let known = amount != 999.0;
             let mut dose = Quantity {
+                comparator: None,
                 value: Some(amount),
                 unit: None,
                 system: Some("http://unitsofmeasure.org".to_string()),
@@ -243,7 +251,7 @@ impl ImmunizationConverter {
                 dose.code = Some(units.to_string());
             }
 
-            immunization.dose_quantity = Some(dose);
+            immunization.dose_quantity = known.then_some(dose);
         }
 
         // RXA-10: Administering Provider -> performer
@@ -367,15 +375,21 @@ impl ImmunizationConverter {
     }
 
     /// Convert HL7 v2 RXA-20 completion status to FHIR Immunization status
-    fn convert_status(code: &str) -> String {
+    ///
+    /// The FHIR status is required and has no code for "unknown", so a code
+    /// outside table 0322 is an error, not a vaccination that was given.
+    fn convert_status(code: &str) -> ConversionResult<String> {
         match code {
-            "CP" => "completed",
-            "PA" => "completed", // Partially administered - still completed in FHIR
-            "NA" => "not-done",
-            "RE" => "not-done", // Refused
-            _ => "completed",   // Default to completed
+            "CP" => Ok("completed".to_string()),
+            "PA" => Ok("completed".to_string()), // Partially administered - still completed in FHIR
+            "NA" => Ok("not-done".to_string()),
+            "RE" => Ok("not-done".to_string()), // Refused
+            _ => Err(ConversionError::InvalidFormat(
+                "RXA-20".to_string(),
+                "RXA".to_string(),
+                "not a completion status of table 0322".to_string(),
+            )),
         }
-        .to_string()
     }
 
     /// Convert HL7 datetime (YYYYMMDDHHMMSS) to FHIR ISO 8601 format
@@ -1139,5 +1153,52 @@ mod tests {
         assert_eq!(coding[0].code.as_deref(), Some("01"));
         assert_eq!(coding[0].display.as_deref(), Some("Refused"));
         assert_eq!(coding[0].system.as_deref(), Some("urn:oid:NIP002"));
+    }
+
+    fn convert_rxa(fields: &[(usize, &str)]) -> ConversionResult<Vec<Immunization>> {
+        let mut rxa = vec![""; 21];
+        rxa[..5].copy_from_slice(&["0", "1", "20240315", "", "08^HepB adult^CVX"]);
+        for (field, value) in fields {
+            rxa[field - 1] = value;
+        }
+        let message = parse_message(&format!(
+            "MSH|^~\\&|Clinic|Hospital|EMR|Hospital|20240315||VXU^V04|M|P|2.5\r\
+             PID|1||12345^^^MRN||DOE^JOHN||19800101|M\rRXA|{}",
+            rxa.join("|")
+        ))
+        .unwrap();
+        ImmunizationConverter::convert_all(&message)
+    }
+
+    #[test]
+    fn unknown_completion_status_is_not_a_given_vaccine() {
+        // FHIR has no "unknown" for Immunization.status.
+        assert!(matches!(
+            convert_rxa(&[(20, "ZZ")]),
+            Err(ConversionError::InvalidFormat(field, ..)) if field == "RXA-20"
+        ));
+        assert_eq!(convert_rxa(&[]).unwrap()[0].status, "completed");
+    }
+
+    #[test]
+    fn deleted_record_is_entered_in_error() {
+        let status = |action| {
+            convert_rxa(&[(20, "CP"), (21, action)]).unwrap()[0]
+                .status
+                .clone()
+        };
+        assert_eq!(status("D"), "entered-in-error");
+        assert_eq!(status("A"), "completed");
+    }
+
+    #[test]
+    fn amount_999_is_an_unknown_amount() {
+        let dose = |amount| {
+            convert_rxa(&[(6, amount), (7, "mL")]).unwrap()[0]
+                .dose_quantity
+                .clone()
+        };
+        assert!(dose("999").is_none());
+        assert_eq!(dose("0.5").unwrap().value, Some(0.5));
     }
 }

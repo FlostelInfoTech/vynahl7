@@ -56,20 +56,26 @@ fn generate_ico_from_svg(
     let svg_data = fs::read_to_string(svg_path)?;
 
     // Parse the SVG
-    let mut fontdb = usvg::fontdb::Database::new();
-    fontdb.load_system_fonts();
+    let fonts = usvg::FontdbResolver::new(|| {
+        let mut fontdb = usvg::fontdb::Database::new();
+        fontdb.load_system_fonts();
 
-    // Use Windows-compatible fallback fonts
-    // Arial and Segoe UI are standard on Windows
-    fontdb.set_sans_serif_family("Arial");
-    fontdb.set_serif_family("Times New Roman");
+        // Use Windows-compatible fallback fonts
+        // Arial and Segoe UI are standard on Windows
+        fontdb.set_sans_serif_family("Arial");
+        fontdb.set_serif_family("Times New Roman");
+        fontdb
+    });
 
     let options = usvg::Options {
-        fontdb: std::sync::Arc::new(fontdb),
         font_family: "Arial".to_string(),
         ..Default::default()
     };
-    let tree = usvg::Tree::from_str(&svg_data, &options)?;
+    let resolvers = usvg::Resolvers {
+        font: &fonts,
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_str(&svg_data, &options, &resolvers)?;
 
     // ICO files typically contain multiple sizes, we'll include common ones
     let sizes = [16u32, 32, 48, 64, 128, 256];

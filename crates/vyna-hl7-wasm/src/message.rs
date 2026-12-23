@@ -146,7 +146,7 @@ impl WasmMessage {
                         .map(|(i, f)| {
                             // MSH-1/MSH-2 hold raw delimiter chars; encode()
                             // would escape them ("|" becomes "\\F\\").
-                            if seg.id == "MSH" && i < 2 {
+                            if seg.is_header() && i < 2 {
                                 f.value().unwrap_or("").to_string()
                             } else {
                                 f.encode(&self.inner.delimiters)
@@ -168,7 +168,7 @@ impl WasmMessage {
 
 #[cfg(test)]
 mod tests {
-    use crate::parse_message as parse_wasm;
+    use crate::{WasmMessage, parse_message as parse_wasm};
 
     const ADT: &str = "MSH|^~\\&|SendApp|SendFac|RecApp|RecFac|20240315||ADT^A01|12345|P|2.5\r\
          PID|1||MRN123||DOE^JOHN||19800101|M";
@@ -217,5 +217,15 @@ mod tests {
         assert_eq!(data.sending_facility.as_deref(), Some("SendFac"));
         assert_eq!(data.receiving_application.as_deref(), Some("RecApp"));
         assert_eq!(data.receiving_facility.as_deref(), Some("RecFac"));
+    }
+
+    #[test]
+    fn json_keeps_batch_header_delimiters_raw() {
+        let message = vyna_hl7_parser::parse_message(
+            "MSH|^~\\&|A|B|C|D|20240101||ADT^A01|1|P|2.5\rBHS|^~\\&|APP",
+        )
+        .unwrap();
+        let json = WasmMessage::from(message).json_data();
+        assert_eq!(json.segments[1].fields[..3], ["|", "^~\\&", "APP"]);
     }
 }
