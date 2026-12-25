@@ -1,6 +1,6 @@
 # Software Requirements Specification — VynaHL7
 
-Version: 0.12.0 (this document tracks the workspace; update per
+Version: 0.13.0 (this document tracks the workspace; update per
 [docs rules](README.md)). VynaHL7 is a Rust workspace (23 crates) for
 parsing, validating, building, converting, and transporting HL7 v2.x
 healthcare messages.
@@ -217,14 +217,14 @@ pointer to the suite that proves it. Roadmap items are marked
 | Area | Primary suites |
 |---|---|
 | Parsing | `cargo test -p vyna-hl7-parser` |
-| Core/builders | `cargo test -p vyna-hl7-core`, `builder_conformance.rs` (84) |
+| Core/builders | `cargo test -p vyna-hl7-core`, `builder_conformance.rs` (87) |
 | Validation | `cargo test -p vyna-hl7-validator`, `site_tables.rs` |
 | Transports | mllp/http tests incl. `--features tls,testing` |
 | UX | CLI tests, testpanel tests, wasm-pack builds |
 | Robustness | cargo-fuzz parse/roundtrip (weekly scheduled CI) |
 | Full gate | `cargo test --workspace` green across default and all-features builds, clippy clean |
 
-## 11. Roadmap (explicitly out of scope for 0.12.0)
+## 11. Roadmap (explicitly out of scope for 0.13.0)
 
 - QBP/RSP/batch message schemas (validator falls back honestly today).
 - Full CVX (0292) registry refresh from the CDC source (covers 01–122,

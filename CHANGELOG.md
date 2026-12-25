@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.13.0] - 2026-12-25
 
 ### Changed
 
@@ -24,6 +24,7 @@
 - **Breaking:** FHIR resources hold no invalid addresses. An assigning authority or coding system without a known address was written as `urn:oid:HOSP` or `urn:oid:LOCAL`, which are not OIDs. Now `Identifier.system` is set only from an OID, UUID or URL of the message, or from an address the site registers with `register_assigning_authority`; the name goes to `assigner.display`. `Coding.system` is set only for a system with a published address, or one registered with `register_coding_system`; else it is left out. `convert_coding_system` returns an `Option`, and `convert_coding_system_opt` is gone
 - FHIR coding systems follow HL7's registry: `HL7nnnn` has an address only where HL7 publishes the table, `SNM` is SNOMED International and not SNOMED CT, `I9` is the ICD-9 of WHO and `I9C` the US one, and `I10P` has the address of CMS. A code of an unknown system is no longer given the address of the table its field is bound to
 - Query names of the QBP and RSP builders are codes of table 0471 (`Q22^Find Candidates^HL70471`); `HL7` is not a coding system
+- Dependencies are at their latest versions; `chrono` is gone, and with it the `cargo deny` exception for RUSTSEC-2026-0543
 - Webhook and FHIR `Bundle` timestamps end in `Z`, not `+00:00`
 - FHIR `Patient` has an `id`, from PID-3-1, so the references to it resolve. An ID that FHIR does not allow is written in a form it does (`A/1` becomes `A-2f1`), the same in resources and references
 - `Redactor::safe_harbor` covers 58 segments; it was 34. Messages that pass through it lose more fields than before
