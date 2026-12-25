@@ -130,16 +130,27 @@ impl TemplateResolver {
         child_segments: &[SegmentTemplate],
     ) -> Vec<SegmentTemplate> {
         let mut merged = base_segments.to_vec();
+        // How many segments of each ID the child has placed: its second OBX
+        // overrides the second OBX of the base, not the first one again.
+        let mut placed: HashMap<&str, usize> = HashMap::new();
 
         for child_seg in child_segments {
-            // Find if this segment already exists in base
-            if let Some(pos) = merged.iter().position(|s| s.id == child_seg.id) {
-                // Override the base segment
-                merged[pos] = Self::merge_segment_templates(&merged[pos], child_seg);
-            } else {
-                // Add new segment
-                merged.push(child_seg.clone());
+            let nth = placed.entry(child_seg.id.as_str()).or_default();
+            let same_id: Vec<usize> = merged
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.id == child_seg.id)
+                .map(|(pos, _)| pos)
+                .collect();
+            match (same_id.get(*nth), same_id.last()) {
+                (Some(&pos), _) => {
+                    merged[pos] = Self::merge_segment_templates(&merged[pos], child_seg);
+                }
+                // One more than the base has: next to the others.
+                (None, Some(&last)) => merged.insert(last + 1, child_seg.clone()),
+                (None, None) => merged.push(child_seg.clone()),
             }
+            *nth += 1;
         }
 
         merged
@@ -182,6 +193,39 @@ impl Default for TemplateResolver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_segments_of_a_child_are_all_kept() {
+        let obx = |value: &str| {
+            let mut segment = SegmentTemplate::new("OBX");
+            segment.add_field(5, crate::FieldTemplate::new().with_default(value));
+            segment
+        };
+        let mut base = MessageTemplate::new("base", "2.5", "ORU", "R01");
+        base.add_segment(SegmentTemplate::new("MSH"));
+        base.add_segment(obx("base"));
+        base.add_segment(SegmentTemplate::new("NTE"));
+        let mut child = MessageTemplate::new("child", "2.5", "ORU", "R01");
+        child.extends = Some("base".to_string());
+        child.add_segment(obx("one"));
+        child.add_segment(obx("two"));
+        let mut resolver = TemplateResolver::new();
+        resolver.register_all(vec![base, child]);
+
+        let resolved = resolver.resolve("child").unwrap();
+        let message = crate::TemplateEngine::new()
+            .create_message(&resolved)
+            .unwrap();
+        let lines: Vec<_> = message
+            .segments
+            .iter()
+            .map(|s| (s.id.as_str(), s.get_field_value(5).unwrap_or("")))
+            .collect();
+        assert_eq!(
+            lines,
+            [("MSH", ""), ("OBX", "one"), ("OBX", "two"), ("NTE", "")]
+        );
+    }
     use crate::FieldTemplate;
 
     #[test]

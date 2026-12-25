@@ -1,5 +1,7 @@
 //! ORU (Observation Result) message builders
 
+use super::super::components_field;
+use super::super::oru::observation_value_field;
 use super::VisitInfo;
 use super::laboratory::{SpecimenInfo, spm_segment};
 use super::{
@@ -39,7 +41,8 @@ pub struct Observation {
     /// to `\T\` and reach the receiver as literal text rather than as a
     /// subcomponent boundary.
     pub identifier_suffix: Option<String>,
-    /// OBX-5 observation value.
+    /// OBX-5 observation value, in the shape of `value_type`: free text
+    /// (`ST`/`TX`/`FT`) stays literal, every other type splits `~`/`^`/`&`.
     pub value: String,
     /// OBX-6 units.
     pub units: Option<String>,
@@ -316,10 +319,10 @@ impl RichOruR01Builder {
         // its expected offset for partner parsers.
         let mut obr = Segment::new("OBR");
         obr.add_field(Field::from_value("1")); // OBR-1
-        obr.add_field(Field::from_value(
+        obr.add_field(components_field(
             self.placer_order_number.as_deref().unwrap_or(""),
         )); // OBR-2
-        obr.add_field(Field::from_value(
+        obr.add_field(components_field(
             self.filler_order_number.as_deref().unwrap_or(""),
         )); // OBR-3
         // OBR-4 Universal Service Identifier (CWE): identifier^text.
@@ -405,7 +408,7 @@ impl RichOruR01Builder {
             field.add_repetition(rep);
             obx.add_field(field);
             obx.add_field(Field::from_value("")); // OBX-4 Sub-ID
-            obx.add_field(Field::from_value(&obs.value)); // OBX-5 Value
+            obx.add_field(observation_value_field(&obs.value_type, &obs.value)); // OBX-5 Value
             obx.add_field(Field::from_value(obs.units.as_deref().unwrap_or(""))); // OBX-6
             obx.add_field(Field::from_value(
                 obs.reference_range.as_deref().unwrap_or(""),

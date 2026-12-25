@@ -14,6 +14,12 @@ use crate::{
     segment::Segment,
 };
 
+/// QAK-2 when the caller sets none, from HL7 table 0208: `NF` (no data
+/// found) for zero hits, else `OK`.
+fn response_status(given: Option<&str>, hits: Option<u32>) -> &str {
+    given.unwrap_or(if hits == Some(0) { "NF" } else { "OK" })
+}
+
 /// Builder for RSP^K11 - Response to QBP^Q11 (e.g., Immunization History Response)
 ///
 /// RSP^K11 typically includes patient demographics (PID), immunization records (RXA/ORC),
@@ -43,10 +49,11 @@ pub struct RspK11Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     in_response_to_id: String,
     acknowledgment_code: String,
     query_tag: String,
-    query_response_status: String,
+    query_response_status: Option<String>,
     query_name: String,
     hit_count_total: Option<u32>,
     this_payload: Option<u32>,
@@ -64,17 +71,25 @@ impl RspK11Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             in_response_to_id: String::new(),
             acknowledgment_code: "AA".to_string(),
             query_tag: String::new(),
-            query_response_status: "OK".to_string(),
-            query_name: "Z44^Request Evaluated History and Forecast^CDCPHINVS".to_string(),
+            query_response_status: None,
+            query_name: String::new(),
             hit_count_total: None,
             this_payload: None,
             hits_remaining: None,
             qpd_parameters: Vec::new(),
             data_segments: Vec::new(),
         }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -122,7 +137,7 @@ impl RspK11Builder {
 
     /// Set query response status (QAK-2): OK, NF, AE, AR, TM, PD
     pub fn query_response_status(mut self, status: &str) -> Self {
-        self.query_response_status = status.to_string();
+        self.query_response_status = Some(status.to_string());
         self
     }
 
@@ -161,6 +176,10 @@ impl RspK11Builder {
     }
 
     pub fn build(mut self) -> Result<Message> {
+        super::required(
+            Some(&self.query_name),
+            "QPD-1 Message Query Name (query_name)",
+        )?;
         let control_id = self.control_id.unwrap_or_else(generate_control_id);
 
         // MSH segment
@@ -170,7 +189,7 @@ impl RspK11Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -183,7 +202,10 @@ impl RspK11Builder {
         // QAK segment
         let mut qak_builder = QakBuilder::new()
             .query_tag(&self.query_tag)
-            .query_response_status(&self.query_response_status)
+            .query_response_status(response_status(
+                self.query_response_status.as_deref(),
+                self.hit_count_total,
+            ))
             .message_query_name(&self.query_name);
 
         if let Some(count) = self.hit_count_total {
@@ -226,10 +248,11 @@ pub struct RspK21Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     in_response_to_id: String,
     acknowledgment_code: String,
     query_tag: String,
-    query_response_status: String,
+    query_response_status: Option<String>,
     query_name: String,
     hit_count_total: Option<u32>,
     this_payload: Option<u32>,
@@ -247,17 +270,25 @@ impl RspK21Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             in_response_to_id: String::new(),
             acknowledgment_code: "AA".to_string(),
             query_tag: String::new(),
-            query_response_status: "OK".to_string(),
-            query_name: "Q21^Get Person Demographics^HL7".to_string(),
+            query_response_status: None,
+            query_name: "Q21^Get Person Demographics^HL70471".to_string(),
             hit_count_total: None,
             this_payload: None,
             hits_remaining: None,
             qpd_parameters: Vec::new(),
             data_segments: Vec::new(),
         }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -301,7 +332,7 @@ impl RspK21Builder {
     }
 
     pub fn query_response_status(mut self, status: &str) -> Self {
-        self.query_response_status = status.to_string();
+        self.query_response_status = Some(status.to_string());
         self
     }
 
@@ -336,7 +367,7 @@ impl RspK21Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -347,7 +378,10 @@ impl RspK21Builder {
 
         let mut qak_builder = QakBuilder::new()
             .query_tag(&self.query_tag)
-            .query_response_status(&self.query_response_status)
+            .query_response_status(response_status(
+                self.query_response_status.as_deref(),
+                self.hit_count_total,
+            ))
             .message_query_name(&self.query_name);
 
         if let Some(count) = self.hit_count_total {
@@ -390,10 +424,11 @@ pub struct RspK22Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     in_response_to_id: String,
     acknowledgment_code: String,
     query_tag: String,
-    query_response_status: String,
+    query_response_status: Option<String>,
     query_name: String,
     hit_count_total: Option<u32>,
     this_payload: Option<u32>,
@@ -411,17 +446,25 @@ impl RspK22Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             in_response_to_id: String::new(),
             acknowledgment_code: "AA".to_string(),
             query_tag: String::new(),
-            query_response_status: "OK".to_string(),
-            query_name: "Q22^Find Candidates^HL7".to_string(),
+            query_response_status: None,
+            query_name: "Q22^Find Candidates^HL70471".to_string(),
             hit_count_total: None,
             this_payload: None,
             hits_remaining: None,
             qpd_parameters: Vec::new(),
             data_segments: Vec::new(),
         }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -465,7 +508,7 @@ impl RspK22Builder {
     }
 
     pub fn query_response_status(mut self, status: &str) -> Self {
-        self.query_response_status = status.to_string();
+        self.query_response_status = Some(status.to_string());
         self
     }
 
@@ -507,7 +550,7 @@ impl RspK22Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -518,7 +561,10 @@ impl RspK22Builder {
 
         let mut qak_builder = QakBuilder::new()
             .query_tag(&self.query_tag)
-            .query_response_status(&self.query_response_status)
+            .query_response_status(response_status(
+                self.query_response_status.as_deref(),
+                self.hit_count_total,
+            ))
             .message_query_name(&self.query_name);
 
         if let Some(count) = self.hit_count_total {
@@ -566,6 +612,7 @@ mod tests {
             .query_tag("Q123456789")
             .query_response_status("OK")
             .hit_count(3)
+            .query_name("Z44^Request Evaluated History and Forecast^CDCPHINVS")
             .build()
             .unwrap();
 

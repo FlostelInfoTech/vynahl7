@@ -277,10 +277,7 @@ fn message_type_of(message: &Message) -> Result<(String, String), ConvertError> 
 
 /// True when any repetition carries a non-empty value.
 fn field_has_data(field: &vyna_hl7_core::Field) -> bool {
-    field
-        .repetitions
-        .iter()
-        .any(|r| r.full_value().is_some_and(|v| !v.is_empty()))
+    !field.is_empty()
 }
 
 /// Place a moved field, appending as extra repetitions when the target
@@ -324,6 +321,34 @@ fn find_same_name(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_behind_an_empty_subcomponent_is_not_lost() {
+        let schema = |fields: &[(usize, &str)]| {
+            let fields = fields.iter().map(|(n, name)| (*n, field(name, false)));
+            let definition = SegmentDefinition {
+                name: "PID".to_string(),
+                required: false,
+                repeating: false,
+                fields: fields.collect(),
+            };
+            MessageSchema {
+                message_type: "ADT".to_string(),
+                trigger_event: "A01".to_string(),
+                version: "2.5".to_string(),
+                segments: HashMap::from([("PID".to_string(), definition)]),
+            }
+        };
+        let from = schema(&[(1, "id"), (2, "old_name"), (3, "gone")]);
+        let to = schema(&[(1, "id"), (4, "old_name")]);
+        let message =
+            parse_message("MSH|^~\\&|A|B|C|D|20240101||ADT^A01|1|P|2.5\rPID|1|&moved|&gone")
+                .unwrap();
+        let (out, report) = convert_with_schemas(&message, &from, &to, Version::V2_5);
+        assert!(out.encode().ends_with("PID|1|||&moved"), "{}", out.encode());
+        assert_eq!(report.moved_fields, ["PID[0]-2->4"]);
+        assert_eq!(report.dropped_fields, ["PID[0]-3"]);
+    }
     use vyna_hl7_parser::parse_message;
     use vyna_hl7_validator::FieldDefinition;
 

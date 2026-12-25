@@ -10,6 +10,7 @@
 //! codebase has the scar: seven medication-status predicates across five crates
 //! disagreed about the same question.
 
+use super::super::components_field;
 use super::VisitInfo;
 use super::{
     MessageBuilder, PatientAddress, PatientDemographics, PatientIdentifier, generate_control_id,
@@ -43,13 +44,13 @@ pub(crate) fn spm_segment(set_id: usize, spec: &SpecimenInfo) -> Segment {
     spm.add_field(Field::from_value(set_id.to_string())); // SPM-1
     spm.add_field(Field::from_value("")); // SPM-2
     spm.add_field(Field::from_value("")); // SPM-3
-    spm.add_field(Field::from_value(&spec.specimen_type)); // SPM-4
+    spm.add_field(components_field(&spec.specimen_type)); // SPM-4
     spm.add_field(Field::from_value("")); // SPM-5
     spm.add_field(Field::from_value("")); // SPM-6
-    spm.add_field(Field::from_value(
+    spm.add_field(components_field(
         spec.collection_method.as_deref().unwrap_or(""),
     )); // SPM-7
-    spm.add_field(Field::from_value(spec.source_site.as_deref().unwrap_or(""))); // SPM-8
+    spm.add_field(components_field(spec.source_site.as_deref().unwrap_or(""))); // SPM-8
     spm
 }
 
@@ -98,7 +99,7 @@ pub struct LabOrder {
 fn emit_orc_clinical(o: &LabOrder, order_control: &str) -> Segment {
     let mut orc = Segment::new("ORC");
     orc.add_field(Field::from_value(order_control)); // ORC-1
-    orc.add_field(Field::from_value(&o.order_number)); // ORC-2
+    orc.add_field(components_field(&o.order_number)); // ORC-2
     orc.add_field(Field::from_value("")); // ORC-3
     orc.add_field(Field::from_value("")); // ORC-4
     orc.add_field(Field::from_value(&o.order_status)); // ORC-5
@@ -122,7 +123,7 @@ fn emit_orc_clinical(o: &LabOrder, order_control: &str) -> Segment {
     for _ in 13..=15 {
         orc.add_field(Field::from_value(""));
     }
-    orc.add_field(Field::from_value(
+    orc.add_field(components_field(
         o.order_control_reason.as_deref().unwrap_or(""),
     )); // ORC-16
     orc
@@ -158,7 +159,7 @@ fn emit_tq1(o: &LabOrder) -> Segment {
 fn emit_obr(o: &LabOrder) -> Segment {
     let mut obr = Segment::new("OBR");
     obr.add_field(Field::from_value("1")); // OBR-1
-    obr.add_field(Field::from_value(&o.order_number)); // OBR-2
+    obr.add_field(components_field(&o.order_number)); // OBR-2
     obr.add_field(Field::from_value("")); // OBR-3
 
     let mut obr4 = Field::new();
@@ -606,7 +607,7 @@ impl RichOmiO23Builder {
         ipc.add_field(Field::from_value("")); // IPC-1 accession identifier
         ipc.add_field(Field::from_value("")); // IPC-2 requested procedure ID
         ipc.add_field(Field::from_value("")); // IPC-3 study instance UID
-        ipc.add_field(Field::from_value(&self.order.order_number)); // IPC-4 scheduled procedure step ID
+        ipc.add_field(components_field(&self.order.order_number)); // IPC-4 scheduled procedure step ID
         ipc.add_field(Field::from_value(self.modality.as_deref().unwrap_or(""))); // IPC-5 modality
         self.base.message.add_segment(ipc);
 

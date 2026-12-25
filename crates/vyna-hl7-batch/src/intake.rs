@@ -82,31 +82,8 @@ impl Intake {
             intake.declared_batch_count = count;
             intake.batch_count_invalid = invalid;
             split_groups(body, &mut intake.batches, &mut index);
-        } else if lines[0].starts_with("BHS") {
-            let (body, trailer) = match lines.last() {
-                Some(last) if last.starts_with("BTS") && lines.len() > 1 => {
-                    (&lines[1..lines.len() - 1], Some(*last))
-                }
-                _ => (&lines[1..], None),
-            };
-            let (count, invalid) = trailer_declared(trailer);
-            let mut batch = IntakeBatch {
-                control_id: header_control_id(lines[0]),
-                declared_message_count: count,
-                message_count_invalid: invalid,
-                messages: Vec::new(),
-            };
-            split_messages(body, &mut batch.messages, &mut index);
-            intake.batches.push(batch);
         } else {
-            let mut batch = IntakeBatch {
-                control_id: None,
-                declared_message_count: None,
-                message_count_invalid: false,
-                messages: Vec::new(),
-            };
-            split_messages(&lines, &mut batch.messages, &mut index);
-            intake.batches.push(batch);
+            split_groups(&lines, &mut intake.batches, &mut index);
         }
 
         Ok(intake)
@@ -275,6 +252,9 @@ fn split_groups(lines: &[&str], batches: &mut Vec<IntakeBatch>, index: &mut usiz
                 batch.message_count_invalid = invalid;
             }
             flush(&mut current, &mut pending);
+        } else if line.starts_with("FHS") || line.starts_with("FTS") {
+            // Without its counterpart, but still not part of a message.
+            flush(&mut current, &mut pending);
         } else {
             pending.push(line);
         }
@@ -433,6 +413,37 @@ fn msh_control_id(line: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batches_without_a_file_header_stay_apart() {
+        let msh = |id: &str| format!("MSH|^~\\&|A|B|C|D|20240101||ADT^A01|{id}|P|2.5\rPID|1");
+        let text = format!(
+            "BHS|^~\\&|||||||||B1\r{}\rBTS|1\rBHS|^~\\&|||||||||B2\r{}\r{}\rBTS|2\r",
+            msh("1"),
+            msh("2"),
+            msh("3")
+        );
+        for text in [text.clone(), format!("{text}FTS|2\r")] {
+            let intake = Intake::parse(&text).unwrap();
+            let batches: Vec<_> = intake
+                .batches
+                .iter()
+                .map(|b| (b.control_id.as_deref(), b.messages.len()))
+                .collect();
+            assert_eq!(batches, [(Some("B1"), 1), (Some("B2"), 2)]);
+            intake.verify_counts().unwrap();
+            assert!(intake.ok_messages().iter().all(|m| m.segments.len() == 2));
+        }
+    }
+
+    #[test]
+    fn a_trailer_without_its_header_is_not_part_of_the_message() {
+        let intake =
+            Intake::parse("MSH|^~\\&|A|B|C|D|20240101||ADT^A01|1|P|2.5\rPID|1\rBTS|1\rFTS|1")
+                .unwrap();
+        assert_eq!(intake.message_count(), 1);
+        assert_eq!(intake.ok_messages()[0].segments.len(), 2);
+    }
 
     const MSH1: &str = "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|MSG001|P|2.5";
     const MSH2: &str = "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|MSG002|P|2.5";

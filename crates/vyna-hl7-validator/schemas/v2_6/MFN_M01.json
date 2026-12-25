@@ -42,7 +42,7 @@
               "name": "Universal ID",
               "data_type": "ST",
               "required": false,
-              "max_length": 199
+              "max_length": 999
             },
             "3": {
               "name": "Universal ID Type",
@@ -72,7 +72,7 @@
               "name": "Universal ID",
               "data_type": "ST",
               "required": false,
-              "max_length": 199
+              "max_length": 999
             },
             "3": {
               "name": "Universal ID Type",
@@ -102,7 +102,7 @@
               "name": "Universal ID",
               "data_type": "ST",
               "required": false,
-              "max_length": 199
+              "max_length": 999
             },
             "3": {
               "name": "Universal ID Type",
@@ -132,7 +132,7 @@
               "name": "Universal ID",
               "data_type": "ST",
               "required": false,
-              "max_length": 199
+              "max_length": 999
             },
             "3": {
               "name": "Universal ID Type",
@@ -191,7 +191,7 @@
           "data_type": "ST",
           "required": true,
           "repeating": false,
-          "max_length": 20
+          "max_length": 199
         },
         "11": {
           "name": "Processing ID",
@@ -203,7 +203,7 @@
             "1": {
               "name": "Processing ID",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 1,
               "table_id": "0103"
             },
@@ -226,7 +226,7 @@
             "1": {
               "name": "Version ID",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 5,
               "table_id": "0104"
             },
@@ -584,7 +584,7 @@
               "name": "Check Digit",
               "data_type": "NM",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -743,7 +743,7 @@
               "name": "Universal ID",
               "data_type": "ST",
               "required": false,
-              "max_length": 199
+              "max_length": 999
             },
             "3": {
               "name": "Universal ID Type",

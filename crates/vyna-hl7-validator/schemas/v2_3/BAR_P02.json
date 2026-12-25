@@ -174,14 +174,20 @@
             "1": {
               "name": "Message Code",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "table_id": "0076"
             },
             "2": {
               "name": "Trigger Event",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "table_id": "0003"
+            },
+            "3": {
+              "name": "Message Structure",
+              "data_type": "ID",
+              "required": false,
+              "table_id": "0354"
             }
           }
         },
@@ -202,7 +208,7 @@
             "1": {
               "name": "Processing ID",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "table_id": "0103"
             },
             "2": {
@@ -262,7 +268,7 @@
           "name": "Character Set",
           "data_type": "ID",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 16,
           "table_id": "0211"
         },
@@ -308,6 +314,14 @@
               "table_id": "0396"
             }
           }
+        },
+        "20": {
+          "name": "Alternate Character Set Handling Scheme",
+          "data_type": "ID",
+          "required": false,
+          "repeating": false,
+          "max_length": 20,
+          "table_id": "0356"
         }
       }
     },
@@ -319,7 +333,7 @@
         "1": {
           "name": "Event Type Code",
           "data_type": "ID",
-          "required": true,
+          "required": false,
           "repeating": false,
           "max_length": 3,
           "table_id": "0003"
@@ -371,15 +385,16 @@
         },
         "5": {
           "name": "Operator ID",
-          "data_type": "CN",
+          "data_type": "XCN",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "table_id": "0188",
           "components": {
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": false
+              "required": false,
+              "max_length": 15
             },
             "2": {
               "name": "Family Name",
@@ -389,22 +404,26 @@
             "3": {
               "name": "Given Name",
               "data_type": "ST",
-              "required": false
+              "required": false,
+              "max_length": 30
             },
             "4": {
               "name": "Second and Further Given Names or Initials Thereof",
               "data_type": "ST",
-              "required": false
+              "required": false,
+              "max_length": 30
             },
             "5": {
               "name": "Suffix",
               "data_type": "ST",
-              "required": false
+              "required": false,
+              "max_length": 20
             },
             "6": {
               "name": "Prefix",
               "data_type": "ST",
-              "required": false
+              "required": false,
+              "max_length": 20
             },
             "7": {
               "name": "Degree",
@@ -421,9 +440,49 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
+              "max_length": 227,
               "table_id": "0363"
+            },
+            "10": {
+              "name": "Name Type Code",
+              "data_type": "ID",
+              "required": false,
+              "max_length": 1,
+              "table_id": "0200"
+            },
+            "11": {
+              "name": "Identifier Check Digit",
+              "data_type": "ST",
+              "required": false,
+              "max_length": 1
+            },
+            "12": {
+              "name": "Check Digit Scheme",
+              "data_type": "ID",
+              "required": false,
+              "max_length": 3,
+              "table_id": "0061"
+            },
+            "13": {
+              "name": "Identifier Type Code",
+              "data_type": "IS",
+              "required": false,
+              "table_id": "0203"
+            },
+            "14": {
+              "name": "Assigning Facility",
+              "data_type": "HD",
+              "required": false,
+              "max_length": 227
+            },
+            "15": {
+              "name": "Name Representation code",
+              "data_type": "ID",
+              "required": false,
+              "table_id": "4000"
             }
-          }
+          },
+          "max_length": 250
         },
         "6": {
           "name": "Event Occurred",
@@ -468,7 +527,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -515,7 +574,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -556,13 +615,13 @@
           "name": "Alternate Patient ID - PID",
           "data_type": "CX",
           "required": false,
-          "repeating": false,
-          "max_length": 20,
+          "repeating": true,
+          "max_length": 250,
           "components": {
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -603,7 +662,7 @@
           "name": "Patient Name",
           "data_type": "XPN",
           "required": true,
-          "repeating": false,
+          "repeating": true,
           "max_length": 250,
           "components": {
             "1": {
@@ -659,7 +718,7 @@
           "name": "Mother's Maiden Name",
           "data_type": "XPN",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 250,
           "components": {
             "1": {
@@ -798,7 +857,7 @@
           "name": "Race",
           "data_type": "IS",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "table_id": "0005"
         },
         "11": {
@@ -871,6 +930,12 @@
               "required": false,
               "max_length": 20,
               "table_id": "0288"
+            },
+            "11": {
+              "name": "Address Representation Code",
+              "data_type": "ID",
+              "required": false,
+              "table_id": "4000"
             }
           }
         },
@@ -1056,7 +1121,7 @@
           "name": "Marital Status",
           "data_type": "IS",
           "required": false,
-          "repeating": true,
+          "repeating": false,
           "table_id": "0002"
         },
         "17": {
@@ -1076,7 +1141,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -1147,13 +1212,13 @@
           "name": "Mother's Identifier",
           "data_type": "CX",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 250,
           "components": {
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -1194,7 +1259,7 @@
           "name": "Ethnic Group",
           "data_type": "IS",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "table_id": "0189"
         },
         "23": {
@@ -1209,7 +1274,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 1,
+          "max_length": 2,
           "table_id": "0136"
         },
         "25": {
@@ -1223,7 +1288,7 @@
           "name": "Citizenship",
           "data_type": "IS",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "table_id": "0171"
         },
         "27": {
@@ -1352,7 +1417,7 @@
           "name": "Living Dependency",
           "data_type": "IS",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "table_id": "0223"
         },
         "2": {
@@ -1407,6 +1472,12 @@
               "name": "Assigning Facility",
               "data_type": "HD",
               "required": false
+            },
+            "9": {
+              "name": "Name Representation code",
+              "data_type": "ID",
+              "required": false,
+              "table_id": "4000"
             }
           }
         },
@@ -1485,6 +1556,12 @@
               "name": "Assigning Facility",
               "data_type": "HD",
               "required": false
+            },
+            "15": {
+              "name": "Name Representation code",
+              "data_type": "ID",
+              "required": false,
+              "table_id": "4000"
             }
           }
         },
@@ -1714,7 +1791,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -1823,7 +1900,7 @@
           "name": "Attending Doctor",
           "data_type": "XCN",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 250,
           "table_id": "0010",
           "components": {
@@ -1911,6 +1988,12 @@
               "data_type": "HD",
               "required": false,
               "max_length": 227
+            },
+            "15": {
+              "name": "Name Representation code",
+              "data_type": "ID",
+              "required": false,
+              "table_id": "4000"
             }
           }
         },
@@ -1918,7 +2001,7 @@
           "name": "Referring Doctor",
           "data_type": "XCN",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 250,
           "table_id": "0010",
           "components": {
@@ -2006,6 +2089,12 @@
               "data_type": "HD",
               "required": false,
               "max_length": 227
+            },
+            "15": {
+              "name": "Name Representation code",
+              "data_type": "ID",
+              "required": false,
+              "table_id": "4000"
             }
           }
         },
@@ -2101,6 +2190,12 @@
               "data_type": "HD",
               "required": false,
               "max_length": 227
+            },
+            "15": {
+              "name": "Name Representation code",
+              "data_type": "ID",
+              "required": false,
+              "table_id": "4000"
             }
           }
         },
@@ -2204,7 +2299,7 @@
           "name": "Ambulatory Status",
           "data_type": "IS",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 2,
           "table_id": "0009"
         },
@@ -2219,7 +2314,7 @@
           "name": "Admitting Doctor",
           "data_type": "XCN",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 250,
           "table_id": "0010",
           "components": {
@@ -2307,6 +2402,12 @@
               "data_type": "HD",
               "required": false,
               "max_length": 227
+            },
+            "15": {
+              "name": "Name Representation code",
+              "data_type": "ID",
+              "required": false,
+              "table_id": "4000"
             }
           }
         },
@@ -2327,7 +2428,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -2375,7 +2476,7 @@
             "1": {
               "name": "Financial Class Code",
               "data_type": "IS",
-              "required": true,
+              "required": false,
               "max_length": 20,
               "table_id": "0064"
             },
@@ -2509,7 +2610,7 @@
             "1": {
               "name": "Discharge Location",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "table_id": "0113"
             },
             "2": {
@@ -2761,7 +2862,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -2898,6 +2999,12 @@
               "data_type": "HD",
               "required": false,
               "max_length": 227
+            },
+            "15": {
+              "name": "Name Representation code",
+              "data_type": "ID",
+              "required": false,
+              "table_id": "4000"
             }
           }
         }
@@ -2919,7 +3026,7 @@
           "data_type": "IS",
           "required": false,
           "repeating": false,
-          "table_id": "0033"
+          "table_id": "0334"
         },
         "3": {
           "name": "Disabled Person Identifier",

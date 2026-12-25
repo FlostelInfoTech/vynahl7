@@ -84,6 +84,7 @@ pub struct PprPc1Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     patient_id: Option<String>,
     patient_name: Option<(String, String)>,
     date_of_birth: Option<String>,
@@ -102,6 +103,7 @@ impl PprPc1Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             patient_id: None,
             patient_name: None,
             date_of_birth: None,
@@ -110,6 +112,13 @@ impl PprPc1Builder {
             problems: Vec::new(),
             extra_segments: Vec::new(),
         }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -184,7 +193,7 @@ impl PprPc1Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -194,7 +203,7 @@ impl PprPc1Builder {
         let mut pid = Segment::new("PID");
         set_field(&mut pid, 1, "1");
         if let Some(id) = self.patient_id.as_deref() {
-            set_field(&mut pid, 3, id);
+            set_delimited_field(&mut pid, 3, id);
         }
         if let Some((family, given)) = self.patient_name.as_ref() {
             let _ = pid.set_field(5, super::name_field(family, given));
@@ -221,7 +230,7 @@ impl PprPc1Builder {
             set_field(&mut prb, 1, &problem.action_code);
             set_field(&mut prb, 2, &problem.action_datetime);
             set_delimited_field(&mut prb, 3, &problem.problem_id);
-            set_field(&mut prb, 4, &problem.instance_id);
+            set_delimited_field(&mut prb, 4, &problem.instance_id);
             if let Some(priority) = problem.priority.as_deref() {
                 set_delimited_field(&mut prb, 6, priority);
             }

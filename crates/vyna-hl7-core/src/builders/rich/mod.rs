@@ -21,6 +21,7 @@ pub mod pharmacy;
 pub mod referral;
 pub mod siu;
 
+use super::components_field;
 use crate::{
     Version,
     field::{Component, Field, Repetition},
@@ -188,7 +189,7 @@ impl VisitInfo {
         pv1.add_field(opt_composite(&self.assigned_location)); // PV1-3
         pv1.add_field(plain(&self.admission_type)); // PV1-4
         pv1.add_field(Field::from_value("")); // PV1-5: Preadmit Number
-        pv1.add_field(plain(&self.prior_patient_location)); // PV1-6
+        pv1.add_field(opt_composite(&self.prior_patient_location)); // PV1-6
         pv1.add_field(opt_composite(&self.attending_doctor)); // PV1-7
         pv1.add_field(opt_composite(&self.referring_doctor)); // PV1-8
         pv1.add_field(opt_composite(&self.consulting_doctor)); // PV1-9
@@ -201,14 +202,14 @@ impl VisitInfo {
         pv1.add_field(Field::from_value("")); // PV1-16: VIP Indicator
         pv1.add_field(opt_composite(&self.admitting_doctor)); // PV1-17
         pv1.add_field(plain(&self.patient_type)); // PV1-18
-        pv1.add_field(plain(&self.visit_number)); // PV1-19
-        pv1.add_field(plain(&self.financial_class)); // PV1-20
+        pv1.add_field(opt_composite(&self.visit_number)); // PV1-19
+        pv1.add_field(opt_composite(&self.financial_class)); // PV1-20
         // PV1-21 .. PV1-35 — no source.
         for _ in 21..=35 {
             pv1.add_field(Field::from_value(""));
         }
         pv1.add_field(plain(&self.discharge_disposition)); // PV1-36
-        pv1.add_field(plain(&self.discharged_to_location)); // PV1-37
+        pv1.add_field(opt_composite(&self.discharged_to_location)); // PV1-37
         pv1.add_field(Field::from_value("")); // PV1-38: Diet Type
         pv1.add_field(plain(&self.servicing_facility)); // PV1-39
         pv1.add_field(Field::from_value("")); // PV1-40: Bed Status
@@ -320,8 +321,8 @@ impl DocumentHeader {
         txa.add_field(opt_composite(&self.originator)); // TXA-9
         txa.add_field(opt_composite(&self.assigned_authenticator)); // TXA-10
         txa.add_field(opt_composite(&self.transcriptionist)); // TXA-11
-        txa.add_field(plain(&self.unique_document_number)); // TXA-12
-        txa.add_field(plain(&self.parent_document_number)); // TXA-13
+        txa.add_field(opt_composite(&self.unique_document_number)); // TXA-12
+        txa.add_field(opt_composite(&self.parent_document_number)); // TXA-13
         txa.add_field(Field::from_value("")); // TXA-14: Placer Order Number
         txa.add_field(Field::from_value("")); // TXA-15: Filler Order Number
         txa.add_field(plain(&self.document_file_name)); // TXA-16
@@ -467,9 +468,7 @@ impl NextOfKin {
         field.add_repetition(rep);
         nk1.add_field(field);
         // NK1-3: Relationship.
-        nk1.add_field(Field::from_value(
-            self.relationship.as_deref().unwrap_or(""),
-        ));
+        nk1.add_field(components_field(self.relationship.as_deref().unwrap_or("")));
         // NK1-4: Address (XAD).
         match &self.address {
             Some(addr) => {
@@ -487,14 +486,12 @@ impl NextOfKin {
             None => nk1.add_field(Field::from_value("")),
         }
         // NK1-5: Phone Number. NK1-6: Business Phone.
-        nk1.add_field(Field::from_value(self.phone.as_deref().unwrap_or("")));
-        nk1.add_field(Field::from_value(
+        nk1.add_field(components_field(self.phone.as_deref().unwrap_or("")));
+        nk1.add_field(components_field(
             self.phone_business.as_deref().unwrap_or(""),
         ));
         // NK1-7: Contact Role.
-        nk1.add_field(Field::from_value(
-            self.contact_role.as_deref().unwrap_or(""),
-        ));
+        nk1.add_field(components_field(self.contact_role.as_deref().unwrap_or("")));
         // NK1-8 .. NK1-19 — no source.
         for _ in 0..12 {
             nk1.add_field(Field::from_value(""));
@@ -603,7 +600,7 @@ impl PatientDemographics {
             }
             pid.add_field(field);
         } else if let Some(id) = &self.patient_id_flat {
-            pid.add_field(Field::from_value(id));
+            pid.add_field(Field::from_delimited(id));
         } else {
             pid.add_field(Field::from_value(""));
         }
@@ -677,9 +674,9 @@ impl PatientDemographics {
         // PID-12: County Code — empty.
         pid.add_field(Field::from_value(""));
         // PID-13: Phone — Home.
-        pid.add_field(Field::from_value(self.phone_home.as_deref().unwrap_or("")));
+        pid.add_field(components_field(self.phone_home.as_deref().unwrap_or("")));
         // PID-14: Phone — Business.
-        pid.add_field(Field::from_value(
+        pid.add_field(components_field(
             self.phone_business.as_deref().unwrap_or(""),
         ));
         // PID-15: Primary Language.

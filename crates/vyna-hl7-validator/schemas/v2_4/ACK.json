@@ -180,14 +180,14 @@
             "1": {
               "name": "Message Code",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 3,
               "table_id": "0076"
             },
             "2": {
               "name": "Trigger Event",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 3,
               "table_id": "0003"
             },
@@ -217,7 +217,7 @@
             "1": {
               "name": "Processing ID",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 1,
               "table_id": "0103"
             },
@@ -241,7 +241,7 @@
             "1": {
               "name": "Version ID",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 5,
               "table_id": "0104"
             },

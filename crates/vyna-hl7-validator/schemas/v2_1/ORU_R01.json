@@ -89,7 +89,8 @@
               "data_type": "ID",
               "required": false
             }
-          }
+          },
+          "table_id": "0076"
         },
         "10": {
           "name": "Message Control ID",
@@ -102,13 +103,15 @@
           "name": "Processing ID",
           "data_type": "ID",
           "required": true,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0103"
         },
         "12": {
           "name": "Version ID",
           "data_type": "NM",
           "required": true,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0104"
         },
         "13": {
           "name": "Sequence Number",
@@ -157,7 +160,8 @@
             "3": {
               "name": "Check Digit Scheme",
               "data_type": "ID",
-              "required": false
+              "required": false,
+              "table_id": "0061"
             }
           }
         },
@@ -180,7 +184,8 @@
             "3": {
               "name": "Check Digit Scheme",
               "data_type": "ID",
-              "required": false
+              "required": false,
+              "table_id": "0061"
             }
           }
         },
@@ -244,7 +249,8 @@
           "name": "Administrative Sex",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0001"
         },
         "9": {
           "name": "Patient Alias",
@@ -356,7 +362,8 @@
           "name": "Marital Status",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0002"
         },
         "17": {
           "name": "Religion",
@@ -383,7 +390,8 @@
             "3": {
               "name": "Check Digit Scheme",
               "data_type": "ID",
-              "required": false
+              "required": false,
+              "table_id": "0061"
             }
           }
         },
@@ -419,7 +427,8 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 8
+          "max_length": 8,
+          "table_id": "0105"
         },
         "3": {
           "name": "Comment",
@@ -445,19 +454,22 @@
           "name": "Patient Class",
           "data_type": "ID",
           "required": true,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0004"
         },
         "3": {
           "name": "Assigned Patient Location",
           "data_type": "ID",
           "required": true,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0079"
         },
         "4": {
           "name": "Admission Type",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0007"
         },
         "5": {
           "name": "Preadmit Number",
@@ -469,7 +481,8 @@
           "name": "Prior Patient Location",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0079"
         },
         "7": {
           "name": "Attending Doctor",
@@ -502,7 +515,8 @@
               "data_type": "ST",
               "required": false
             }
-          }
+          },
+          "table_id": "0010"
         },
         "8": {
           "name": "Referring Doctor",
@@ -535,7 +549,8 @@
               "data_type": "ST",
               "required": false
             }
-          }
+          },
+          "table_id": "0010"
         },
         "9": {
           "name": "Consulting Doctor",
@@ -568,49 +583,57 @@
               "data_type": "ST",
               "required": false
             }
-          }
+          },
+          "table_id": "0010"
         },
         "10": {
           "name": "Hospital Service",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0069"
         },
         "11": {
           "name": "Temporary Location",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0079"
         },
         "12": {
           "name": "Preadmit Test Indicator",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0087"
         },
         "13": {
           "name": "Re-admission Indicator",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0092"
         },
         "14": {
           "name": "Admit Source",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0023"
         },
         "15": {
           "name": "Ambulatory Status",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0009"
         },
         "16": {
           "name": "VIP Indicator",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0099"
         },
         "17": {
           "name": "Admitting Doctor",
@@ -643,13 +666,15 @@
               "data_type": "ST",
               "required": false
             }
-          }
+          },
+          "table_id": "0010"
         },
         "18": {
           "name": "Patient Type",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0018"
         },
         "19": {
           "name": "Visit Number",
@@ -661,31 +686,36 @@
           "name": "Financial Class",
           "data_type": "ID",
           "required": false,
-          "repeating": true
+          "repeating": true,
+          "table_id": "0064"
         },
         "21": {
           "name": "Charge Price Indicator",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0032"
         },
         "22": {
           "name": "Courtesy Code",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0045"
         },
         "23": {
           "name": "Credit Rating",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0046"
         },
         "24": {
           "name": "Contract Code",
           "data_type": "ID",
           "required": false,
-          "repeating": true
+          "repeating": true,
+          "table_id": "0044"
         },
         "25": {
           "name": "Contract Effective Date",
@@ -712,13 +742,15 @@
           "name": "Interest Code",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0073"
         },
         "29": {
           "name": "Transfer to Bad Debt Code",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0110"
         },
         "30": {
           "name": "Transfer to Bad Debt Date",
@@ -729,9 +761,10 @@
         },
         "31": {
           "name": "Bad Debt Agency Code",
-          "data_type": "ID",
+          "data_type": "ST",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0021"
         },
         "32": {
           "name": "Bad Debt Transfer Amount",
@@ -751,7 +784,8 @@
           "name": "Delete Account Indicator",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0111"
         },
         "35": {
           "name": "Delete Account Date",
@@ -764,49 +798,57 @@
           "name": "Discharge Disposition",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0112"
         },
         "37": {
           "name": "Discharged to Location",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0113"
         },
         "38": {
           "name": "Diet Type",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0114"
         },
         "39": {
           "name": "Servicing Facility",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0115"
         },
         "40": {
           "name": "Bed Status",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0116"
         },
         "41": {
           "name": "Account Status",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0117"
         },
         "42": {
           "name": "Pending Location",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0079"
         },
         "43": {
           "name": "Prior Temporary Location",
           "data_type": "ID",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0079"
         },
         "44": {
           "name": "Admit Date/Time",
@@ -885,7 +927,8 @@
           "name": "Order Control",
           "data_type": "ST",
           "required": true,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0119"
         },
         "2": {
           "name": "Placer Order Number",
@@ -909,13 +952,15 @@
           "name": "Order Status",
           "data_type": "ST",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0038"
         },
         "6": {
           "name": "Response Flag",
           "data_type": "ST",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0121"
         },
         "7": {
           "name": "Quantity/Timing",
@@ -1207,7 +1252,8 @@
               "data_type": "ST",
               "required": false
             }
-          }
+          },
+          "table_id": "0036"
         },
         "10": {
           "name": "Collector Identifier",
@@ -1252,7 +1298,8 @@
           "name": "Danger Code",
           "data_type": "CM",
           "required": false,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0047"
         },
         "13": {
           "name": "Relevant Clinical Information",
@@ -1317,7 +1364,8 @@
               "data_type": "ST",
               "required": false
             }
-          }
+          },
+          "table_id": "0010"
         },
         "17": {
           "name": "Order Callback Phone Number",
@@ -1383,18 +1431,20 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 10
+          "max_length": 10,
+          "table_id": "0074"
         },
         "25": {
           "name": "Result Status",
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 1
+          "max_length": 1,
+          "table_id": "0123"
         },
         "26": {
           "name": "Parent Result",
-          "data_type": "CM",
+          "data_type": "CE",
           "required": false,
           "repeating": false
         },
@@ -1448,14 +1498,15 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 20
+          "max_length": 20,
+          "table_id": "0124"
         },
         "31": {
           "name": "Reason for Study",
           "data_type": "CE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 300,
           "components": {
             "1": {
               "name": "Identifier",
@@ -1662,7 +1713,8 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 2
+          "max_length": 2,
+          "table_id": "0125"
         },
         "3": {
           "name": "Observation Identifier",
@@ -1715,7 +1767,7 @@
         "5": {
           "name": "Observation Value",
           "data_type": "Varies",
-          "required": false,
+          "required": true,
           "repeating": false,
           "max_length": 65536
         },
@@ -1736,7 +1788,8 @@
           "name": "Abnormal Flags",
           "data_type": "ST",
           "required": false,
-          "repeating": true
+          "repeating": true,
+          "table_id": "0078"
         },
         "9": {
           "name": "Probability",
@@ -1750,14 +1803,16 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 2
+          "max_length": 5,
+          "table_id": "0080"
         },
         "11": {
           "name": "Observation Result Status",
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 1
+          "max_length": 2,
+          "table_id": "0085"
         },
         "12": {
           "name": "Effective Date of Reference Range",

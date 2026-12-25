@@ -7,7 +7,7 @@ fn pid_segment(patient_id: Option<&str>, patient_name: &Option<(String, String)>
     let mut pid = Segment::new("PID");
     pid.add_field(Field::from_value("1"));
     pid.add_field(Field::from_value(""));
-    pid.add_field(Field::from_value(patient_id.unwrap_or("")));
+    pid.add_field(Field::from_delimited(patient_id.unwrap_or("")));
     pid.add_field(Field::from_value(""));
 
     if let Some((family, given)) = patient_name {
@@ -51,6 +51,7 @@ pub struct RdeO11Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     patient_id: Option<String>,
     patient_name: Option<(String, String)>,
     order_control: Option<String>,
@@ -70,6 +71,7 @@ impl RdeO11Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             patient_id: None,
             patient_name: None,
             order_control: Some("NW".to_string()),
@@ -79,6 +81,19 @@ impl RdeO11Builder {
             give_units: None,
             route: None,
         }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.control_id = Some(id.to_string());
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -154,7 +169,7 @@ impl RdeO11Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -200,6 +215,7 @@ pub struct RasO17Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     patient_id: Option<String>,
     patient_name: Option<(String, String)>,
     order_control: Option<String>,
@@ -220,9 +236,10 @@ impl RasO17Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             patient_id: None,
             patient_name: None,
-            order_control: Some("NW".to_string()),
+            order_control: Some("RE".to_string()),
             placer_order_number: None,
             administered_code: None,
             amount: None,
@@ -230,6 +247,19 @@ impl RasO17Builder {
             datetime_end: None,
             route: None,
         }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.control_id = Some(id.to_string());
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -311,7 +341,7 @@ impl RasO17Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -319,7 +349,7 @@ impl RasO17Builder {
         self.base.message.add_segment(pid);
 
         let orc = orc_segment(
-            self.order_control.as_deref().unwrap_or("NW"),
+            self.order_control.as_deref().unwrap_or("RE"),
             self.placer_order_number.as_deref(),
         );
         self.base.message.add_segment(orc);
@@ -356,6 +386,7 @@ pub struct RdsO13Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     patient_id: Option<String>,
     patient_name: Option<(String, String)>,
     order_control: Option<String>,
@@ -376,9 +407,10 @@ impl RdsO13Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             patient_id: None,
             patient_name: None,
-            order_control: Some("NW".to_string()),
+            order_control: Some("RE".to_string()),
             placer_order_number: None,
             dispense_code: None,
             datetime_dispensed: None,
@@ -386,6 +418,19 @@ impl RdsO13Builder {
             prescription_number: None,
             route: None,
         }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.control_id = Some(id.to_string());
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -467,7 +512,7 @@ impl RdsO13Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -475,7 +520,7 @@ impl RdsO13Builder {
         self.base.message.add_segment(pid);
 
         let orc = orc_segment(
-            self.order_control.as_deref().unwrap_or("NW"),
+            self.order_control.as_deref().unwrap_or("RE"),
             self.placer_order_number.as_deref(),
         );
         self.base.message.add_segment(orc);
@@ -516,6 +561,7 @@ pub struct RgvO15Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     patient_id: Option<String>,
     patient_name: Option<(String, String)>,
     order_control: Option<String>,
@@ -535,15 +581,29 @@ impl RgvO15Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             patient_id: None,
             patient_name: None,
-            order_control: Some("NW".to_string()),
+            order_control: Some("RE".to_string()),
             placer_order_number: None,
             give_code: None,
             give_amount_minimum: None,
             give_units: None,
             route: None,
         }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.control_id = Some(id.to_string());
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -619,7 +679,7 @@ impl RgvO15Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -627,7 +687,7 @@ impl RgvO15Builder {
         self.base.message.add_segment(pid);
 
         let orc = orc_segment(
-            self.order_control.as_deref().unwrap_or("NW"),
+            self.order_control.as_deref().unwrap_or("RE"),
             self.placer_order_number.as_deref(),
         );
         self.base.message.add_segment(orc);
@@ -666,6 +726,7 @@ pub struct RraO18Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     patient_id: Option<String>,
     patient_name: Option<(String, String)>,
     ack_code: String,
@@ -681,11 +742,25 @@ impl RraO18Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             patient_id: None,
             patient_name: None,
             ack_code: "AA".to_string(),
             acknowledged_control_id: None,
         }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.control_id = Some(id.to_string());
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -739,7 +814,7 @@ impl RraO18Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -768,6 +843,7 @@ pub struct RrdO14Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     patient_id: Option<String>,
     patient_name: Option<(String, String)>,
     ack_code: String,
@@ -783,11 +859,25 @@ impl RrdO14Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             patient_id: None,
             patient_name: None,
             ack_code: "AA".to_string(),
             acknowledged_control_id: None,
         }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.control_id = Some(id.to_string());
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -841,7 +931,7 @@ impl RrdO14Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 

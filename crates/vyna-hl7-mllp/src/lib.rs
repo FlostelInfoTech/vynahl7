@@ -63,6 +63,29 @@ impl MllpStream {
         }
     }
 
+    /// Whether the peer has neither closed the connection nor sent anything,
+    /// as far as is known now. Does not wait.
+    fn is_quiet(&mut self) -> bool {
+        use std::task::{Context, Waker};
+        use tokio::io::{AsyncRead, ReadBuf};
+
+        let mut byte = [0u8; 1];
+        let mut buf = ReadBuf::new(&mut byte);
+        let mut cx = Context::from_waker(Waker::noop());
+        match self {
+            MllpStream::Plain(stream) => std::pin::Pin::new(stream).poll_read(&mut cx, &mut buf),
+            #[cfg(feature = "tls")]
+            MllpStream::TlsClient(stream) => {
+                std::pin::Pin::new(stream).poll_read(&mut cx, &mut buf)
+            }
+            #[cfg(feature = "tls")]
+            MllpStream::TlsServer(stream) => {
+                std::pin::Pin::new(stream).poll_read(&mut cx, &mut buf)
+            }
+        }
+        .is_pending()
+    }
+
     async fn write_all(&mut self, buf: &[u8]) -> std::io::Result<()> {
         match self {
             MllpStream::Plain(stream) => stream.write_all(buf).await,
@@ -807,6 +830,13 @@ impl MllpClient {
                 buffered: self.pending.len(),
             }),
         }
+    }
+
+    /// Whether the next exchange can use this connection: the peer has not
+    /// closed it, and no byte is left of an earlier exchange. Takes a byte
+    /// that did arrive, so the client is of no use after `false`.
+    pub(crate) fn is_reusable(&mut self) -> bool {
+        self.pending.is_empty() && self.stream.is_quiet()
     }
 
     /// Internal method to receive a message with buffer size protection

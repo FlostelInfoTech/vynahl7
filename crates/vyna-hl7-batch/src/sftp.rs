@@ -227,6 +227,18 @@ static STAGING_COUNTER: AtomicU64 = AtomicU64::new(0);
 impl SftpTransport {
     /// Connect, authenticate, and open the SFTP subsystem.
     pub async fn connect(config: SftpConfig) -> Result<Self, BatchError> {
+        let mut transport = Self {
+            config,
+            ssh: None,
+            sftp: None,
+        };
+        transport.open_session().await?;
+        Ok(transport)
+    }
+
+    /// Connect, authenticate and start the SFTP subsystem.
+    async fn open_session(&mut self) -> Result<(), BatchError> {
+        let config = &self.config;
         let handler = VerifyHandler {
             policy: config.host_keys.clone(),
         };
@@ -274,11 +286,9 @@ impl SftpTransport {
         crate::timed(timeout, channel.request_subsystem(true, "sftp")).await?;
         let sftp = crate::timed(timeout, SftpSession::new(channel.into_stream())).await?;
 
-        Ok(Self {
-            config,
-            ssh: Some(ssh),
-            sftp: Some(sftp),
-        })
+        self.ssh = Some(ssh);
+        self.sftp = Some(sftp);
+        Ok(())
     }
 
     async fn authenticate_key(
@@ -293,7 +303,12 @@ impl SftpTransport {
         Ok(ssh.authenticate_publickey(username, key).await?.success())
     }
 
-    fn sftp(&mut self) -> Result<&SftpSession, BatchError> {
+    async fn sftp(&mut self) -> Result<&SftpSession, BatchError> {
+        if self.ssh.as_ref().is_some_and(|ssh| ssh.is_closed()) {
+            // Lost, not closed by us: `close` takes the handle.
+            self.sftp = None;
+            self.open_session().await?;
+        }
         self.sftp.as_ref().ok_or(BatchError::NotConnected)
     }
 
@@ -335,9 +350,9 @@ impl SftpTransport {
             }
             prefix.push_str(part);
             let timeout = self.config.command_timeout;
-            let exists = crate::timed(timeout, self.sftp()?.try_exists(&prefix)).await?;
+            let exists = crate::timed(timeout, self.sftp().await?.try_exists(&prefix)).await?;
             if !exists {
-                match crate::timed(timeout, self.sftp()?.create_dir(&prefix)).await {
+                match crate::timed(timeout, self.sftp().await?.create_dir(&prefix)).await {
                     Ok(()) => {}
                     Err(BatchError::Sftp(e)) if is_already_exists(&e) => {}
                     Err(e) => return Err(e),
@@ -440,7 +455,7 @@ impl FileTransport for SftpTransport {
     async fn list(&mut self, dir: &str) -> Result<Vec<FileEntry>, BatchError> {
         let remote = self.remote(dir)?;
         let timeout = self.config.command_timeout;
-        let read_dir = match crate::timed(timeout, self.sftp()?.read_dir(&remote)).await {
+        let read_dir = match crate::timed(timeout, self.sftp().await?.read_dir(&remote)).await {
             Ok(rd) => rd,
             Err(BatchError::Sftp(e)) if is_no_such_file(&e) => return Ok(Vec::new()),
             Err(e) => return Err(e),
@@ -478,7 +493,7 @@ impl FileTransport for SftpTransport {
         let remote = self.remote(path)?;
         let timeout = self.config.command_timeout;
         let limit = self.config.max_file_bytes;
-        let file = match crate::timed(timeout, self.sftp()?.open(&remote)).await {
+        let file = match crate::timed(timeout, self.sftp().await?.open(&remote)).await {
             Ok(file) => file,
             Err(BatchError::Sftp(e)) if is_no_such_file(&e) => {
                 return Err(BatchError::Invalid(format!("no such file: '{path}'")));
@@ -531,7 +546,7 @@ impl FileTransport for SftpTransport {
         // `create` (not `write`) so the temp file is created and truncated.
         let timeout = self.config.command_timeout;
         let upload = async {
-            let sftp = self.sftp()?;
+            let sftp = self.sftp().await?;
             let mut file = sftp.create(&temp).await?;
             file.write_all(data)
                 .await
@@ -542,11 +557,11 @@ impl FileTransport for SftpTransport {
             Ok::<(), BatchError>(())
         };
         if let Err(e) = crate::timed(timeout, upload).await {
-            let _ = crate::timed(timeout, self.sftp()?.remove_file(&temp)).await;
+            let _ = crate::timed(timeout, self.sftp().await?.remove_file(&temp)).await;
             return Err(e);
         }
-        if let Err(e) = crate::timed(timeout, self.sftp()?.rename(&temp, &remote)).await {
-            let _ = crate::timed(timeout, self.sftp()?.remove_file(&temp)).await;
+        if let Err(e) = crate::timed(timeout, self.sftp().await?.rename(&temp, &remote)).await {
+            let _ = crate::timed(timeout, self.sftp().await?.remove_file(&temp)).await;
             return Err(e);
         }
         Ok(())
@@ -555,7 +570,7 @@ impl FileTransport for SftpTransport {
     async fn delete(&mut self, path: &str) -> Result<(), BatchError> {
         let remote = self.remote(path)?;
         let timeout = self.config.command_timeout;
-        match crate::timed(timeout, self.sftp()?.remove_file(&remote)).await {
+        match crate::timed(timeout, self.sftp().await?.remove_file(&remote)).await {
             Ok(()) => Ok(()),
             Err(BatchError::Sftp(e)) if is_no_such_file(&e) => Ok(()),
             Err(e) => Err(e),
@@ -574,7 +589,7 @@ impl FileTransport for SftpTransport {
             self.mkdir_p(parent).await?;
         }
         let timeout = self.config.command_timeout;
-        match crate::timed(timeout, self.sftp()?.rename(&from_remote, &to_remote)).await {
+        match crate::timed(timeout, self.sftp().await?.rename(&from_remote, &to_remote)).await {
             Ok(()) => Ok(()),
             Err(BatchError::Sftp(e)) if is_no_such_file(&e) => {
                 Err(BatchError::Invalid(format!("no such file: '{from}'")))

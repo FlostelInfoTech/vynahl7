@@ -267,6 +267,27 @@ struct OruR01 {
     obx: Vec<Observation>,
 }
 
+/// The types may be written with their whole path.
+#[derive(Message, Default, Debug)]
+#[hl7(message_type = "ORU", trigger_event = "R01")]
+struct FullPathOruR01 {
+    #[hl7(segment, optional)]
+    pid: std::option::Option<PatientIdentification>,
+
+    #[hl7(segment, repeating)]
+    obx: std::vec::Vec<Observation>,
+}
+
+#[test]
+fn whole_type_paths_are_understood() {
+    let mut message = Message::new();
+    message.add_segment(sample_pid_segment());
+    message.add_segment(sample_obx_segment("1", "100"));
+    let read = FullPathOruR01::from_message(&message).unwrap();
+    assert!(read.pid.is_some());
+    assert_eq!(read.obx.len(), 1);
+}
+
 /// Test segment with a repeating field (e.g. PID-3 patient identifier list)
 #[derive(DeriveSegment, Default, Debug, PartialEq)]
 #[hl7(id = "PID")]

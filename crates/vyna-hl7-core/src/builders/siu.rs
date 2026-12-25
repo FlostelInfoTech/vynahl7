@@ -11,6 +11,7 @@ pub struct SiuS12Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     placer_appointment_id: Option<String>,
     filler_appointment_id: Option<String>,
     patient_id: Option<String>,
@@ -30,6 +31,7 @@ impl SiuS12Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             placer_appointment_id: None,
             filler_appointment_id: None,
             patient_id: None,
@@ -39,6 +41,19 @@ impl SiuS12Builder {
             entered_by: None,
             resource_action_code: None,
         }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.control_id = Some(id.to_string());
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -114,7 +129,7 @@ impl SiuS12Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -146,6 +161,23 @@ impl SiuS12Builder {
         )); // SCH-20: Entered By Person
         self.base.message.add_segment(sch);
 
+        // PID segment if patient info provided
+        if self.patient_id.is_some() || self.patient_name.is_some() {
+            let mut pid = Segment::new("PID");
+            pid.add_field(Field::from_value("1"));
+            pid.add_field(Field::from_value(""));
+            pid.add_field(Field::from_delimited(
+                self.patient_id.as_deref().unwrap_or(""),
+            ));
+            pid.add_field(Field::from_value(""));
+
+            if let Some((family, given)) = &self.patient_name {
+                pid.add_field(super::name_field(family, given));
+            }
+
+            self.base.message.add_segment(pid);
+        }
+
         // RGS segment (required by the schema)
         let mut rgs = Segment::new("RGS");
         rgs.add_field(Field::from_value("1")); // Set ID
@@ -155,21 +187,6 @@ impl SiuS12Builder {
             )); // RGS-2: Segment Action Code
         }
         self.base.message.add_segment(rgs);
-
-        // PID segment if patient info provided
-        if self.patient_id.is_some() || self.patient_name.is_some() {
-            let mut pid = Segment::new("PID");
-            pid.add_field(Field::from_value("1"));
-            pid.add_field(Field::from_value(""));
-            pid.add_field(Field::from_value(self.patient_id.as_deref().unwrap_or("")));
-            pid.add_field(Field::from_value(""));
-
-            if let Some((family, given)) = &self.patient_name {
-                pid.add_field(super::name_field(family, given));
-            }
-
-            self.base.message.add_segment(pid);
-        }
 
         Ok(self.base.build())
     }
@@ -185,6 +202,19 @@ impl SiuS13Builder {
         let mut base = SiuS12Builder::new(version);
         base.base = MessageBuilder::new(version, "SIU", "S13");
         Self { base }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -264,6 +294,19 @@ impl SiuS14Builder {
         Self { base }
     }
 
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
+    }
+
     pub fn sending_application(mut self, app: &str) -> Self {
         self.base = self.base.sending_application(app);
         self
@@ -339,6 +382,19 @@ impl SiuS15Builder {
         let mut base = SiuS12Builder::new(version);
         base.base = MessageBuilder::new(version, "SIU", "S15");
         Self { base }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {

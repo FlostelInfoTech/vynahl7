@@ -3,6 +3,7 @@
 //! Converts FHIR Encounter resources back to HL7 v2.x PV1 segments.
 
 use super::split_trailing_zone;
+use crate::converters::identifiers::set_hd;
 use crate::error::ConversionResult;
 use crate::resources::common::*;
 use crate::resources::encounter::Encounter;
@@ -195,7 +196,7 @@ impl EncounterReverseConverter {
         // PV1-19: Visit Number (CX). Only the first identifier
         // is written: PV1-19 is a non-repeating field, so further
         // identifiers cannot be represented (format-inherent, not a
-        // shortcut). The forward converter reads the value only.
+        // shortcut).
         if let Some(ref identifiers) = encounter.identifier
             && let Some(first_id) = identifiers.first()
         {
@@ -204,10 +205,7 @@ impl EncounterReverseConverter {
                 let _ = pv1.set_component(19, 0, 0, value);
             }
             // Component 4: assigning authority (0-indexed: 3)
-            if let Some(ref system) = first_id.system {
-                let authority = system.strip_prefix("urn:oid:").unwrap_or(system);
-                let _ = pv1.set_component(19, 0, 3, authority);
-            }
+            set_hd(&mut pv1, 19, 0, 3, first_id);
             // Component 5: identifier type code (0-indexed: 4)
             if let Some(ref type_) = first_id.type_
                 && let Some(ref coding) = type_.coding
@@ -676,10 +674,10 @@ mod tests {
                 .and_then(|c| c.value())
         };
         assert_eq!(comp(0), Some("V111"));
-        assert_eq!(comp(3), Some("1.2.3.4"));
+        let authority = &field.repetitions[0].components[3].subcomponents;
+        let authority: Vec<_> = authority.iter().map(|s| s.value.as_str()).collect();
+        assert_eq!(authority, ["", "1.2.3.4", "ISO"]);
         assert_eq!(comp(4), Some("VN"));
-        // The forward converter reads the value only, so the extra
-        // components change nothing on re-forward.
         let hl7 = format!(
             "MSH|^~\\&|A|B|C|D|20240315||ADT^A01|1|P|2.5\r\
              PID|1||1||A^B||19800101|M\r{}",
@@ -689,6 +687,7 @@ mod tests {
         let ids = back.identifier.as_ref().unwrap();
         assert_eq!(ids.len(), 1);
         assert_eq!(ids[0].value.as_deref(), Some("V111"));
+        assert_eq!(ids[0].system.as_deref(), Some("urn:oid:1.2.3.4"));
     }
 
     #[test]

@@ -580,3 +580,40 @@ async fn sftp_poller_consumes_and_archives() {
     sftp.close().await.unwrap();
     tokio::fs::remove_dir_all(&server._dir).await.unwrap();
 }
+
+/// Servers drop idle sessions; a poller has to survive that.
+#[tokio::test]
+async fn sftp_connects_again_after_the_connection_is_lost() {
+    let server = start_server("reconnect", vec![]).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut config = password_config(&server);
+    config.addr = listener.local_addr().unwrap().to_string();
+    let (cut, _) = tokio::sync::broadcast::channel::<()>(1);
+    let cutter = cut.clone();
+    let target = server.addr;
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            let mut cut = cutter.subscribe();
+            tokio::spawn(async move {
+                let mut upstream = tokio::net::TcpStream::connect(target).await.unwrap();
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut client, &mut upstream) => {}
+                    _ = cut.recv() => {}
+                }
+            });
+        }
+    });
+
+    let mut sftp = SftpTransport::connect(config).await.unwrap();
+    sftp.put("inbox/a.hl7", MSH.as_bytes()).await.unwrap();
+    cut.send(()).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(sftp.list("inbox").await.unwrap().len(), 1);
+    assert_eq!(sftp.get("inbox/a.hl7").await.unwrap(), MSH.as_bytes());
+
+    sftp.close().await.unwrap();
+    assert!(matches!(
+        sftp.list("inbox").await,
+        Err(BatchError::NotConnected)
+    ));
+}

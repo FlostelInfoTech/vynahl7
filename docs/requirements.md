@@ -49,11 +49,15 @@ pointer to the suite that proves it. Roadmap items are marked
   ORM (O01), ORU (R01), OML (O21), OUL (R21), OMP (O09), PPR (PC1), QRY
   (A19, Q01, Q02), QBP, RSP, RAS/RDE/RDS/RGV/RRD/RRA (pharmacy), SIU
   (S12–S15), VXU (V04), ACK, and batch/file envelopes. Verify: builder
-  unit tests.
+  unit tests. ADT^A17 shall hold both patients. A builder shall not
+  supply content only the sender can know: a required value without one
+  is `Error::MissingRequiredField`, and every message builder shall take
+  its processing ID (MSH-11). Verify: `adt_a17_needs_both_patients`,
+  `builders_do_not_invent_content`.
 - REQ-CORE-050: Every message builder with a schema shall produce output
   that validates clean at v2.5 as built and after a strict parse
   round-trip, with composite inputs encoded as literal delimiters
-  (never `\S\`/`\T\`/`\R\`). Verify: `builder_conformance.rs` (84 tests).
+  (never `\S\`/`\T\`/`\R\`). Verify: `builder_conformance.rs` (87 tests).
 - REQ-CORE-060: Character-set handling shall support MSH-18 declared
   charsets for encode/decode paths. Verify: charset tests.
 - REQ-CORE-070: Errors shall use typed `thiserror` errors with a
@@ -134,6 +138,10 @@ pointer to the suite that proves it. Roadmap items are marked
   Immunization, ServiceRequest, Specimen) plus 4 reverse
   converters (Patient, Observation, Encounter, Practitioner). Verify:
   fhir converter tests and examples.
+- REQ-CONV-015: `Identifier.system` and `Coding.system` shall hold only
+  an address the message carries, HL7 publishes or the site registered;
+  a name without one is kept as `assigner.display` or leaves the system
+  out. Verify: `coding_systems.rs` and `identifiers.rs` unit tests.
 - REQ-CONV-020: ER7 ↔ XML transcoding (`er7_to_xml`, `xml_to_er7`) shall
   round-trip messages. Verify: xml tests.
 - REQ-CONV-030: Schema-driven cross-version conversion with a

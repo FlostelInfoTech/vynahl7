@@ -319,9 +319,11 @@ fn extract_delimiters_with_config(input: &str, config: &ParserConfig) -> Result<
 /// ⚠️ Only right before a field separator or the end of the segment. Anything
 /// else there is a missing separator, which must stay an error.
 pub(crate) fn encoding_characters_end(input: &str, field_sep: char) -> usize {
-    let mut after = input.get(8..).unwrap_or("").chars();
+    // Blanks at the end of a line do not count, as in any other line.
+    let line = input.split(['\r', '\n']).next().unwrap_or("").trim_end();
+    let mut after = line.get(8..).unwrap_or("").chars();
     match (after.next(), after.next()) {
-        (Some(c), None | Some('\r' | '\n')) if c.is_ascii_punctuation() && c != field_sep => 9,
+        (Some(c), None) if c.is_ascii_punctuation() && c != field_sep => 9,
         (Some(c), Some(next))
             if c.is_ascii_punctuation() && c != field_sep && next == field_sep =>
         {

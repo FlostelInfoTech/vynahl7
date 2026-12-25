@@ -1,5 +1,6 @@
 //! Pharmacy / immunization message builders (RDE, RDS, VXU).
 
+use super::super::components_field;
 use super::VisitInfo;
 use super::{
     MessageBuilder, PatientAddress, PatientDemographics, PatientIdentifier, generate_control_id,
@@ -94,7 +95,7 @@ fn emit_rxe(prescription: &PharmacyPrescription) -> Segment {
     rxe.add_field(rxe2);
     rxe.add_field(Field::from_value(&prescription.dose)); // RXE-3
     rxe.add_field(Field::from_value("")); // RXE-4
-    rxe.add_field(Field::from_value(&prescription.dose_unit)); // RXE-5
+    rxe.add_field(components_field(&prescription.dose_unit)); // RXE-5
     rxe.add_field(Field::from_value("")); // RXE-6
     rxe.add_field(Field::from_value(
         prescription.pharmacy_instructions.as_deref().unwrap_or(""),
@@ -148,7 +149,7 @@ fn emit_rxo(prescription: &PharmacyPrescription) -> Segment {
 
     rxo.add_field(Field::from_value(&prescription.dose)); // RXO-2 give amount min
     rxo.add_field(Field::from_value("")); // RXO-3 give amount max
-    rxo.add_field(Field::from_value(&prescription.dose_unit)); // RXO-4 give units
+    rxo.add_field(components_field(&prescription.dose_unit)); // RXO-4 give units
     rxo.add_field(Field::from_value("")); // RXO-5 requested dosage form
     rxo.add_field(Field::from_value("")); // RXO-6 pharmacy/treatment instructions
     rxo.add_field(Field::from_value(
@@ -185,7 +186,7 @@ fn emit_rxo(prescription: &PharmacyPrescription) -> Segment {
 fn emit_orc_pharmacy(prescription: &PharmacyPrescription, order_control: &str) -> Segment {
     let mut orc = Segment::new("ORC");
     orc.add_field(Field::from_value(order_control)); // ORC-1
-    orc.add_field(Field::from_value(&prescription.order_id)); // ORC-2
+    orc.add_field(components_field(&prescription.order_id)); // ORC-2
     orc.add_field(Field::from_value("")); // ORC-3
     orc.add_field(Field::from_value("")); // ORC-4
     orc.add_field(Field::from_value(
@@ -207,7 +208,7 @@ fn emit_orc_pharmacy(prescription: &PharmacyPrescription, order_control: &str) -
     for _ in 13..=15 {
         orc.add_field(Field::from_value(""));
     }
-    orc.add_field(Field::from_value(
+    orc.add_field(components_field(
         prescription.order_control_reason.as_deref().unwrap_or(""),
     )); // ORC-16
     orc
@@ -329,7 +330,7 @@ impl RichOmpO09Builder {
 
         // RXR route.
         let mut rxr = Segment::new("RXR");
-        rxr.add_field(Field::from_value(&self.prescription.route));
+        rxr.add_field(components_field(&self.prescription.route));
         self.base.message.add_segment(rxr);
 
         Ok(self.base.build())
@@ -513,7 +514,7 @@ impl RichRdeO11Builder {
 
         // RXR route.
         let mut rxr = Segment::new("RXR");
-        rxr.add_field(Field::from_value(&self.prescription.route));
+        rxr.add_field(components_field(&self.prescription.route));
         self.base.message.add_segment(rxr);
 
         Ok(self.base.build())
@@ -708,7 +709,7 @@ impl RichRdsO13Builder {
         // ORC — "RE" (observations/performed).
         let mut orc = Segment::new("ORC");
         orc.add_field(Field::from_value("RE"));
-        orc.add_field(Field::from_value(&d.order_id));
+        orc.add_field(components_field(&d.order_id));
         self.base.message.add_segment(orc);
 
         // RXD positional through RXD-9.
@@ -724,10 +725,8 @@ impl RichRdsO13Builder {
         rxd.add_field(rxd2);
         rxd.add_field(Field::from_value(&d.dispense_date)); // RXD-3
         rxd.add_field(Field::from_value(&d.actual_dose)); // RXD-4
-        rxd.add_field(Field::from_value(&d.actual_dose_unit)); // RXD-5
-        rxd.add_field(Field::from_value(
-            d.actual_strength.as_deref().unwrap_or(""),
-        )); // RXD-6
+        rxd.add_field(components_field(&d.actual_dose_unit)); // RXD-5
+        rxd.add_field(components_field(d.actual_strength.as_deref().unwrap_or(""))); // RXD-6
         rxd.add_field(Field::from_value(
             d.prescription_number.as_deref().unwrap_or(""),
         )); // RXD-7
@@ -739,7 +738,7 @@ impl RichRdsO13Builder {
 
         // RXR — actual route.
         let mut rxr = Segment::new("RXR");
-        rxr.add_field(Field::from_value(&d.actual_route));
+        rxr.add_field(components_field(&d.actual_route));
         self.base.message.add_segment(rxr);
 
         Ok(self.base.build())
@@ -759,6 +758,11 @@ pub struct ImmunizationEvent {
     pub vaccine_name: String,
     /// RXA-3 / RXA-4 date/time of administration.
     pub administered_date: String,
+    /// RXA-6 administered amount, e.g. `0.5`. `None` sends `999`, the value
+    /// the CDC guide defines for an unknown amount (RXA-6 is required).
+    pub administered_amount: Option<String>,
+    /// RXA-7 units of the amount as a CE, e.g. `mL^milliliter^UCUM`.
+    pub administered_units: Option<String>,
     /// RXA-15 substance lot number.
     pub lot_number: Option<String>,
     /// RXA-16 substance expiration date (YYYYMMDD).
@@ -932,14 +936,26 @@ impl RichVxuV04Builder {
             imm.vaccine_code.as_deref().unwrap_or(""),
         ));
         rep.add_component(Component::from_value(&imm.vaccine_name));
-        rep.add_component(Component::from_value("CVX"));
+        // The code system belongs to a code: a name alone has none.
+        rep.add_component(Component::from_value(
+            if imm.vaccine_code.as_deref().is_some_and(|c| !c.is_empty()) {
+                "CVX"
+            } else {
+                ""
+            },
+        ));
         rxa5.add_repetition(rep);
         rxa.add_field(rxa5);
-        rxa.add_field(Field::from_value("999")); // RXA-6 amount (unknown)
-        for _ in 7..=9 {
+        rxa.add_field(Field::from_value(
+            imm.administered_amount.as_deref().unwrap_or("999"),
+        )); // RXA-6 amount
+        rxa.add_field(components_field(
+            imm.administered_units.as_deref().unwrap_or(""),
+        )); // RXA-7
+        for _ in 8..=9 {
             rxa.add_field(Field::from_value(""));
         }
-        rxa.add_field(Field::from_value(
+        rxa.add_field(components_field(
             imm.administered_by.as_deref().unwrap_or(""),
         )); // RXA-10
         for _ in 11..=14 {
@@ -961,31 +977,33 @@ impl RichVxuV04Builder {
         self.base.message.add_segment(rxa);
 
         // RXR — route / site.
-        let mut rxr = Segment::new("RXR");
-        rxr.add_field(Field::from_value(imm.route.as_deref().unwrap_or(""))); // RXR-1
-        rxr.add_field(Field::from_value(imm.site.as_deref().unwrap_or(""))); // RXR-2
-        self.base.message.add_segment(rxr);
+        if imm.route.is_some() || imm.site.is_some() {
+            let mut rxr = Segment::new("RXR");
+            rxr.add_field(components_field(imm.route.as_deref().unwrap_or(""))); // RXR-1
+            rxr.add_field(components_field(imm.site.as_deref().unwrap_or(""))); // RXR-2
+            self.base.message.add_segment(rxr);
+        }
 
         // OBX — dose-in-series (LOINC 30973-2).
-        let mut obx = Segment::new("OBX");
-        obx.add_field(Field::from_value("1")); // OBX-1
-        obx.add_field(Field::from_value("NM")); // OBX-2
-        let mut obx3 = Field::new();
-        let mut obx3_rep = Repetition::new();
-        obx3_rep.add_component(Component::from_value("30973-2"));
-        obx3_rep.add_component(Component::from_value("Dose number in series"));
-        obx3_rep.add_component(Component::from_value("LN"));
-        obx3.add_repetition(obx3_rep);
-        obx.add_field(obx3);
-        obx.add_field(Field::from_value("")); // OBX-4
-        obx.add_field(Field::from_value(
-            imm.dose_number.map(|d| d.to_string()).unwrap_or_default(),
-        )); // OBX-5
-        for _ in 6..=10 {
-            obx.add_field(Field::from_value(""));
+        if let Some(dose_number) = imm.dose_number {
+            let mut obx = Segment::new("OBX");
+            obx.add_field(Field::from_value("1")); // OBX-1
+            obx.add_field(Field::from_value("NM")); // OBX-2
+            let mut obx3 = Field::new();
+            let mut obx3_rep = Repetition::new();
+            obx3_rep.add_component(Component::from_value("30973-2"));
+            obx3_rep.add_component(Component::from_value("Dose number in series"));
+            obx3_rep.add_component(Component::from_value("LN"));
+            obx3.add_repetition(obx3_rep);
+            obx.add_field(obx3);
+            obx.add_field(Field::from_value("")); // OBX-4
+            obx.add_field(Field::from_value(dose_number.to_string())); // OBX-5
+            for _ in 6..=10 {
+                obx.add_field(Field::from_value(""));
+            }
+            obx.add_field(Field::from_value("F")); // OBX-11
+            self.base.message.add_segment(obx);
         }
-        obx.add_field(Field::from_value("F")); // OBX-11
-        self.base.message.add_segment(obx);
 
         Ok(self.base.build())
     }
@@ -1169,7 +1187,7 @@ impl RichRasO17Builder {
         // request one, so `NW` would be wrong.
         let mut orc = Segment::new("ORC");
         orc.add_field(Field::from_value("RE")); // ORC-1
-        orc.add_field(Field::from_value(&a.order_id)); // ORC-2 placer
+        orc.add_field(components_field(&a.order_id)); // ORC-2 placer
         self.base.message.add_segment(orc);
 
         // RXA, positional through RXA-20.
@@ -1230,8 +1248,8 @@ impl RichRasO17Builder {
         // emitted even when the route is unrecorded rather than dropping a
         // mandatory segment.
         let mut rxr = Segment::new("RXR");
-        rxr.add_field(Field::from_value(a.route.as_deref().unwrap_or(""))); // RXR-1
-        rxr.add_field(Field::from_value(a.site.as_deref().unwrap_or(""))); // RXR-2
+        rxr.add_field(components_field(a.route.as_deref().unwrap_or(""))); // RXR-1
+        rxr.add_field(components_field(a.site.as_deref().unwrap_or(""))); // RXR-2
         self.base.message.add_segment(rxr);
 
         Ok(self.base.build())

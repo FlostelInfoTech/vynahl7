@@ -1,6 +1,6 @@
 //! Condition converter - PRB/DG1 segments to FHIR Condition resource
 
-use super::coding_systems::convert_coding_system;
+use super::coding_systems::system_of;
 use super::procedure::ProcedureConverter;
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
@@ -78,11 +78,7 @@ impl ConditionConverter {
             }
 
             // Component 3: Coding System (1-based indexing)
-            if let Ok(Some(system)) = terser.get(&format!("{}-3", code_path))
-                && !system.is_empty()
-            {
-                coding.system = Some(convert_coding_system(system));
-            }
+            coding.system = system_of(&terser, &code_path);
 
             condition.code = Some(CodeableConcept {
                 coding: Some(vec![coding]),
@@ -102,7 +98,7 @@ impl ConditionConverter {
             && !patient_id.is_empty()
         {
             condition.subject = Some(Reference {
-                reference: Some(format!("Patient/{}", patient_id)),
+                reference: Some(super::reference_to("Patient", patient_id)),
                 type_: Some("Patient".to_string()),
                 identifier: None,
                 display: None,
@@ -142,8 +138,9 @@ impl ConditionConverter {
         // ancillary: lenient by design (see crate docs "Invalid datetime
         // handling").
         if status != "active" {
-            condition.abatement_date_time =
-                resolved_on.and_then(|date| ProcedureConverter::convert_datetime(date).ok());
+            condition.abatement_date_time = resolved_on.and_then(|date| {
+                ProcedureConverter::convert_datetime(&super::in_message_zone(&terser, date)).ok()
+            });
         }
         Self::set_clinical_status(&mut condition, status);
 
@@ -180,11 +177,7 @@ impl ConditionConverter {
             }
 
             // Component 3: Coding System (1-based indexing)
-            if let Ok(Some(system)) = terser.get(&format!("{}-3", code_path))
-                && !system.is_empty()
-            {
-                coding.system = Some(convert_coding_system(system));
-            }
+            coding.system = system_of(&terser, &code_path);
 
             condition.code = Some(CodeableConcept {
                 coding: Some(vec![coding]),
@@ -204,7 +197,7 @@ impl ConditionConverter {
             && !patient_id.is_empty()
         {
             condition.subject = Some(Reference {
-                reference: Some(format!("Patient/{}", patient_id)),
+                reference: Some(super::reference_to("Patient", patient_id)),
                 type_: Some("Patient".to_string()),
                 identifier: None,
                 display: None,

@@ -3,6 +3,7 @@
 //! Converts FHIR Observation resources back to HL7 v2.x OBX segments.
 
 use super::split_trailing_zone;
+use crate::converters::coding_systems::coding_system_name;
 use crate::error::ConversionResult;
 use crate::resources::common::*;
 use crate::resources::observation::{Observation, ObservationReferenceRange};
@@ -125,20 +126,17 @@ impl ObservationReverseConverter {
         field_num: usize,
         concept: &CodeableConcept,
     ) -> ConversionResult<()> {
-        if let Some(ref coding) = concept.coding {
-            if let Some(first_coding) = coding.first() {
-                // CE structure: 1=Identifier, 2=Text, 3=Coding System
-                if let Some(ref code) = first_coding.code {
-                    let _ = obx.set_component(field_num, 0, 0, code);
-                }
-                if let Some(ref display) = first_coding.display {
-                    let _ = obx.set_component(field_num, 0, 1, display);
-                }
-                if let Some(ref system) = first_coding.system {
-                    // Extract coding system name from URL
-                    let system_name = Self::extract_coding_system_name(system);
-                    let _ = obx.set_component(field_num, 0, 2, &system_name);
-                }
+        if let Some(first_coding) = concept.coding.as_ref().and_then(|c| c.first()) {
+            // CE structure: 1=Identifier, 2=Text, 3=Coding System
+            if let Some(ref code) = first_coding.code {
+                let _ = obx.set_component(field_num, 0, 0, code);
+            }
+            // The text of the concept stands in for a missing display.
+            if let Some(display) = first_coding.display.as_ref().or(concept.text.as_ref()) {
+                let _ = obx.set_component(field_num, 0, 1, display);
+            }
+            if let Some(ref system) = first_coding.system {
+                let _ = obx.set_component(field_num, 0, 2, coding_system_name(system));
             }
         } else if let Some(ref text) = concept.text {
             // Text-only CE: component 1 stays empty ('^text') so
@@ -273,48 +271,14 @@ impl ObservationReverseConverter {
             "amended" => "C",     // Corrected
             "corrected" => "C",   // Corrected
             "cancelled" => "X",   // Cancelled
-            // D, not W: the forward converter reads D as
-            // entered-in-error and W as final.
+            // W ("post original as wrong") reads back the same, but it is
+            // for a result that was sent for the wrong patient.
             "entered-in-error" => "D", // Deleted (entered in error)
             // HL7 has no code for it; never call such a result final.
             "unknown" => "P",
             _ => "F", // Default to final
         }
         .to_string()
-    }
-
-    /// Extract a coding system name from a URL
-    fn extract_coding_system_name(system: &str) -> String {
-        // Common FHIR coding system URL patterns
-        if system.contains("loinc") {
-            "LN".to_string()
-        } else if system.contains("snomed") {
-            "SCT".to_string()
-        } else if system.contains("icd-10") {
-            "ICD10".to_string()
-        } else if system.contains("icd-9") {
-            "ICD9".to_string()
-        } else if system.contains("cpt") {
-            "CPT".to_string()
-        } else if system.contains("rxnorm") {
-            "RXNORM".to_string()
-        } else if system.contains("ucum") {
-            "UCUM".to_string()
-        } else if system.contains("sid/cvx") {
-            "CVX".to_string()
-        } else if system.contains("sid/ndc") {
-            "NDC".to_string()
-        } else if system.contains("sid/mvx") {
-            "MVX".to_string()
-        } else {
-            // Strip the urn:oid: prefix the forward converter adds
-            // before the last-segment fallback; otherwise the whole
-            // URI is kept and the system doubles every round trip.
-            system
-                .strip_prefix("urn:oid:")
-                .unwrap_or(system.split('/').next_back().unwrap_or("L"))
-                .to_string()
-        }
     }
 }
 
@@ -419,14 +383,8 @@ mod tests {
 
     #[test]
     fn test_extract_coding_system() {
-        assert_eq!(
-            ObservationReverseConverter::extract_coding_system_name("http://loinc.org"),
-            "LN"
-        );
-        assert_eq!(
-            ObservationReverseConverter::extract_coding_system_name("http://snomed.info/sct"),
-            "SCT"
-        );
+        assert_eq!(coding_system_name("http://loinc.org"), "LN");
+        assert_eq!(coding_system_name("http://snomed.info/sct"), "SCT");
     }
 
     #[test]
@@ -538,27 +496,42 @@ mod tests {
     }
 
     #[test]
-    fn test_coding_system_names_match_forward_converter() {
-        // The forward converter maps ICD10/ICD9/CPT to the FHIR
-        // system URIs; anything else re-forwards to urn:oid:<name>.
-        assert_eq!(
-            ObservationReverseConverter::extract_coding_system_name(
-                "http://hl7.org/fhir/sid/icd-10"
-            ),
-            "ICD10"
-        );
-        assert_eq!(
-            ObservationReverseConverter::extract_coding_system_name(
-                "http://hl7.org/fhir/sid/icd-9-cm"
-            ),
-            "ICD9"
-        );
-        assert_eq!(
-            ObservationReverseConverter::extract_coding_system_name(
-                "http://www.ama-assn.org/go/cpt"
-            ),
-            "CPT"
-        );
+    fn code_systems_come_back_as_they_were() {
+        for system in [
+            "http://hl7.org/fhir/sid/icd-10-cm",
+            "http://www.cms.gov/Medicare/Coding/ICD10",
+            "http://www.ama-assn.org/go/cpt",
+            "http://hl7.org/fhir/sid/icd-10",
+            "http://hl7.org/fhir/sid/icd-9-cm",
+            "http://unitsofmeasure.org",
+            "http://loinc.org",
+        ] {
+            let name = coding_system_name(system);
+            assert_eq!(
+                crate::converters::coding_systems::convert_coding_system(&name).as_deref(),
+                Some(system)
+            );
+        }
+    }
+
+    #[test]
+    fn the_text_of_a_concept_stands_in_for_a_display() {
+        let mut code = create_code();
+        code.coding.as_mut().unwrap()[0].display = None;
+        let obx =
+            ObservationReverseConverter::convert(&Observation::new("final".to_string(), code), 1)
+                .unwrap();
+        let code = obx.get_field(3).unwrap().repetitions[0].clone();
+        assert_eq!(code.components[1].value(), Some("Glucose"));
+
+        // An empty list of codings is no coding.
+        let mut code = create_code();
+        code.coding = Some(Vec::new());
+        let obx =
+            ObservationReverseConverter::convert(&Observation::new("final".to_string(), code), 1)
+                .unwrap();
+        let code = obx.get_field(3).unwrap().repetitions[0].clone();
+        assert_eq!(code.components[1].value(), Some("Glucose"));
     }
 
     #[test]
@@ -582,7 +555,7 @@ mod tests {
             .and_then(|f| f.repetitions.first())
             .and_then(|r| r.components.get(2))
             .and_then(|c| c.value());
-        assert_eq!(system, Some("ICD10"));
+        assert_eq!(system, Some("I10"));
         let back = round_trip(&obx);
         let coding = back.code.coding.as_ref().unwrap();
         assert_eq!(
@@ -619,9 +592,8 @@ mod tests {
 
     #[test]
     fn test_unknown_coding_system_round_trips_stably() {
-        // 'C1^Disp^LOCAL' forwards to system 'urn:oid:LOCAL'; the
-        // reverse must strip the prefix so the system does not
-        // double on every round trip.
+        // Releases before 0.13 made 'urn:oid:LOCAL' of 'C1^Disp^LOCAL'.
+        // The name comes back, and does not become an address again.
         let mut observation = Observation::new("final".to_string(), create_code());
         observation.value_codeable_concept = Some(CodeableConcept {
             coding: Some(vec![Coding {
@@ -647,7 +619,7 @@ mod tests {
             .coding
             .as_ref()
             .unwrap();
-        assert_eq!(coding[0].system.as_deref(), Some("urn:oid:LOCAL"));
+        assert_eq!(coding[0].system, None);
     }
 
     #[test]
@@ -660,11 +632,7 @@ mod tests {
             ("http://hl7.org/fhir/sid/ndc", "NDC"),
             ("http://hl7.org/fhir/sid/mvx", "MVX"),
         ] {
-            assert_eq!(
-                ObservationReverseConverter::extract_coding_system_name(uri),
-                table,
-                "{uri}"
-            );
+            assert_eq!(coding_system_name(uri), table, "{uri}");
             // Forward -> reverse -> forward preserves the URI.
             let hl7 = format!(
                 "MSH|^~\\&|A|B|C|D|20240315||ORU^R01|1|P|2.5\r\

@@ -2,7 +2,7 @@
 //!
 //! Based on HL7 v2-to-FHIR mapping: <https://build.fhir.org/ig/HL7/v2-to-fhir/ConceptMap-segment-obx-to-observation.html>
 
-use super::coding_systems::convert_coding_system;
+use super::coding_systems::system_of;
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -90,11 +90,7 @@ impl ObservationConverter {
             }
 
             // OBX-3-3: Name of Coding System (third component, 1-based indexing)
-            if let Ok(Some(system)) = terser.get(&format!("{}-3", code_path))
-                && !system.is_empty()
-            {
-                coding.system = Some(convert_coding_system(system));
-            }
+            coding.system = system_of(&terser, &code_path);
 
             CodeableConcept {
                 coding: Some(vec![coding]),
@@ -291,7 +287,9 @@ impl ObservationConverter {
         if let Ok(Some(datetime)) = terser.get(&datetime_path)
             && !datetime.is_empty()
         {
-            observation.effective_date_time = Some(Self::convert_datetime(datetime)?);
+            observation.effective_date_time = Some(Self::convert_datetime(
+                &super::in_message_zone(&terser, datetime),
+            )?);
         }
 
         // OBX-16: Responsible Observer -> Observation.performer
@@ -304,7 +302,7 @@ impl ObservationConverter {
             && !observer_id.is_empty()
         {
             let mut reference = Reference {
-                reference: Some(format!("Practitioner/{}", observer_id)),
+                reference: Some(super::reference_to("Practitioner", observer_id)),
                 type_: Some("Practitioner".to_string()),
                 identifier: None,
                 display: None,
@@ -435,11 +433,7 @@ impl ObservationConverter {
                 }
 
                 // Component 3: Coding System (1-based indexing)
-                if let Ok(Some(system)) = terser.get(&format!("{}-3", value_path))
-                    && !system.is_empty()
-                {
-                    coding.system = Some(convert_coding_system(system));
-                }
+                coding.system = system_of(terser, value_path);
 
                 observation.value_codeable_concept = Some(CodeableConcept {
                     coding: Some(vec![coding]),
@@ -461,7 +455,9 @@ impl ObservationConverter {
             }
             "TS" | "DTM" => {
                 // Timestamp, DateTime
-                observation.value_date_time = Some(Self::convert_datetime(value)?);
+                observation.value_date_time = Some(Self::convert_datetime(
+                    &super::in_message_zone(terser, value),
+                )?);
             }
             _ => {
                 // Default to string for unknown types
@@ -557,7 +553,7 @@ impl ObservationConverter {
         } else if bytes.len() >= 12 && bytes[..12].iter().all(|b| b.is_ascii_digit()) {
             if valid_hl7_date(&stem[0..8]) && valid_hl7_hour_min(&stem[8..12]) {
                 Ok(format!(
-                    "{}-{}-{}T{}:{}{}",
+                    "{}-{}-{}T{}:{}:00{}",
                     &stem[0..4],
                     &stem[4..6],
                     &stem[6..8],
@@ -808,7 +804,7 @@ mod tests {
     fn test_datetime_preserves_minutes_and_zone() {
         assert_eq!(
             ObservationConverter::convert_datetime("202403151000").unwrap(),
-            "2024-03-15T10:00"
+            "2024-03-15T10:00:00"
         );
         assert_eq!(
             ObservationConverter::convert_datetime("20240315100000+0500").unwrap(),

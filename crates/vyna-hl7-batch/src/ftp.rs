@@ -136,19 +136,24 @@ impl FtpTransport {
         self.in_step = false;
         self.stream = None;
         let connect_timeout = self.config.connect_timeout;
-        let mut addrs =
+        let addrs =
             tokio::time::timeout(connect_timeout, tokio::net::lookup_host(&self.config.addr))
                 .await
                 .map_err(|_| BatchError::Timeout(connect_timeout))?
                 .map_err(FtpError::ConnectionError)
                 .map_err(BatchError::from)?;
-        let addr: std::net::SocketAddr = addrs.next().ok_or_else(|| {
-            BatchError::from(FtpError::ConnectionError(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                format!("could not resolve '{}'", self.config.addr),
-            )))
-        })?;
-        let mut stream = AsyncFtpStream::connect_timeout(addr, self.config.connect_timeout).await?;
+        // Each address in turn: a host often has one that does not answer.
+        let mut connected = Err(FtpError::ConnectionError(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("could not resolve '{}'", self.config.addr),
+        )));
+        for addr in addrs {
+            connected = AsyncFtpStream::connect_timeout(addr, connect_timeout).await;
+            if connected.is_ok() {
+                break;
+            }
+        }
+        let mut stream = connected?;
         let timeout = self.config.command_timeout;
         crate::timed(
             timeout,

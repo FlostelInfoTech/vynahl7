@@ -7,6 +7,7 @@
 //! structure); the variant is expressed via [`RichSiuS12Builder::trigger_event`]
 //! and the SCH-6 event reason.
 
+use super::super::components_field;
 use super::VisitInfo;
 use super::{
     MessageBuilder, PatientAddress, PatientDemographics, PatientIdentifier, generate_control_id,
@@ -296,10 +297,10 @@ impl RichSiuS12Builder {
 
         // SCH positionally through SCH-25.
         let mut sch = Segment::new("SCH");
-        sch.add_field(Field::from_value(
+        sch.add_field(components_field(
             self.placer_appointment_id.as_deref().unwrap_or(""),
         )); // SCH-1
-        sch.add_field(Field::from_value(
+        sch.add_field(components_field(
             self.filler_appointment_id.as_deref().unwrap_or(""),
         )); // SCH-2
         for _ in 3..=5 {
@@ -363,7 +364,7 @@ impl RichSiuS12Builder {
         for _ in 21..=24 {
             sch.add_field(Field::from_value(""));
         }
-        sch.add_field(Field::from_value(
+        sch.add_field(components_field(
             self.filler_status_code.as_deref().unwrap_or(""),
         )); // SCH-25
         self.base.message.add_segment(sch);
@@ -384,6 +385,14 @@ impl RichSiuS12Builder {
             rgs.add_field(Field::from_value(&res.resource_group_id)); // RGS-3
             self.base.message.add_segment(rgs);
 
+            if let Some(loc) = &res.location {
+                let mut ail = Segment::new("AIL");
+                ail.add_field(Field::from_value("1")); // AIL-1
+                ail.add_field(Field::from_value("")); // AIL-2
+                ail.add_field(components_field(loc)); // AIL-3
+                self.base.message.add_segment(ail);
+            }
+
             let mut aip = Segment::new("AIP");
             aip.add_field(Field::from_value("1")); // AIP-1
             aip.add_field(Field::from_value("")); // AIP-2 action code
@@ -401,14 +410,6 @@ impl RichSiuS12Builder {
             aip.add_field(Field::from_value("")); // AIP-8
             aip.add_field(Field::from_value(res.duration_minutes.to_string())); // AIP-9
             self.base.message.add_segment(aip);
-
-            if let Some(loc) = &res.location {
-                let mut ail = Segment::new("AIL");
-                ail.add_field(Field::from_value("1")); // AIL-1
-                ail.add_field(Field::from_value("")); // AIL-2
-                ail.add_field(Field::from_value(loc)); // AIL-3
-                self.base.message.add_segment(ail);
-            }
         }
 
         Ok(self.base.build())

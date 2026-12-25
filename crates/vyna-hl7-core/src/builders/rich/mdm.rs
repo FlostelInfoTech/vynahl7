@@ -38,6 +38,8 @@ pub struct RichMdmT02Builder {
     document: DocumentHeader,
     // OBX — optional document body
     document_content: Option<String>,
+    content_identifier: Option<String>,
+    content_status: Option<String>,
 }
 
 impl RichMdmT02Builder {
@@ -57,6 +59,8 @@ impl RichMdmT02Builder {
             visit: VisitInfo::default(),
             document: DocumentHeader::default(),
             document_content: None,
+            content_identifier: None,
+            content_status: None,
         }
     }
 
@@ -226,6 +230,25 @@ impl RichMdmT02Builder {
         self
     }
 
+    /// OBX-3 of the document content, e.g. `18842-5^Discharge summary^LN`.
+    ///
+    /// Without it OBX-3 is the document type of TXA-2, a code of HL7 table
+    /// 0270.
+    pub fn content_identifier(mut self, identifier: &str) -> Self {
+        self.content_identifier = Some(identifier.to_string());
+        self
+    }
+
+    /// OBX-11 of the document content, HL7 table 0085.
+    ///
+    /// Without it the status follows TXA-17: `P` (preliminary) while the
+    /// document is dictated, documented, in progress, incomplete or
+    /// pre-authenticated, else `F` (final).
+    pub fn content_status(mut self, status: &str) -> Self {
+        self.content_status = Some(status.to_string());
+        self
+    }
+
     pub fn build(mut self) -> Result<Message> {
         let control_id = self.control_id.unwrap_or_else(generate_control_id);
 
@@ -262,19 +285,34 @@ impl RichMdmT02Builder {
             let mut obx = Segment::new("OBX");
             obx.add_field(Field::from_value("1")); // OBX-1
             obx.add_field(Field::from_value("TX")); // OBX-2
-            // OBX-3 observation identifier (CWE: DOCUMENT^Document Content).
-            let mut field = Field::new();
-            let mut rep = Repetition::new();
-            rep.add_component(Component::from_value("DOCUMENT"));
-            rep.add_component(Component::from_value("Document Content"));
-            field.add_repetition(rep);
-            obx.add_field(field);
+            // OBX-3 observation identifier
+            obx.add_field(match &self.content_identifier {
+                Some(identifier) => Field::from_delimited(identifier),
+                None => match self.document.document_type.as_deref() {
+                    Some(kind) if !kind.is_empty() => {
+                        let mut rep = Repetition::new();
+                        rep.add_component(Component::from_value(kind));
+                        rep.add_component(Component::from_value(""));
+                        rep.add_component(Component::from_value("HL70270"));
+                        let mut field = Field::new();
+                        field.add_repetition(rep);
+                        field
+                    }
+                    _ => Field::from_value(""),
+                },
+            });
             obx.add_field(Field::from_value("")); // OBX-4 sub-ID
             obx.add_field(Field::from_value(content)); // OBX-5
             for _ in 6..=10 {
                 obx.add_field(Field::from_value(""));
             }
-            obx.add_field(Field::from_value("F")); // OBX-11
+            let status = self.content_status.as_deref().unwrap_or(
+                match self.document.completion_status.as_deref() {
+                    Some("DI" | "DO" | "IP" | "IN" | "PA") => "P",
+                    _ => "F",
+                },
+            );
+            obx.add_field(Field::from_value(status)); // OBX-11
             self.base.message.add_segment(obx);
         }
 

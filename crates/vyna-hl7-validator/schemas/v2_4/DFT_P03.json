@@ -180,14 +180,14 @@
             "1": {
               "name": "Message Code",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 3,
               "table_id": "0076"
             },
             "2": {
               "name": "Trigger Event",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 3,
               "table_id": "0003"
             },
@@ -217,7 +217,7 @@
             "1": {
               "name": "Processing ID",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 1,
               "table_id": "0103"
             },
@@ -241,7 +241,7 @@
             "1": {
               "name": "Version ID",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 5,
               "table_id": "0104"
             },
@@ -621,7 +621,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -681,7 +681,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -741,7 +741,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -1461,7 +1461,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -1551,7 +1551,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -2001,7 +2001,7 @@
           "name": "Production Class Code",
           "data_type": "CE",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 250,
           "table_id": "0429",
           "components": {
@@ -2303,7 +2303,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -3266,7 +3266,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -4016,7 +4016,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -4077,7 +4077,7 @@
             "1": {
               "name": "Financial Class Code",
               "data_type": "IS",
-              "required": true,
+              "required": false,
               "max_length": 20,
               "table_id": "0064"
             },
@@ -4221,7 +4221,7 @@
             "1": {
               "name": "Discharge Location",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "table_id": "0113"
             },
             "2": {
@@ -4521,7 +4521,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -5761,7 +5761,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -8603,7 +8603,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 2,
+          "max_length": 3,
           "table_id": "0125"
         },
         "3": {
@@ -8721,7 +8721,7 @@
           "name": "Abnormal Flags",
           "data_type": "IS",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 5,
           "table_id": "0078"
         },
@@ -8729,14 +8729,14 @@
           "name": "Probability",
           "data_type": "NM",
           "required": false,
-          "repeating": true,
+          "repeating": false,
           "max_length": 5
         },
         "10": {
           "name": "Nature of Abnormal Test",
           "data_type": "ID",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 2,
           "table_id": "0080"
         },
@@ -8842,7 +8842,7 @@
           "name": "Responsible Observer",
           "data_type": "XCN",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 250,
           "components": {
             "1": {
@@ -9209,7 +9209,7 @@
             "1": {
               "name": "Price",
               "data_type": "MO",
-              "required": true,
+              "required": false,
               "max_length": 20
             },
             "2": {
@@ -9256,7 +9256,7 @@
             "1": {
               "name": "Price",
               "data_type": "MO",
-              "required": true,
+              "required": false,
               "max_length": 20
             },
             "2": {
@@ -9395,7 +9395,7 @@
             "1": {
               "name": "Price",
               "data_type": "MO",
-              "required": true,
+              "required": false,
               "max_length": 20
             },
             "2": {
@@ -9820,7 +9820,7 @@
             "1": {
               "name": "Price",
               "data_type": "MO",
-              "required": true,
+              "required": false,
               "max_length": 20
             },
             "2": {
@@ -11072,7 +11072,7 @@
             "1": {
               "name": "Price",
               "data_type": "MO",
-              "required": true,
+              "required": false,
               "max_length": 20
             },
             "2": {
@@ -11432,7 +11432,7 @@
             "1": {
               "name": "Price",
               "data_type": "MO",
-              "required": true,
+              "required": false,
               "max_length": 20
             },
             "2": {
@@ -11487,7 +11487,7 @@
             "1": {
               "name": "Price",
               "data_type": "MO",
-              "required": true,
+              "required": false,
               "max_length": 20
             },
             "2": {
@@ -11564,7 +11564,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -12321,7 +12321,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -13417,7 +13417,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -13838,7 +13838,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -14488,7 +14488,7 @@
             "1": {
               "name": "Price",
               "data_type": "MO",
-              "required": true,
+              "required": false,
               "max_length": 20
             },
             "2": {
@@ -14535,7 +14535,7 @@
             "1": {
               "name": "Price",
               "data_type": "MO",
-              "required": true,
+              "required": false,
               "max_length": 20
             },
             "2": {
@@ -14589,7 +14589,7 @@
             "1": {
               "name": "Price",
               "data_type": "MO",
-              "required": true,
+              "required": false,
               "max_length": 20
             },
             "2": {
@@ -14636,7 +14636,7 @@
             "1": {
               "name": "Price",
               "data_type": "MO",
-              "required": true,
+              "required": false,
               "max_length": 20
             },
             "2": {
@@ -14852,7 +14852,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -14919,7 +14919,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -15513,7 +15513,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -15573,7 +15573,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -17735,6 +17735,264 @@
               "required": false
             }
           }
+        }
+      }
+    },
+    "ACC": {
+      "name": "Accident",
+      "required": false,
+      "repeating": true,
+      "fields": {
+        "1": {
+          "name": "Accident Date/Time",
+          "data_type": "TS",
+          "required": false,
+          "repeating": false,
+          "max_length": 26,
+          "components": {
+            "1": {
+              "name": "Time Of An Event",
+              "data_type": "ST",
+              "required": false
+            },
+            "2": {
+              "name": "Degree Of Precision",
+              "data_type": "ST",
+              "required": false
+            }
+          }
+        },
+        "2": {
+          "name": "Accident Code",
+          "data_type": "CE",
+          "required": false,
+          "repeating": false,
+          "max_length": 250,
+          "table_id": "0050",
+          "components": {
+            "1": {
+              "name": "Identifier",
+              "data_type": "ST",
+              "required": false,
+              "max_length": 20
+            },
+            "2": {
+              "name": "Text",
+              "data_type": "ST",
+              "required": false,
+              "max_length": 199
+            },
+            "3": {
+              "name": "Name of Coding System",
+              "data_type": "IS",
+              "required": false,
+              "table_id": "0396"
+            },
+            "4": {
+              "name": "Alternate Identifier",
+              "data_type": "ST",
+              "required": false,
+              "max_length": 20
+            },
+            "5": {
+              "name": "Alternate Text",
+              "data_type": "ST",
+              "required": false,
+              "max_length": 199
+            },
+            "6": {
+              "name": "Name of Alternate Coding System",
+              "data_type": "IS",
+              "required": false,
+              "table_id": "0396"
+            }
+          }
+        },
+        "3": {
+          "name": "Accident Location",
+          "data_type": "ST",
+          "required": false,
+          "repeating": false,
+          "max_length": 25
+        },
+        "4": {
+          "name": "Auto Accident State",
+          "data_type": "CE",
+          "required": false,
+          "repeating": false,
+          "max_length": 250,
+          "table_id": "0347",
+          "components": {
+            "1": {
+              "name": "Identifier",
+              "data_type": "ST",
+              "required": false,
+              "max_length": 20
+            },
+            "2": {
+              "name": "Text",
+              "data_type": "ST",
+              "required": false,
+              "max_length": 199
+            },
+            "3": {
+              "name": "Name of Coding System",
+              "data_type": "IS",
+              "required": false,
+              "table_id": "0396"
+            },
+            "4": {
+              "name": "Alternate Identifier",
+              "data_type": "ST",
+              "required": false,
+              "max_length": 20
+            },
+            "5": {
+              "name": "Alternate Text",
+              "data_type": "ST",
+              "required": false,
+              "max_length": 199
+            },
+            "6": {
+              "name": "Name of Alternate Coding System",
+              "data_type": "IS",
+              "required": false,
+              "table_id": "0396"
+            }
+          }
+        },
+        "5": {
+          "name": "Accident Job Related Indicator",
+          "data_type": "ID",
+          "required": false,
+          "repeating": false,
+          "max_length": 1,
+          "table_id": "0136"
+        },
+        "6": {
+          "name": "Accident Death Indicator",
+          "data_type": "ID",
+          "required": false,
+          "repeating": false,
+          "max_length": 12,
+          "table_id": "0136"
+        },
+        "7": {
+          "name": "Entered By",
+          "data_type": "XCN",
+          "required": false,
+          "repeating": false,
+          "components": {
+            "1": {
+              "name": "Id Number St",
+              "data_type": "ST",
+              "required": false
+            },
+            "2": {
+              "name": "Family Name",
+              "data_type": "FN",
+              "required": false
+            },
+            "3": {
+              "name": "Given Name",
+              "data_type": "ST",
+              "required": false
+            },
+            "4": {
+              "name": "Second And Further Given Names Or Initials Thereof",
+              "data_type": "ST",
+              "required": false
+            },
+            "5": {
+              "name": "Suffix E G Jr Or Iii",
+              "data_type": "ST",
+              "required": false
+            },
+            "6": {
+              "name": "Prefix E G Dr",
+              "data_type": "ST",
+              "required": false
+            },
+            "7": {
+              "name": "Degree E G Md",
+              "data_type": "IS",
+              "required": false
+            },
+            "8": {
+              "name": "Source Table",
+              "data_type": "IS",
+              "required": false
+            },
+            "9": {
+              "name": "Assigning Authority",
+              "data_type": "HD",
+              "required": false
+            },
+            "10": {
+              "name": "Name Type Code",
+              "data_type": "ID",
+              "required": false
+            },
+            "11": {
+              "name": "Identifier Check Digit",
+              "data_type": "ST",
+              "required": false
+            },
+            "12": {
+              "name": "Code Identifying The Check Digit Scheme Employed",
+              "data_type": "ID",
+              "required": false
+            },
+            "13": {
+              "name": "Identifier Type Code Is",
+              "data_type": "IS",
+              "required": false
+            },
+            "14": {
+              "name": "Assigning Facility",
+              "data_type": "HD",
+              "required": false
+            },
+            "15": {
+              "name": "Name Representation Code",
+              "data_type": "ID",
+              "required": false
+            },
+            "16": {
+              "name": "Name Context",
+              "data_type": "CE",
+              "required": false
+            },
+            "17": {
+              "name": "Name Validity Range",
+              "data_type": "DR",
+              "required": false
+            },
+            "18": {
+              "name": "Name Assembly Order",
+              "data_type": "ID",
+              "required": false
+            }
+          }
+        },
+        "8": {
+          "name": "Accident Description",
+          "data_type": "ST",
+          "required": false,
+          "repeating": false
+        },
+        "9": {
+          "name": "Brought In By",
+          "data_type": "ST",
+          "required": false,
+          "repeating": false
+        },
+        "10": {
+          "name": "Police Notified Indicator",
+          "data_type": "ID",
+          "required": false,
+          "repeating": false,
+          "table_id": "0136"
         }
       }
     }

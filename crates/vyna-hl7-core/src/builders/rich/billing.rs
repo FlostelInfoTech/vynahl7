@@ -1,5 +1,6 @@
 //! BAR (Add/Change Billing Account) message builders.
 
+use super::super::components_field;
 use super::VisitInfo;
 use super::referral::{Diagnosis, emit_dg1};
 use super::{
@@ -238,8 +239,13 @@ impl RichBarP01Builder {
         }
 
         // DG1 (shared with REF via referral::emit_dg1).
-        let dg1 = self.diagnosis.take().unwrap_or_default();
-        self.base.message.add_segment(emit_dg1(&dg1));
+        if let Some(dg1) = &self.diagnosis {
+            crate::builders::required(
+                dg1.diagnosis_type.as_deref(),
+                "DG1-6 Diagnosis Type (Diagnosis::diagnosis_type)",
+            )?;
+            self.base.message.add_segment(emit_dg1(dg1));
+        }
 
         // GT1 positional through GT1-6.
         let ins = &self.insurance;
@@ -266,7 +272,7 @@ impl RichBarP01Builder {
             }
             None => gt1.add_field(Field::from_value("")),
         }
-        gt1.add_field(Field::from_value(
+        gt1.add_field(components_field(
             ins.guarantor_phone.as_deref().unwrap_or(""),
         )); // GT1-6
         // GT1-7 .. GT1-10 — no source.
@@ -276,7 +282,7 @@ impl RichBarP01Builder {
         // GT1-11 Guarantor Relationship. Empty when unrecorded rather than
         // assuming "self": whether the patient is their own guarantor is
         // exactly the question this field answers.
-        gt1.add_field(Field::from_value(
+        gt1.add_field(components_field(
             ins.guarantor_relationship.as_deref().unwrap_or(""),
         ));
         self.base.message.add_segment(gt1);

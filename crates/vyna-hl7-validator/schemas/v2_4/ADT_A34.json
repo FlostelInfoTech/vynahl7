@@ -180,14 +180,14 @@
             "1": {
               "name": "Message Code",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 3,
               "table_id": "0076"
             },
             "2": {
               "name": "Trigger Event",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 3,
               "table_id": "0003"
             },
@@ -217,7 +217,7 @@
             "1": {
               "name": "Processing ID",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 1,
               "table_id": "0103"
             },
@@ -241,7 +241,7 @@
             "1": {
               "name": "Version ID",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 5,
               "table_id": "0104"
             },
@@ -621,7 +621,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -681,7 +681,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -741,7 +741,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -1461,7 +1461,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -1551,7 +1551,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -2001,7 +2001,7 @@
           "name": "Production Class Code",
           "data_type": "CE",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 250,
           "table_id": "0429",
           "components": {
@@ -2303,7 +2303,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -2573,358 +2573,6 @@
         }
       }
     },
-    "PDA": {
-      "name": "PDA",
-      "required": false,
-      "repeating": false,
-      "fields": {
-        "1": {
-          "name": "Death Cause Code",
-          "data_type": "CE",
-          "required": false,
-          "repeating": true,
-          "components": {
-            "1": {
-              "name": "Identifier St",
-              "data_type": "ST",
-              "required": false
-            },
-            "2": {
-              "name": "Text",
-              "data_type": "ST",
-              "required": false
-            },
-            "3": {
-              "name": "Name Of Coding System",
-              "data_type": "IS",
-              "required": false
-            },
-            "4": {
-              "name": "Alternate Identifier St",
-              "data_type": "ST",
-              "required": false
-            },
-            "5": {
-              "name": "Alternate Text",
-              "data_type": "ST",
-              "required": false
-            },
-            "6": {
-              "name": "Name Of Alternate Coding System",
-              "data_type": "IS",
-              "required": false
-            }
-          }
-        },
-        "2": {
-          "name": "Death Location",
-          "data_type": "PL",
-          "required": false,
-          "repeating": false,
-          "components": {
-            "1": {
-              "name": "Point Of Care",
-              "data_type": "IS",
-              "required": false
-            },
-            "2": {
-              "name": "Room",
-              "data_type": "IS",
-              "required": false
-            },
-            "3": {
-              "name": "Bed",
-              "data_type": "IS",
-              "required": false
-            },
-            "4": {
-              "name": "Facility Hd",
-              "data_type": "HD",
-              "required": false,
-              "table_id": "0300"
-            },
-            "5": {
-              "name": "Location Status",
-              "data_type": "IS",
-              "required": false
-            },
-            "6": {
-              "name": "Person Location Type",
-              "data_type": "IS",
-              "required": false
-            },
-            "7": {
-              "name": "Building",
-              "data_type": "IS",
-              "required": false
-            },
-            "8": {
-              "name": "Floor",
-              "data_type": "IS",
-              "required": false
-            },
-            "9": {
-              "name": "Location Description",
-              "data_type": "ST",
-              "required": false
-            }
-          }
-        },
-        "3": {
-          "name": "Death Certified Indicator",
-          "data_type": "ID",
-          "required": false,
-          "repeating": false,
-          "table_id": "0136"
-        },
-        "4": {
-          "name": "Death Certificate Signed Date Time",
-          "data_type": "TS",
-          "required": false,
-          "repeating": false,
-          "components": {
-            "1": {
-              "name": "Time Of An Event",
-              "data_type": "ST",
-              "required": false
-            },
-            "2": {
-              "name": "Degree Of Precision",
-              "data_type": "ST",
-              "required": false
-            }
-          }
-        },
-        "5": {
-          "name": "Death Certified By",
-          "data_type": "XCN",
-          "required": false,
-          "repeating": false,
-          "components": {
-            "1": {
-              "name": "Id Number St",
-              "data_type": "ST",
-              "required": false
-            },
-            "2": {
-              "name": "Family Name",
-              "data_type": "FN",
-              "required": false
-            },
-            "3": {
-              "name": "Given Name",
-              "data_type": "ST",
-              "required": false
-            },
-            "4": {
-              "name": "Second And Further Given Names Or Initials Thereof",
-              "data_type": "ST",
-              "required": false
-            },
-            "5": {
-              "name": "Suffix E G Jr Or Iii",
-              "data_type": "ST",
-              "required": false
-            },
-            "6": {
-              "name": "Prefix E G Dr",
-              "data_type": "ST",
-              "required": false
-            },
-            "7": {
-              "name": "Degree E G Md",
-              "data_type": "IS",
-              "required": false
-            },
-            "8": {
-              "name": "Source Table",
-              "data_type": "IS",
-              "required": false
-            },
-            "9": {
-              "name": "Assigning Authority",
-              "data_type": "HD",
-              "required": false
-            },
-            "10": {
-              "name": "Name Type Code",
-              "data_type": "ID",
-              "required": false
-            },
-            "11": {
-              "name": "Identifier Check Digit",
-              "data_type": "ST",
-              "required": false
-            },
-            "12": {
-              "name": "Code Identifying The Check Digit Scheme Employed",
-              "data_type": "ID",
-              "required": false
-            },
-            "13": {
-              "name": "Identifier Type Code Is",
-              "data_type": "IS",
-              "required": false
-            },
-            "14": {
-              "name": "Assigning Facility",
-              "data_type": "HD",
-              "required": false
-            },
-            "15": {
-              "name": "Name Representation Code",
-              "data_type": "ID",
-              "required": false
-            },
-            "16": {
-              "name": "Name Context",
-              "data_type": "CE",
-              "required": false
-            },
-            "17": {
-              "name": "Name Validity Range",
-              "data_type": "DR",
-              "required": false
-            },
-            "18": {
-              "name": "Name Assembly Order",
-              "data_type": "ID",
-              "required": false
-            }
-          }
-        },
-        "6": {
-          "name": "Autopsy Indicator",
-          "data_type": "ID",
-          "required": false,
-          "repeating": false,
-          "table_id": "0136"
-        },
-        "7": {
-          "name": "Autopsy Start And End Date Time",
-          "data_type": "DR",
-          "required": false,
-          "repeating": false,
-          "components": {
-            "1": {
-              "name": "Range Start Date Time",
-              "data_type": "TS",
-              "required": false
-            },
-            "2": {
-              "name": "Range End Date Time",
-              "data_type": "TS",
-              "required": false
-            }
-          }
-        },
-        "8": {
-          "name": "Autopsy Performed By",
-          "data_type": "XCN",
-          "required": false,
-          "repeating": false,
-          "components": {
-            "1": {
-              "name": "Id Number St",
-              "data_type": "ST",
-              "required": false
-            },
-            "2": {
-              "name": "Family Name",
-              "data_type": "FN",
-              "required": false
-            },
-            "3": {
-              "name": "Given Name",
-              "data_type": "ST",
-              "required": false
-            },
-            "4": {
-              "name": "Second And Further Given Names Or Initials Thereof",
-              "data_type": "ST",
-              "required": false
-            },
-            "5": {
-              "name": "Suffix E G Jr Or Iii",
-              "data_type": "ST",
-              "required": false
-            },
-            "6": {
-              "name": "Prefix E G Dr",
-              "data_type": "ST",
-              "required": false
-            },
-            "7": {
-              "name": "Degree E G Md",
-              "data_type": "IS",
-              "required": false
-            },
-            "8": {
-              "name": "Source Table",
-              "data_type": "IS",
-              "required": false
-            },
-            "9": {
-              "name": "Assigning Authority",
-              "data_type": "HD",
-              "required": false
-            },
-            "10": {
-              "name": "Name Type Code",
-              "data_type": "ID",
-              "required": false
-            },
-            "11": {
-              "name": "Identifier Check Digit",
-              "data_type": "ST",
-              "required": false
-            },
-            "12": {
-              "name": "Code Identifying The Check Digit Scheme Employed",
-              "data_type": "ID",
-              "required": false
-            },
-            "13": {
-              "name": "Identifier Type Code Is",
-              "data_type": "IS",
-              "required": false
-            },
-            "14": {
-              "name": "Assigning Facility",
-              "data_type": "HD",
-              "required": false
-            },
-            "15": {
-              "name": "Name Representation Code",
-              "data_type": "ID",
-              "required": false
-            },
-            "16": {
-              "name": "Name Context",
-              "data_type": "CE",
-              "required": false
-            },
-            "17": {
-              "name": "Name Validity Range",
-              "data_type": "DR",
-              "required": false
-            },
-            "18": {
-              "name": "Name Assembly Order",
-              "data_type": "ID",
-              "required": false
-            }
-          }
-        },
-        "9": {
-          "name": "Coroner Indicator",
-          "data_type": "ID",
-          "required": false,
-          "repeating": false,
-          "table_id": "0136"
-        }
-      }
-    },
     "MRG": {
       "name": "Merge Patient Information",
       "required": true,
@@ -2940,7 +2588,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -3000,7 +2648,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -3060,7 +2708,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -3120,7 +2768,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -3180,7 +2828,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {
@@ -3240,7 +2888,7 @@
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "max_length": 15
             },
             "2": {

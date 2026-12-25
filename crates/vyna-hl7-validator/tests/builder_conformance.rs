@@ -467,10 +467,30 @@ fn adt_a17_conforms() {
         .patient_id("12345")
         .patient_name("Smith", "John")
         .patient_class("I")
+        .assigned_location("ICU^2^A")
+        .second_patient_id("67890^^^HOSP^MR")
+        .second_patient_name("Roe", "Richard")
+        .second_patient_class("I")
+        .second_assigned_location("ICU^1^A")
         .build()
         .unwrap();
 
     assert_conformant(&message, "ADT", "A17");
+    let field = |segment: &vyna_hl7_core::Segment, n: usize| {
+        segment.get_field(n).unwrap().value().unwrap().to_string()
+    };
+    let shape: Vec<(&str, String, String)> = message.segments[2..]
+        .iter()
+        .map(|s| (s.id.as_str(), field(s, 1), field(s, 3)))
+        .collect();
+    let expected = [
+        ("PID", "1", "12345"),
+        ("PV1", "1", "ICU"),
+        ("PID", "2", "67890"),
+        ("PV1", "2", "ICU"),
+    ]
+    .map(|(id, set, value)| (id, set.to_string(), value.to_string()));
+    assert_eq!(shape, expected);
 }
 
 #[test]
@@ -1637,10 +1657,30 @@ fn rich_adt_a17_conforms() {
         .patient_id("12345")
         .patient_name("Smith", "John")
         .patient_class("I")
+        .assigned_location("ICU^2^A")
+        .second_patient_id("67890^^^HOSP^MR")
+        .second_patient_name("Roe", "Richard")
+        .second_patient_class("I")
+        .second_assigned_location("ICU^1^A")
         .build()
         .unwrap();
 
     assert_conformant(&message, "ADT", "A17");
+    let field = |segment: &vyna_hl7_core::Segment, n: usize| {
+        segment.get_field(n).unwrap().value().unwrap().to_string()
+    };
+    let shape: Vec<(&str, String, String)> = message.segments[2..]
+        .iter()
+        .map(|s| (s.id.as_str(), field(s, 1), field(s, 3)))
+        .collect();
+    let expected = [
+        ("PID", "1", "12345"),
+        ("PV1", "1", "ICU"),
+        ("PID", "2", "67890"),
+        ("PV1", "2", "ICU"),
+    ]
+    .map(|(id, set, value)| (id, set.to_string(), value.to_string()));
+    assert_eq!(shape, expected);
     assert_rich_msh(&message, "ADT^A17");
 }
 
@@ -1931,6 +1971,7 @@ fn rich_bar_p01_conforms() {
         .diagnosis(Diagnosis {
             code: Some("I10".to_string()),
             description: Some("Essential hypertension".to_string()),
+            diagnosis_type: Some("A".to_string()),
             ..Default::default()
         })
         .insurance(InsuranceInfo {
@@ -2073,4 +2114,98 @@ fn rich_vxu_v04_conforms() {
     assert_conformant(&message, "VXU", "V04");
     assert_rich_msh(&message, "VXU^V04^VXU_V04");
     assert_component(&message, "RXA", 5, 0, "08");
+}
+
+#[test]
+fn adt_a17_needs_both_patients() {
+    use vyna_hl7_core::Error;
+    use vyna_hl7_core::builders::adt::AdtBuilder;
+    use vyna_hl7_core::builders::rich::adt::RichAdtA17Builder;
+
+    let one = AdtBuilder::a17(Version::V2_5)
+        .patient_id("1")
+        .patient_name("Doe", "John")
+        .patient_class("I")
+        .build();
+    assert!(matches!(one, Err(Error::MissingRequiredField(f)) if f.contains("second patient")));
+    let one = RichAdtA17Builder::new(Version::V2_5)
+        .second_patient_id("1")
+        .second_patient_name("Doe", "John")
+        .second_patient_class("I")
+        .build();
+    assert!(matches!(one, Err(Error::MissingRequiredField(f)) if f.contains("first patient")));
+}
+
+/// What only the sender can know is asked for, not made up.
+#[test]
+fn builders_do_not_invent_content() {
+    use vyna_hl7_core::Error;
+    use vyna_hl7_core::builders::{
+        mfn::MfnM01Builder,
+        pharmacy::RasO17Builder,
+        qbp::QbpQ11Builder,
+        rich::mdm::RichMdmT02Builder,
+        rich::referral::{Diagnosis, RichRefI12Builder},
+        rsp::RspK21Builder,
+    };
+    let missing = |r: vyna_hl7_core::Result<vyna_hl7_core::Message>| {
+        assert!(matches!(r, Err(Error::MissingRequiredField(_))), "{r:?}");
+    };
+    missing(MfnM01Builder::new(Version::V2_5).primary_key("X").build());
+    missing(QbpQ11Builder::new(Version::V2_5).query_tag("T").build());
+    let diagnosis = Diagnosis {
+        code: Some("E11.9".to_string()),
+        ..Diagnosis::default()
+    };
+    missing(
+        RichRefI12Builder::new(Version::V2_5)
+            .diagnosis(diagnosis.clone())
+            .build(),
+    );
+    // A code without a system stays without one
+    let wire = RichRefI12Builder::new(Version::V2_5)
+        .diagnosis(Diagnosis {
+            diagnosis_type: Some("W".to_string()),
+            ..diagnosis
+        })
+        .build()
+        .unwrap()
+        .encode();
+    assert!(wire.contains("|E11.9") && !wire.contains("I10"), "{wire}");
+
+    // An administration reports (RE); it does not order anew (NW)
+    let ras = RasO17Builder::new(Version::V2_5)
+        .processing_id("T")
+        .build()
+        .unwrap()
+        .encode();
+    assert!(ras.contains("ORC|RE"), "{ras}");
+    assert!(ras.contains("|T|2.5"), "{ras}");
+
+    // Content of an unfinished document is not final
+    let mdm = |status: &str| {
+        RichMdmT02Builder::new(Version::V2_5)
+            .document_type("DS")
+            .completion_status(status)
+            .document_content("text")
+            .build()
+            .unwrap()
+            .encode()
+    };
+    assert!(
+        mdm("IP").contains("OBX|1|TX|DS^^HL70270||text||||||P"),
+        "{}",
+        mdm("IP")
+    );
+    assert!(mdm("AU").contains("|text||||||F"), "{}", mdm("AU"));
+
+    // No hits is not "OK"
+    let none = RspK21Builder::new(Version::V2_5)
+        .hit_count(0)
+        .build()
+        .unwrap();
+    assert!(
+        none.encode()
+            .contains("|NF|Q21^Get Person Demographics^HL70471|")
+    );
 }

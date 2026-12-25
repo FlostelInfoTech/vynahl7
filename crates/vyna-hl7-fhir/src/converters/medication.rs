@@ -1,6 +1,6 @@
 //! Medication converter - RXA segment to FHIR MedicationAdministration resource
 
-use super::coding_systems::{convert_coding_system, convert_coding_system_opt};
+use super::coding_systems::{system_of, system_or_table};
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -93,11 +93,7 @@ impl MedicationConverter {
             }
 
             // Component 3: Coding system (1-based indexing)
-            if let Ok(Some(system)) = terser.get(&format!("{}-3", code_path))
-                && !system.is_empty()
-            {
-                coding.system = Some(convert_coding_system(system));
-            }
+            coding.system = system_of(&terser, &code_path);
 
             admin.medication_codeable_concept = Some(CodeableConcept {
                 coding: Some(vec![coding]),
@@ -121,7 +117,9 @@ impl MedicationConverter {
         if let Ok(Some(datetime)) = terser.get(&datetime_path)
             && !datetime.is_empty()
         {
-            admin.effective_date_time = Some(Self::convert_datetime(datetime)?);
+            admin.effective_date_time = Some(Self::convert_datetime(&super::in_message_zone(
+                &terser, datetime,
+            ))?);
         }
 
         // RXA-6: Administered Amount
@@ -179,17 +177,10 @@ impl MedicationConverter {
             && let Ok(Some(route_code)) = terser.get(&route_path)
             && !route_code.is_empty()
         {
-            // RXR-1-3 selects the system when known; otherwise the
-            // v2-0162 bound-table default stands.
-            let route_system = terser
-                .get(&format!("{route_path}-3"))
-                .ok()
-                .flatten()
-                .filter(|s| !s.is_empty())
-                .and_then(convert_coding_system_opt)
-                .unwrap_or_else(|| "http://terminology.hl7.org/CodeSystem/v2-0162".to_string());
+            // Without an RXR-1-3 the code is one of table 0162.
+            let route_system = system_or_table(&terser, &route_path, "HL70162");
             let mut coding = Coding {
-                system: Some(route_system),
+                system: route_system,
                 code: Some(route_code.to_string()),
                 display: None,
                 version: None,
@@ -219,7 +210,7 @@ impl MedicationConverter {
             && !patient_id.is_empty()
         {
             admin.subject = Some(Reference {
-                reference: Some(format!("Patient/{}", patient_id)),
+                reference: Some(super::reference_to("Patient", patient_id)),
                 type_: Some("Patient".to_string()),
                 identifier: None,
                 display: None,
@@ -317,11 +308,7 @@ impl MedicationConverter {
         }
 
         // Component 3: Coding system (1-based indexing)
-        if let Ok(Some(system)) = terser.get(&format!("{}-3", code_path))
-            && !system.is_empty()
-        {
-            coding.system = Some(convert_coding_system(system));
-        }
+        coding.system = system_of(&terser, &code_path);
 
         let mut medication = Medication::new();
         medication.code = Some(CodeableConcept {
@@ -393,7 +380,7 @@ impl MedicationConverter {
         } else if bytes.len() >= 12 && bytes[..12].iter().all(|b| b.is_ascii_digit()) {
             if valid_hl7_date(&stem[0..8]) && valid_hl7_hour_min(&stem[8..12]) {
                 Ok(format!(
-                    "{}-{}-{}T{}:{}{}",
+                    "{}-{}-{}T{}:{}:00{}",
                     &stem[0..4],
                     &stem[4..6],
                     &stem[6..8],
@@ -558,7 +545,7 @@ mod tests {
     fn test_datetime_preserves_minutes_and_zone() {
         assert_eq!(
             MedicationConverter::convert_datetime("202403151000").unwrap(),
-            "2024-03-15T10:00"
+            "2024-03-15T10:00:00"
         );
         assert_eq!(
             MedicationConverter::convert_datetime("20240315100000+0500").unwrap(),
@@ -749,7 +736,7 @@ mod tests {
     #[test]
     fn test_route_honors_explicit_coding_system() {
         // An explicitly different RXR-1-3 wins over the v2-0162
-        // bound-table default; absent or unknown keeps the default.
+        // bound table, also when it has no address; absent keeps the table.
         let message_for = |rxr1: &str| {
             let hl7 = format!(
                 "MSH|^~\\&|Pharmacy|Hospital|EMR|Hospital|20240315||RAS^O17|MSG123|P|2.5\r\
@@ -783,10 +770,7 @@ mod tests {
             system_for("IM^Intramuscular").as_deref(),
             Some("http://terminology.hl7.org/CodeSystem/v2-0162")
         );
-        assert_eq!(
-            system_for("IM^Intramuscular^XYZ").as_deref(),
-            Some("http://terminology.hl7.org/CodeSystem/v2-0162")
-        );
+        assert_eq!(system_for("IM^Intramuscular^XYZ"), None);
     }
 
     #[test]

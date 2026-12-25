@@ -129,7 +129,7 @@ impl XmlDecoder {
                     trailing = 0;
                     depth += 1;
                     self.check_depth(depth)?;
-                    let name = e.name().as_ref().to_string();
+                    let name = Self::element_name(e.name().as_ref(), depth);
                     let frame = self.classify_start(
                         &name,
                         depth,
@@ -152,7 +152,7 @@ impl XmlDecoder {
                     trailing = 0;
                     depth += 1;
                     self.check_depth(depth)?;
-                    let name = e.name().as_ref().to_string();
+                    let name = Self::element_name(e.name().as_ref(), depth);
                     let frame = self.classify_start(
                         &name,
                         depth,
@@ -299,6 +299,16 @@ impl XmlDecoder {
             }
         }
         Ok(())
+    }
+
+    /// The name of an element inside the root, without the underscore the
+    /// encoder writes before a segment ID that starts with a digit: an XML
+    /// name cannot.
+    fn element_name(name: &str, depth: usize) -> String {
+        name.strip_prefix('_')
+            .filter(|id| depth > 1 && id.starts_with(|c: char| c.is_ascii_digit()))
+            .unwrap_or(name)
+            .to_string()
     }
 
     /// Reject or skip a non-conforming element depending on `lenient`.

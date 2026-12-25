@@ -547,7 +547,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 1
+          "max_length": 2
         },
         "25": {
           "name": "Birth Order",
@@ -2622,7 +2622,7 @@
           "data_type": "CE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 300,
           "components": {
             "1": {
               "name": "Identifier",
@@ -2936,7 +2936,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 2,
+          "max_length": 5,
           "table_id": "0080"
         },
         "11": {
@@ -2944,7 +2944,7 @@
           "data_type": "ID",
           "required": true,
           "repeating": false,
-          "max_length": 1,
+          "max_length": 2,
           "table_id": "0085"
         },
         "12": {

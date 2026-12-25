@@ -39,7 +39,7 @@ pub struct Observation {
 /// OBX-5 takes the shape of OBX-2: free-text types stay literal (delimiter
 /// characters are data and must escape on the wire), every other type splits
 /// `~`/`^`/`&` into structure.
-fn observation_value_field(value_type: &str, value: &str) -> Field {
+pub(super) fn observation_value_field(value_type: &str, value: &str) -> Field {
     match value_type {
         "ST" | "TX" | "FT" => Field::from_value(value),
         _ => Field::from_delimited(value),
@@ -67,6 +67,13 @@ impl OruR01Builder {
             visit_number: None,
             observations: Vec::new(),
         }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -163,7 +170,9 @@ impl OruR01Builder {
         let mut pid = Segment::new("PID");
         pid.add_field(Field::from_value("1"));
         pid.add_field(Field::from_value(""));
-        pid.add_field(Field::from_value(self.patient_id.as_deref().unwrap_or("")));
+        pid.add_field(Field::from_delimited(
+            self.patient_id.as_deref().unwrap_or(""),
+        ));
         pid.add_field(Field::from_value(""));
 
         if let Some((family, given)) = &self.patient_name {

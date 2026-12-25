@@ -193,7 +193,8 @@ Strict failures name a schema location and the rule. The common ones:
   enumerates coding methods (`C4`, `HCPCS`, …); the identifier goes in
   component 1 per the enforced table.
 - `*-3` vs table 0396 (`CPT`, `MS-DRG`, `HL7nnnn`): the coding-system
-  component must be a 0396 system (`C4`, `I10`, `LN`, `CVX`, `L`, …).
+  component must be a 0396 system (`C4`, `I10C`, `LN`, `CVX`, `L`, or
+  `99` and a name of your own, …).
 - `MSH-12` version drift: you validated against a different version
   than the sender declared. Validate against the declared version, or
   use `--standard` / `ValidationContext::standard()` for pinned feeds.

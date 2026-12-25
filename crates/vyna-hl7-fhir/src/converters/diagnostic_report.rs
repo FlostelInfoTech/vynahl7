@@ -1,6 +1,7 @@
 //! DiagnosticReport converter - OBR segment to FHIR DiagnosticReport resource
 
-use super::coding_systems::convert_coding_system;
+use super::coding_systems::system_of;
+use super::identifiers::from_ei;
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -72,11 +73,7 @@ impl DiagnosticReportConverter {
             }
 
             // OBR-4-3: Coding System (component 3, 1-based indexing)
-            if let Ok(Some(system)) = terser.get(&format!("{}-3", code_path))
-                && !system.is_empty()
-            {
-                coding.system = Some(convert_coding_system(system));
-            }
+            coding.system = system_of(&terser, &code_path);
 
             CodeableConcept {
                 coding: Some(vec![coding]),
@@ -124,29 +121,12 @@ impl DiagnosticReportConverter {
             format!("OBR({})-3", obr_index + 1)
         };
         let mut identifiers = Vec::new();
-        if let Ok(Some(placer)) = terser.get(&placer_path)
-            && !placer.is_empty()
-        {
-            identifiers.push(Identifier {
-                use_: Some("official".to_string()),
-                type_: Some(Self::order_number_type("PLAC")),
-                system: None,
-                value: Some(placer.to_string()),
-                assigner: None,
-            });
-            report.id = Some(placer.to_string());
+        if let Some(mut placer) = from_ei(&terser, &placer_path, "PLAC") {
+            placer.use_ = Some("official".to_string());
+            report.id = placer.value.as_deref().map(super::fhir_id);
+            identifiers.push(placer);
         }
-        if let Ok(Some(filler)) = terser.get(&filler_path)
-            && !filler.is_empty()
-        {
-            identifiers.push(Identifier {
-                use_: None,
-                type_: Some(Self::order_number_type("FILL")),
-                system: None,
-                value: Some(filler.to_string()),
-                assigner: None,
-            });
-        }
+        identifiers.extend(from_ei(&terser, &filler_path, "FILL"));
         if !identifiers.is_empty() {
             report.identifier = Some(identifiers);
         }
@@ -160,7 +140,9 @@ impl DiagnosticReportConverter {
         if let Ok(Some(obs_dt)) = terser.get(&obs_dt_path)
             && !obs_dt.is_empty()
         {
-            report.effective_date_time = Some(Self::convert_datetime(obs_dt)?);
+            report.effective_date_time = Some(Self::convert_datetime(&super::in_message_zone(
+                &terser, obs_dt,
+            ))?);
         }
 
         // OBR-22: Results Report Date/Time -> DiagnosticReport.issued
@@ -172,7 +154,9 @@ impl DiagnosticReportConverter {
         if let Ok(Some(issued)) = terser.get(&issued_path)
             && !issued.is_empty()
         {
-            report.issued = Some(Self::convert_datetime(issued)?);
+            report.issued = Some(Self::convert_datetime(&super::in_message_zone(
+                &terser, issued,
+            ))?);
         }
 
         // Link to patient from PID segment
@@ -180,7 +164,7 @@ impl DiagnosticReportConverter {
             && !patient_id.is_empty()
         {
             report.subject = Some(Reference {
-                reference: Some(format!("Patient/{}", patient_id)),
+                reference: Some(super::reference_to("Patient", patient_id)),
                 type_: Some("Patient".to_string()),
                 identifier: None,
                 display: None,
@@ -252,19 +236,6 @@ impl DiagnosticReportConverter {
         }
     }
 
-    /// HL7 table 0203 identifier type (`PLAC`/`FILL`) for order numbers.
-    fn order_number_type(code: &str) -> CodeableConcept {
-        CodeableConcept {
-            coding: Some(vec![Coding {
-                system: Some("http://terminology.hl7.org/CodeSystem/v2-0203".to_string()),
-                version: None,
-                code: Some(code.to_string()),
-                display: None,
-            }]),
-            text: None,
-        }
-    }
-
     /// `YYYYMMDDHHMM` keeps its minutes and a trailing HL7 zone is
     /// preserved as `±HH:MM`. Validated fractional seconds are kept
     /// as `.digits`. Shorter `YYYYMM`/`YYYY` stems delegate to
@@ -294,7 +265,7 @@ impl DiagnosticReportConverter {
         } else if bytes.len() >= 12 && bytes[..12].iter().all(|b| b.is_ascii_digit()) {
             if valid_hl7_date(&stem[0..8]) && valid_hl7_hour_min(&stem[8..12]) {
                 Ok(format!(
-                    "{}-{}-{}T{}:{}{}",
+                    "{}-{}-{}T{}:{}:00{}",
                     &stem[0..4],
                     &stem[4..6],
                     &stem[6..8],
@@ -470,7 +441,7 @@ mod tests {
     fn test_datetime_preserves_minutes_and_zone() {
         assert_eq!(
             DiagnosticReportConverter::convert_datetime("202403151000").unwrap(),
-            "2024-03-15T10:00"
+            "2024-03-15T10:00:00"
         );
         assert_eq!(
             DiagnosticReportConverter::convert_datetime("20240315100000+0500").unwrap(),
@@ -516,12 +487,12 @@ mod tests {
 
     #[test]
     fn test_coding_system_uses_shared_table() {
-        // OBR-4-3 resolves via the shared table: CPT/ICD9/ICD10
-        // must not fall back to `urn:oid:`.
+        // OBR-4-3 resolves via the shared table: also the
+        // names in use that are not in table 0396.
         let cases = [
             ("99213^Visit^CPT", "http://www.ama-assn.org/go/cpt"),
             ("I10^HTN^ICD10", "http://hl7.org/fhir/sid/icd-10"),
-            ("410^MI^ICD9", "http://hl7.org/fhir/sid/icd-9-cm"),
+            ("410^MI^I9C", "http://hl7.org/fhir/sid/icd-9-cm"),
         ];
         for (obr4, expected) in cases {
             let hl7 = format!(

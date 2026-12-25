@@ -3,6 +3,7 @@
 //! Converts FHIR Patient resources back to HL7 v2.x PID segments.
 
 use super::split_trailing_zone;
+use crate::converters::identifiers::set_hd;
 use crate::error::ConversionResult;
 use crate::resources::common::*;
 use crate::resources::patient::Patient;
@@ -100,14 +101,8 @@ impl PatientReverseConverter {
                 let _ = pid.set_component(3, rep, 0, value);
             }
 
-            // Assigning authority as component 4 (0-indexed: 3).
-            // Only urn:oid: systems round-trip cleanly: anything
-            // else is kept verbatim and gains the prefix back.
-            if let Some(ref system) = identifier.system {
-                // Strip urn:oid: prefix if present
-                let authority = system.strip_prefix("urn:oid:").unwrap_or(system);
-                let _ = pid.set_component(3, rep, 3, authority);
-            }
+            // Assigning authority as component 4 (0-indexed: 3)
+            set_hd(pid, 3, rep, 3, identifier);
 
             // Identifier type code as component 5 (0-indexed: 4)
             if let Some(ref type_) = identifier.type_
@@ -888,9 +883,7 @@ mod tests {
     }
 
     #[test]
-    fn test_non_oid_identifier_system_gains_prefix_on_reforward() {
-        // Only urn:oid: systems round-trip cleanly: a verbatim
-        // non-OID authority gains the forward converter's prefix.
+    fn an_address_as_identifier_system_comes_back() {
         let mut patient = Patient::new();
         patient.identifier = Some(vec![Identifier {
             use_: None,
@@ -900,14 +893,10 @@ mod tests {
             assigner: None,
         }]);
         let pid = PatientReverseConverter::convert(&patient).unwrap();
-        assert_eq!(
-            rep_component(&pid, 3, 0, 3).as_deref(),
-            Some("http://hospital.org/mrn")
-        );
         let back = round_trip_pid(&pid);
         assert_eq!(
             back.identifier.as_ref().unwrap()[0].system.as_deref(),
-            Some("urn:oid:http://hospital.org/mrn")
+            Some("http://hospital.org/mrn")
         );
     }
 }

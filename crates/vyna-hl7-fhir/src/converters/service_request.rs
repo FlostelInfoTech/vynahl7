@@ -1,6 +1,7 @@
 //! ServiceRequest converter - ORC/OBR segments to FHIR ServiceRequest resource
 
-use super::coding_systems::convert_coding_system;
+use super::coding_systems::system_of;
+use super::identifiers::{from_ei, from_eip};
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -71,49 +72,40 @@ impl ServiceRequestConverter {
 
         let mut service_request = ServiceRequest::new(status, intent, subject);
 
-        // ORC-2: Placer Order Number -> identifier. Empty is absent:
-        // it must not become an identifier with an empty value.
-        if let Ok(Some(placer_id)) = terser.get(&orc_path("2"))
-            && !placer_id.is_empty()
-        {
-            let mut identifiers = service_request.identifier.unwrap_or_default();
-            identifiers.push(Identifier {
-                system: Some("http://hospital.example.org/placer-order-number".to_string()),
-                value: Some(placer_id.to_string()),
-                type_: None,
-                use_: None,
-                assigner: None,
-            });
+        // The OBR for this order is the first one at/after its ORC in
+        // message order, up to the next ORC (mirrors
+        // DiagnosticReportConverter result linking). Index pairing
+        // misattributes fields when an order lacks its OBR.
+        let obr_paired = Self::paired_index(message, orc_index, "OBR");
+        let obr_path = |field: &str| match obr_paired {
+            Some(0) => format!("OBR-{field}"),
+            Some(i) => format!("OBR({})-{field}", i + 1),
+            // No OBR in this order group: index 0 is rejected by the
+            // terser (1-based), so every OBR read below yields nothing.
+            None => format!("OBR(0)-{field}"),
+        };
+
+        // ORC-2 and ORC-3, the numbers of placer and filler -> identifier,
+        // or those of the OBR when the ORC has none.
+        // ORC-4: Placer Group Number -> requisition.
+        let number = |field: &str, code: &str| {
+            from_ei(&terser, &orc_path(field), code)
+                .or_else(|| from_ei(&terser, &obr_path(field), code))
+        };
+        let identifiers: Vec<_> = [number("2", "PLAC"), number("3", "FILL")]
+            .into_iter()
+            .flatten()
+            .collect();
+        if !identifiers.is_empty() {
             service_request.identifier = Some(identifiers);
         }
-
-        // ORC-3: Filler Order Number -> identifier (same empty rule).
-        if let Ok(Some(filler_id)) = terser.get(&orc_path("3"))
-            && !filler_id.is_empty()
-        {
-            let mut identifiers = service_request.identifier.unwrap_or_default();
-            identifiers.push(Identifier {
-                system: Some("http://hospital.example.org/filler-order-number".to_string()),
-                value: Some(filler_id.to_string()),
-                type_: None,
-                use_: None,
-                assigner: None,
-            });
-            service_request.identifier = Some(identifiers);
-        }
-
-        // ORC-4: Placer Group Number -> requisition (same empty rule).
-        if let Ok(Some(group_id)) = terser.get(&orc_path("4"))
-            && !group_id.is_empty()
-        {
-            service_request.requisition = Some(Identifier {
-                system: Some("http://hospital.example.org/requisition".to_string()),
-                value: Some(group_id.to_string()),
-                type_: None,
-                use_: None,
-                assigner: None,
-            });
-        }
+        // An EI, but in v2.8.2 a pair of them (EIP), with subcomponents.
+        service_request.requisition =
+            if matches!(terser.get(&format!("{}-1-2", orc_path("4"))), Ok(Some(_))) {
+                from_eip(&terser, &orc_path("4"), 1, "PGN")
+            } else {
+                from_ei(&terser, &orc_path("4"), "PGN")
+            };
 
         // PV1-19: Visit Number -> encounter reference. Empty is
         // absent: it must not become an `Encounter/` reference.
@@ -121,7 +113,7 @@ impl ServiceRequestConverter {
             && !visit_num.is_empty()
         {
             service_request.encounter = Some(Reference {
-                reference: Some(format!("Encounter/{}", visit_num)),
+                reference: Some(super::reference_to("Encounter", visit_num)),
                 type_: Some("Encounter".to_string()),
                 identifier: None,
                 display: None,
@@ -136,14 +128,12 @@ impl ServiceRequestConverter {
             .get(&orc_path("15"))
             .ok()
             .flatten()
-            .and_then(|dt| Self::convert_datetime(dt).ok())
+            .and_then(|dt| Self::convert_datetime(&super::in_message_zone(&terser, dt)).ok())
             .or_else(|| {
                 // ORC-9: Date/Time of Transaction (fallback)
-                terser
-                    .get(&orc_path("9"))
-                    .ok()
-                    .flatten()
-                    .and_then(|dt| Self::convert_datetime(dt).ok())
+                terser.get(&orc_path("9")).ok().flatten().and_then(|dt| {
+                    Self::convert_datetime(&super::in_message_zone(&terser, dt)).ok()
+                })
             });
         if let Some(authored) = authored_on {
             service_request.authored_on = Some(authored);
@@ -157,25 +147,12 @@ impl ServiceRequestConverter {
             && !provider_id.is_empty()
         {
             service_request.requester = Some(Reference {
-                reference: Some(format!("Practitioner/{}", provider_id)),
+                reference: Some(super::reference_to("Practitioner", provider_id)),
                 type_: Some("Practitioner".to_string()),
                 identifier: None,
                 display: Self::xcn_display(&terser, &orc12),
             });
         }
-
-        // The OBR for this order is the first one at/after its ORC in
-        // message order, up to the next ORC (mirrors
-        // DiagnosticReportConverter result linking). Index pairing
-        // misattributes fields when an order lacks its OBR.
-        let obr_paired = Self::paired_index(message, orc_index, "OBR");
-        let obr_path = |field: &str| match obr_paired {
-            Some(0) => format!("OBR-{field}"),
-            Some(i) => format!("OBR({})-{field}", i + 1),
-            // No OBR in this order group: index 0 is rejected by the
-            // terser (1-based), so every OBR read below yields nothing.
-            None => format!("OBR(0)-{field}"),
-        };
 
         // OBR-4: Universal Service Identifier -> code. Empty is
         // absent: it must not become a coding with an empty code,
@@ -199,11 +176,7 @@ impl ServiceRequestConverter {
             }
 
             // OBR-4-3: Coding system selects the system URI.
-            if let Ok(Some(system)) = terser.get(&format!("{}-3", obr_path("4")))
-                && !system.is_empty()
-            {
-                coding.system = Some(convert_coding_system(system));
-            }
+            coding.system = system_of(&terser, &obr_path("4"));
 
             service_request.code = Some(CodeableConcept {
                 coding: Some(vec![coding]),
@@ -257,7 +230,7 @@ impl ServiceRequestConverter {
             && !specimen_id.is_empty()
         {
             service_request.specimen = Some(vec![Reference {
-                reference: Some(format!("Specimen/{}", specimen_id)),
+                reference: Some(super::reference_to("Specimen", specimen_id)),
                 type_: Some("Specimen".to_string()),
                 identifier: None,
                 display: None,
@@ -304,11 +277,7 @@ impl ServiceRequestConverter {
                 }
 
                 // OBR-31-3 selects the system URI, like OBR-4-3.
-                if let Ok(Some(system)) = terser.get(&format!("{base}-3"))
-                    && !system.is_empty()
-                {
-                    coding.system = Some(convert_coding_system(system));
-                }
+                coding.system = system_of(&terser, &base);
 
                 reasons.push(CodeableConcept {
                     coding: Some(vec![coding]),
@@ -473,7 +442,7 @@ impl ServiceRequestConverter {
         } else if bytes.len() >= 12 && bytes[..12].iter().all(|b| b.is_ascii_digit()) {
             if valid_hl7_date(&stem[0..8]) && valid_hl7_hour_min(&stem[8..12]) {
                 Ok(format!(
-                    "{}-{}-{}T{}:{}{}",
+                    "{}-{}-{}T{}:{}:00{}",
                     &stem[0..4],
                     &stem[4..6],
                     &stem[6..8],
@@ -513,7 +482,7 @@ impl ServiceRequestConverter {
             .ok_or_else(|| ConversionError::MissingSegment("PID".to_string()))?;
 
         Ok(Reference {
-            reference: Some(format!("Patient/{}", patient_id)),
+            reference: Some(super::reference_to("Patient", patient_id)),
             type_: Some("Patient".to_string()),
             identifier: None,
             display: None,
@@ -630,7 +599,7 @@ mod tests {
         // not be mislabeled with the LOINC system URI.
         let cases = [
             ("85025^CBC^LN", "http://loinc.org"),
-            ("123456^Proc^SNM", "http://snomed.info/sct"),
+            ("123456^Proc^SCT", "http://snomed.info/sct"),
             ("99213^Visit^CPT", "http://www.ama-assn.org/go/cpt"),
         ];
         for (obr4, expected) in cases {
@@ -907,7 +876,7 @@ mod tests {
     fn test_datetime_preserves_minutes_and_zone() {
         assert_eq!(
             ServiceRequestConverter::convert_datetime("202403151000").unwrap(),
-            "2024-03-15T10:00"
+            "2024-03-15T10:00:00"
         );
         assert_eq!(
             ServiceRequestConverter::convert_datetime("20240315100000+0500").unwrap(),
@@ -934,11 +903,11 @@ mod tests {
 
     #[test]
     fn test_coding_system_maps_icd_via_shared_table() {
-        // OBR-4-3 resolves via the shared table: ICD9/ICD10 must
-        // not fall back to `urn:oid:`.
+        // OBR-4-3 resolves via the shared table: also ICD10,
+        // a name in use that is not in table 0396.
         let cases = [
             ("I10^HTN^ICD10", "http://hl7.org/fhir/sid/icd-10"),
-            ("410^MI^ICD9", "http://hl7.org/fhir/sid/icd-9-cm"),
+            ("410^MI^I9C", "http://hl7.org/fhir/sid/icd-9-cm"),
         ];
         for (obr4, expected) in cases {
             let hl7 = format!(
@@ -1125,5 +1094,42 @@ mod tests {
                 "{control} {order_status}"
             );
         }
+    }
+
+    #[test]
+    fn order_numbers_are_those_of_the_message() {
+        let convert = |version: &str, orc: &str, obr: &str| {
+            let message = parse_message(&format!(
+                "MSH|^~\\&|A|B|C|D|20240315||ORM^O01|1|P|{version}\rPID|1||7\r\
+                 ORC|NW|{orc}\rOBR|1|{obr}|CBC"
+            ))
+            .unwrap();
+            ServiceRequestConverter::convert_all(&message)
+                .unwrap()
+                .remove(0)
+        };
+        let shown = |identifier: &Identifier| {
+            let coding = identifier.type_.as_ref().unwrap().coding.as_ref().unwrap();
+            let assigner = identifier.assigner.as_ref();
+            format!(
+                "{} {} {} {}",
+                coding[0].code.as_deref().unwrap(),
+                identifier.value.as_deref().unwrap(),
+                identifier.system.as_deref().unwrap_or("-"),
+                assigner.and_then(|a| a.display.as_deref()).unwrap_or("-"),
+            )
+        };
+        let request = convert("2.5", "P1^CPOE|F1^LAB^1.2.840.99.5^ISO|G1^CPOE", "|");
+        let identifiers: Vec<_> = request.identifier.unwrap().iter().map(shown).collect();
+        assert_eq!(
+            identifiers,
+            ["PLAC P1 - CPOE", "FILL F1 urn:oid:1.2.840.99.5 LAB"]
+        );
+        assert_eq!(shown(&request.requisition.unwrap()), "PGN G1 - CPOE");
+        // Numbers only in the OBR, and the pair that is ORC-4 in 2.8.2.
+        let request = convert("2.8.2", "||G2&CPOE^G3&LAB", "P2|F2^LAB");
+        let identifiers: Vec<_> = request.identifier.unwrap().iter().map(shown).collect();
+        assert_eq!(identifiers, ["PLAC P2 - -", "FILL F2 - LAB"]);
+        assert_eq!(shown(&request.requisition.unwrap()), "PGN G2 - CPOE");
     }
 }

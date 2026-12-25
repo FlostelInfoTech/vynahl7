@@ -3,6 +3,7 @@
 //! Converts FHIR Practitioner resources back to HL7 v2.x XCN (Extended Composite ID
 //! Number and Name for Persons) data type, used in fields like PV1-7, PV1-8, OBR-16, etc.
 
+use crate::converters::identifiers::to_hd;
 use crate::error::ConversionResult;
 use crate::resources::practitioner::Practitioner;
 
@@ -49,15 +50,8 @@ impl PractitionerReverseConverter {
             }
 
             // Component 9: Assigning Authority
-            if let Some(ref system) = first_id.system {
-                // Only urn:oid: systems round-trip cleanly: anything
-                // else is kept verbatim and gains the prefix back.
-                // Truncating to the last path segment would merge
-                // distinct systems sharing a tail (like patient and
-                // encounter identifiers, which keep the system whole).
-                let authority = system.strip_prefix("urn:oid:").unwrap_or(system);
-                components[8] = authority.to_string();
-            }
+            // Subcomponents: name, universal ID, its type
+            components[8] = to_hd(first_id).join("&").trim_end_matches('&').to_string();
 
             // Component 13: Identifier Type Code
             if let Some(ref type_) = first_id.type_
@@ -156,16 +150,13 @@ impl PractitionerReverseConverter {
                 components.push((0, value.clone()));
             }
 
-            // Component 9: Assigning Authority (0-indexed: 8).
-            // Only urn:oid: systems round-trip cleanly: anything
-            // else is kept verbatim and gains the prefix back (never
-            // truncated to the last path segment, which would merge
-            // distinct systems sharing a tail).
-            if let Some(ref system) = first_id.system {
-                let authority = system.strip_prefix("urn:oid:").unwrap_or(system);
-                if !authority.is_empty() {
-                    components.push((8, authority.to_string()));
-                }
+            // Component 9: Assigning Authority (0-indexed: 8). A tuple has
+            // no place for subcomponents, so it is the universal ID, which
+            // the forward converter knows by its form, or else the name.
+            let [name, id, _] = to_hd(first_id);
+            let authority = if id.is_empty() { name } else { id };
+            if !authority.is_empty() {
+                components.push((8, authority));
             }
 
             // Component 13: Identifier Type Code (0-indexed: 12)
@@ -504,13 +495,19 @@ mod tests {
         let b = with_system("http://b-clinic.org/mrn");
         let xcn_a = PractitionerReverseConverter::convert_to_xcn(&a).unwrap();
         let xcn_b = PractitionerReverseConverter::convert_to_xcn(&b).unwrap();
-        assert_eq!(xcn_a.split('^').nth(8), Some("http://a-hospital.org/mrn"));
-        assert_eq!(xcn_b.split('^').nth(8), Some("http://b-clinic.org/mrn"));
+        assert_eq!(
+            xcn_a.split('^').nth(8),
+            Some("&http://a-hospital.org/mrn&URI")
+        );
+        assert_eq!(
+            xcn_b.split('^').nth(8),
+            Some("&http://b-clinic.org/mrn&URI")
+        );
         let comps_a = PractitionerReverseConverter::convert_to_components(&a).unwrap();
         assert!(comps_a.contains(&(8, "http://a-hospital.org/mrn".to_string())));
         let comps_b = PractitionerReverseConverter::convert_to_components(&b).unwrap();
         assert!(comps_b.contains(&(8, "http://b-clinic.org/mrn".to_string())));
-        // Re-forward keeps them distinct too (modulo the oid prefix).
+        // Re-forward keeps them distinct.
         for (xcn, system) in [
             (&xcn_a, "http://a-hospital.org/mrn"),
             (&xcn_b, "http://b-clinic.org/mrn"),
@@ -524,7 +521,7 @@ mod tests {
             let back = PractitionerConverter::convert_attending_doctor(&message).unwrap();
             assert_eq!(
                 back.identifier.as_ref().unwrap()[0].system,
-                Some(format!("urn:oid:{system}"))
+                Some(system.to_string())
             );
         }
     }

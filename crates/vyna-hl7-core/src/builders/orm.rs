@@ -38,6 +38,13 @@ impl OrmO01Builder {
         }
     }
 
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
+    }
+
     pub fn sending_application(mut self, app: &str) -> Self {
         self.sending_app = app.to_string();
         self
@@ -107,7 +114,9 @@ impl OrmO01Builder {
         let mut pid = Segment::new("PID");
         pid.add_field(Field::from_value("1"));
         pid.add_field(Field::from_value(""));
-        pid.add_field(Field::from_value(self.patient_id.as_deref().unwrap_or("")));
+        pid.add_field(Field::from_delimited(
+            self.patient_id.as_deref().unwrap_or(""),
+        ));
         pid.add_field(Field::from_value(""));
 
         if let Some((family, given)) = &self.patient_name {

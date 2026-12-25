@@ -2,6 +2,7 @@
 //!
 //! Based on HL7 v2-to-FHIR mapping: <https://build.fhir.org/ig/HL7/v2-to-fhir/ConceptMap-segment-pv1-to-encounter.html>
 
+use super::identifiers::{authority_at, identifier_type};
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -54,22 +55,18 @@ impl EncounterConverter {
         if let Ok(Some(visit_number)) = terser.get("PV1-19")
             && !visit_number.is_empty()
         {
+            let (system, assigner) = authority_at(&terser, "PV1-19-4");
             encounter.identifier = Some(vec![Identifier {
                 use_: Some("official".to_string()),
                 type_: Some(CodeableConcept {
-                    coding: Some(vec![Coding {
-                        system: Some("http://terminology.hl7.org/CodeSystem/v2-0203".to_string()),
-                        version: None,
-                        code: Some("VN".to_string()),
-                        display: Some("Visit Number".to_string()),
-                    }]),
-                    text: Some("Visit Number".to_string()),
+                    text: Some("visit number".to_string()),
+                    ..identifier_type("VN")
                 }),
-                system: None,
+                system,
                 value: Some(visit_number.to_string()),
-                assigner: None,
+                assigner,
             }]);
-            encounter.id = Some(visit_number.to_string());
+            encounter.id = Some(super::fhir_id(visit_number));
         }
 
         // PV1-2: Patient Class -> Encounter.class
@@ -110,7 +107,7 @@ impl EncounterConverter {
 
             encounter.location = Some(vec![EncounterLocation {
                 location: Reference {
-                    reference: Some(format!("Location/{}", point_of_care)),
+                    reference: Some(super::reference_to("Location", point_of_care)),
                     type_: Some("Location".to_string()),
                     identifier: None,
                     display: Some(parts.join(", ")),
@@ -134,14 +131,14 @@ impl EncounterConverter {
             if dt.is_empty() {
                 None
             } else {
-                Self::convert_datetime(dt).ok()
+                Self::convert_datetime(&super::in_message_zone(&terser, dt)).ok()
             }
         });
         let end = discharge_dt.and_then(|dt| {
             if dt.is_empty() {
                 None
             } else {
-                Self::convert_datetime(dt).ok()
+                Self::convert_datetime(&super::in_message_zone(&terser, dt)).ok()
             }
         });
         if start.is_some() || end.is_some() {
@@ -187,7 +184,7 @@ impl EncounterConverter {
             && !service.is_empty()
         {
             encounter.service_provider = Some(Reference {
-                reference: Some(format!("Organization/{}", service)),
+                reference: Some(super::reference_to("Organization", service)),
                 type_: Some("Organization".to_string()),
                 identifier: None,
                 display: Some(service.to_string()),
@@ -207,7 +204,8 @@ impl EncounterConverter {
             } else {
                 Some(CodeableConcept {
                     coding: Some(vec![Coding {
-                        system: Some("http://terminology.hl7.org/CodeSystem/v2-0023".to_string()),
+                        // Table 0023 is of the site.
+                        system: None,
                         version: None,
                         code: Some(source.to_string()),
                         display: None,
@@ -222,7 +220,8 @@ impl EncounterConverter {
             } else {
                 Some(CodeableConcept {
                     coding: Some(vec![Coding {
-                        system: Some("http://terminology.hl7.org/CodeSystem/v2-0112".to_string()),
+                        // HL7 has no code system for table 0112.
+                        system: None,
                         version: None,
                         code: Some(disp.to_string()),
                         display: None,
@@ -250,7 +249,7 @@ impl EncounterConverter {
             && !patient_id.is_empty()
         {
             encounter.subject = Some(Reference {
-                reference: Some(format!("Patient/{}", patient_id)),
+                reference: Some(super::reference_to("Patient", patient_id)),
                 type_: Some("Patient".to_string()),
                 identifier: None,
                 display: None,
@@ -399,10 +398,10 @@ impl EncounterConverter {
         }
 
         let role_display = match role_code {
-            "ATND" => "Attending",
-            "REF" => "Referrer",
-            "CON" => "Consultant",
-            _ => "Participant",
+            "ATND" => "attender",
+            "REF" => "referrer",
+            "CON" => "consultant",
+            _ => "participant",
         };
 
         Some(EncounterParticipant {
@@ -419,7 +418,7 @@ impl EncounterConverter {
             }]),
             period: None,
             individual: Some(Reference {
-                reference: id.map(|id| format!("Practitioner/{id}")),
+                reference: id.map(|id| super::reference_to("Practitioner", id)),
                 type_: Some("Practitioner".to_string()),
                 identifier: None,
                 display,
@@ -481,7 +480,7 @@ impl EncounterConverter {
         } else if bytes.len() >= 12 && bytes[..12].iter().all(|b| b.is_ascii_digit()) {
             if valid_hl7_date(&stem[0..8]) && valid_hl7_hour_min(&stem[8..12]) {
                 Ok(format!(
-                    "{}-{}-{}T{}:{}{}",
+                    "{}-{}-{}T{}:{}:00{}",
                     &stem[0..4],
                     &stem[4..6],
                     &stem[6..8],
@@ -665,7 +664,7 @@ mod tests {
     fn test_datetime_preserves_minutes_and_zone() {
         assert_eq!(
             EncounterConverter::convert_datetime("202403151000").unwrap(),
-            "2024-03-15T10:00"
+            "2024-03-15T10:00:00"
         );
         assert_eq!(
             EncounterConverter::convert_datetime("20240315100000+0500").unwrap(),

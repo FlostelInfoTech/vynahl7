@@ -206,6 +206,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .receiving_facility("RecFacility")
         .patient_id("12345")
         .patient_name("DOE", "JOHN")
+        .patient_class("I")
+        .assigned_location("ICU^2^A")
+        .second_patient_id("67890")
+        .second_patient_name("ROE", "RICHARD")
+        .second_patient_class("I")
+        .second_assigned_location("ICU^1^A")
         .build()?;
 
     println!("{}\n", a17_message.encode());

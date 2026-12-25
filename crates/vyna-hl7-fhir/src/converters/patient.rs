@@ -2,6 +2,7 @@
 //!
 //! Based on HL7 v2-to-FHIR mapping: <https://build.fhir.org/ig/HL7/v2-to-fhir/ConceptMap-segment-pid-to-patient.html>
 
+use super::identifiers::authority_at;
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::patient::Patient;
@@ -38,6 +39,13 @@ impl PatientConverter {
 
         // PID-3: Patient Identifier List -> Patient.identifier
         patient.identifier = Self::convert_identifiers(&terser)?;
+
+        // The id the other resources of the message refer to.
+        if let Ok(Some(id)) = terser.get("PID-3")
+            && !id.is_empty()
+        {
+            patient.id = Some(super::fhir_id(id));
+        }
 
         // PID-5: Patient Name -> Patient.name
         patient.name = Self::convert_names(&terser)?;
@@ -102,7 +110,9 @@ impl PatientConverter {
             .ok()
             .flatten()
             .filter(|s| !s.is_empty())
-            .and_then(|d| Self::convert_datetime(d, "PID-29").ok());
+            .and_then(|d| {
+                Self::convert_datetime(&super::in_message_zone(&terser, d), "PID-29").ok()
+            });
         if let Some(deceased) = death_date {
             patient.deceased_date_time = Some(deceased);
         } else if let Ok(Some(death_ind)) = terser.get("PID-30") {
@@ -173,9 +183,12 @@ impl PatientConverter {
                 assigner: None,
             };
 
-            if !authority.is_empty() {
-                identifier.system = Some(format!("urn:oid:{}", authority));
-            }
+            let authority_path = if cur == 0 {
+                "PID-3-4".to_string()
+            } else {
+                format!("PID-3({})-4", cur + 1)
+            };
+            (identifier.system, identifier.assigner) = authority_at(terser, &authority_path);
 
             if !id_type.is_empty() {
                 identifier.type_ = Some(CodeableConcept {
@@ -644,7 +657,7 @@ impl PatientConverter {
         } else if bytes.len() >= 12 && bytes[..12].iter().all(|b| b.is_ascii_digit()) {
             if valid_hl7_date(&stem[0..8]) && valid_hl7_hour_min(&stem[8..12]) {
                 Ok(format!(
-                    "{}-{}-{}T{}:{}{}",
+                    "{}-{}-{}T{}:{}:00{}",
                     &stem[0..4],
                     &stem[4..6],
                     &stem[6..8],
@@ -842,7 +855,7 @@ mod tests {
     fn test_identifiers_read_every_repetition_with_authority_and_type() {
         // PID-3 is CX: component 1 = ID, 4 = assigning authority, 5 = type.
         let hl7 = "MSH|^~\\&|SendApp|SendFac|RecApp|RecFac|20240315||ADT^A01|12345|P|2.5\r\
-                   PID|1||12345^^^HOSP^MR~67890^^^CLINIC^SS|||DOE^JOHN||19800101|M";
+                   PID|1||12345^^^HOSP^MR~67890^^^CLINIC&1.2.840.99.3&ISO^SS|||DOE^JOHN||19800101|M";
 
         let message = parse_message(hl7).unwrap();
         let patient = PatientConverter::convert(&message).unwrap();
@@ -850,11 +863,17 @@ mod tests {
 
         assert_eq!(ids.len(), 2);
         assert_eq!(ids[0].value.as_deref(), Some("12345"));
-        assert_eq!(ids[0].system.as_deref(), Some("urn:oid:HOSP"));
+        assert_eq!(ids[0].system, None);
+        assert_eq!(assigner(&ids[0]), Some("HOSP"));
         assert_eq!(type_code(&ids[0]).as_deref(), Some("MR"));
         assert_eq!(ids[1].value.as_deref(), Some("67890"));
-        assert_eq!(ids[1].system.as_deref(), Some("urn:oid:CLINIC"));
+        assert_eq!(ids[1].system.as_deref(), Some("urn:oid:1.2.840.99.3"));
+        assert_eq!(assigner(&ids[1]), Some("CLINIC"));
         assert_eq!(type_code(&ids[1]).as_deref(), Some("SS"));
+
+        fn assigner(id: &Identifier) -> Option<&str> {
+            id.assigner.as_ref()?.display.as_deref()
+        }
 
         fn type_code(id: &Identifier) -> Option<String> {
             id.type_
@@ -1110,7 +1129,7 @@ mod tests {
     fn test_convert_datetime_preserves_minutes_and_zone() {
         assert_eq!(
             PatientConverter::convert_datetime("202403151000", "PID-29").unwrap(),
-            "2024-03-15T10:00"
+            "2024-03-15T10:00:00"
         );
         assert_eq!(
             PatientConverter::convert_datetime("20240315100000+0500", "PID-29").unwrap(),
@@ -1118,7 +1137,7 @@ mod tests {
         );
         assert_eq!(
             PatientConverter::convert_datetime("202403151000-0500", "PID-29").unwrap(),
-            "2024-03-15T10:00-05:00"
+            "2024-03-15T10:00:00-05:00"
         );
         // A date carries no zone: the stem converts without it.
         assert_eq!(

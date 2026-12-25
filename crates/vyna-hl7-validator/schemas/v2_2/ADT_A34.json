@@ -614,7 +614,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 1
+          "max_length": 2
         },
         "25": {
           "name": "Birth Order",

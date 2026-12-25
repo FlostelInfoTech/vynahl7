@@ -107,6 +107,11 @@ Fluent per-trigger builders (`AdtBuilder::a01`, `BarP01Builder`,
 
 - Composite inputs go through `Field::from_delimited` (structure);
   literal values through `Field::from_value` (delimiters escaped).
+- Applications, facilities and the identifiers, locations and phone
+  numbers of the rich builders split at `^` only: `LAB^1.2.3^ISO` has
+  three components, and the `&` of `R&D` is text.
+- Segments come in the order of the message structure, and one without
+  data is left out.
 - OBX-5 takes the shape of OBX-2: coded/composite types split,
   `ST`/`TX`/`FT` stay literal.
 - Free-text fields (NTE, descriptions) and the parts of a person's name
@@ -150,7 +155,10 @@ the shorter header. MSH-9 structure stays per-builder opt-in via
   ServiceRequest, Specimen; 4 reverse: Patient, Observation, Encounter,
   Practitioner) with Bundle assembly. A value that has no FHIR type of
   its own becomes text (`valueString`) or an error; it is never dropped
-  or cut. A status is `final` only if the sender said so.
+  or cut. A status is `final` only if the sender said so. Addresses of
+  coding systems and assigning authorities come from
+  `converters::coding_systems` (HL7's registry) and
+  `converters::identifiers`; both take the addresses of a site.
 - **XML**: direct ER7 ↔ XML transcoding functions.
 - **convert**: schema-driven cross-version conversion reporting a
   `ConversionReport`.

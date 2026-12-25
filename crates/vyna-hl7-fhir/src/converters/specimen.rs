@@ -1,6 +1,7 @@
 //! Specimen converter - SPM segment to FHIR Specimen resource
 
-use super::coding_systems::convert_coding_system_opt;
+use super::coding_systems::{system_of, system_or_table};
+use super::identifiers::{from_cx, from_eip, identifier_type};
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -63,32 +64,22 @@ impl SpecimenConverter {
 
         let mut specimen = Specimen::new(specimen_type, subject);
 
-        // SPM-2: Specimen ID -> identifier. Empty is absent: it
-        // must not become an identifier with an empty value.
-        if let Ok(Some(specimen_id)) = terser.get(&spm_path("2"))
-            && !specimen_id.is_empty()
-        {
-            specimen.identifier = Some(vec![Identifier {
-                system: Some("http://hospital.example.org/specimen-id".to_string()),
-                value: Some(specimen_id.to_string()),
-                type_: None,
-                use_: None,
-                assigner: None,
-            }]);
+        // SPM-2: Specimen ID -> identifier, the one of the placer and the
+        // one of the filler. A laboratory often has only its own.
+        let identifiers: Vec<_> = [(1, "PLAC"), (2, "FILL")]
+            .into_iter()
+            .filter_map(|(component, code)| from_eip(&terser, &spm_path("2"), component, code))
+            .collect();
+        if !identifiers.is_empty() {
+            specimen.identifier = Some(identifiers);
         }
 
         // SPM-30: Accession ID -> accessionIdentifier
-        if let Ok(Some(accession_id)) = terser.get(&spm_path("30"))
-            && !accession_id.is_empty()
-        {
-            specimen.accession_identifier = Some(Identifier {
-                system: Some("http://hospital.example.org/accession".to_string()),
-                value: Some(accession_id.to_string()),
-                type_: None,
-                use_: None,
-                assigner: None,
+        specimen.accession_identifier =
+            from_cx(&terser, &spm_path("30")).map(|identifier| Identifier {
+                type_: Some(identifier_type("ACSN")),
+                ..identifier
             });
-        }
 
         // SPM-20: Specimen Availability -> status. Empty is absent:
         // it leaves status unset instead of defaulting to available.
@@ -101,7 +92,8 @@ impl SpecimenConverter {
         // SPM-18: Specimen Received Date/Time -> receivedTime
         // Lenient by design (see crate docs "Invalid datetime handling").
         if let Ok(Some(received_dt)) = terser.get(&spm_path("18"))
-            && let Ok(received_time) = Self::convert_datetime(received_dt)
+            && let Ok(received_time) =
+                Self::convert_datetime(&super::in_message_zone(&terser, received_dt))
         {
             specimen.received_time = Some(received_time);
         }
@@ -133,8 +125,10 @@ impl SpecimenConverter {
             .ok()
             .flatten()
             .filter(|s| !s.is_empty());
-        let start_dt = spm17_start.and_then(|s| Self::convert_datetime(s).ok());
-        let end_dt = spm17_end.and_then(|s| Self::convert_datetime(s).ok());
+        let start_dt = spm17_start
+            .and_then(|s| Self::convert_datetime(&super::in_message_zone(&terser, s)).ok());
+        let end_dt = spm17_end
+            .and_then(|s| Self::convert_datetime(&super::in_message_zone(&terser, s)).ok());
         match (start_dt, end_dt) {
             (Some(start), Some(end)) => {
                 collection.collected_period = Some(Period {
@@ -158,13 +152,9 @@ impl SpecimenConverter {
         if let Ok(Some(method_code)) = terser.get(&spm_path("7"))
             && !method_code.is_empty()
         {
-            let system = Self::bound_table_system(
-                &terser,
-                &format!("{}-3", spm_path("7")),
-                "http://terminology.hl7.org/CodeSystem/v2-0488",
-            );
+            let system = system_or_table(&terser, &spm_path("7"), "HL70488");
             let mut coding = Coding {
-                system: Some(system),
+                system,
                 code: Some(method_code.to_string()),
                 display: None,
                 version: None,
@@ -188,13 +178,9 @@ impl SpecimenConverter {
         if let Ok(Some(site_code)) = terser.get(&spm_path("8"))
             && !site_code.is_empty()
         {
-            let system = Self::bound_table_system(
-                &terser,
-                &format!("{}-3", spm_path("8")),
-                "http://terminology.hl7.org/CodeSystem/v2-0163",
-            );
+            let system = system_or_table(&terser, &spm_path("8"), "HL70163");
             let mut coding = Coding {
-                system: Some(system),
+                system,
                 code: Some(site_code.to_string()),
                 display: None,
                 version: None,
@@ -256,13 +242,9 @@ impl SpecimenConverter {
         if let Ok(Some(condition_code)) = terser.get(&spm_path("24"))
             && !condition_code.is_empty()
         {
-            let system = Self::bound_table_system(
-                &terser,
-                &format!("{}-3", spm_path("24")),
-                "http://terminology.hl7.org/CodeSystem/v2-0493",
-            );
+            let system = system_or_table(&terser, &spm_path("24"), "HL70493");
             let mut coding = Coding {
-                system: Some(system),
+                system,
                 code: Some(condition_code.to_string()),
                 display: None,
                 version: None,
@@ -281,47 +263,54 @@ impl SpecimenConverter {
             }]);
         }
 
-        // SPM-14: Specimen Description -> note
-        if let Ok(Some(description)) = terser.get(&spm_path("14"))
-            && !description.is_empty()
-        {
-            specimen.note = Some(vec![Annotation {
-                author_string: None,
-                author_reference: None,
-                time: None,
-                text: description.to_string(),
-            }]);
+        // SPM-14: Specimen Description -> note. SPM-15, how to handle the
+        // specimen, has no element of its own in R4.
+        let text_of = |field: &str| {
+            let path = spm_path(field);
+            [format!("{path}-2"), path]
+                .iter()
+                .find_map(|path| terser.get(path).ok().flatten().filter(|t| !t.is_empty()))
+        };
+        let note = |text: String| Annotation {
+            author_string: None,
+            author_reference: None,
+            time: None,
+            text,
+        };
+        let description = terser.get(&spm_path("14")).ok().flatten();
+        let notes: Vec<_> = description
+            .filter(|text| !text.is_empty())
+            .map(|text| note(text.to_string()))
+            .into_iter()
+            .chain(text_of("15").map(|text| note(format!("Handling: {text}"))))
+            .collect();
+        if !notes.is_empty() {
+            specimen.note = Some(notes);
         }
 
-        // SPM-15: Specimen Handling Code -> container
-        if let Ok(Some(container_type)) = terser.get(&spm_path("15"))
-            && !container_type.is_empty()
-        {
-            let system = Self::bound_table_system(
-                &terser,
-                &format!("{}-3", spm_path("15")),
-                "http://terminology.hl7.org/CodeSystem/v2-0376",
-            );
-            let mut coding = Coding {
-                system: Some(system),
-                code: Some(container_type.to_string()),
-                display: None,
-                version: None,
+        // SPM-27: Container Type -> container.type
+        let container = spm_path("27");
+        let part = |path: &str| {
+            let value = terser.get(path).ok().flatten();
+            value.filter(|v| !v.is_empty()).map(str::to_string)
+        };
+        let (code, text) = (part(&container), part(&format!("{container}-2")));
+        if code.is_some() || text.is_some() {
+            let type_ = CodeableConcept {
+                text: text.clone().filter(|_| code.is_none()),
+                coding: code.map(|code| {
+                    vec![Coding {
+                        system: system_of(&terser, &container),
+                        code: Some(code),
+                        display: text,
+                        version: None,
+                    }]
+                }),
             };
-
-            if let Ok(Some(container_text)) = terser.get(&format!("{}-2", spm_path("15")))
-                && !container_text.is_empty()
-            {
-                coding.display = Some(container_text.to_string());
-            }
-
             specimen.container = Some(vec![SpecimenContainer {
                 identifier: None,
                 description: None,
-                type_: Some(CodeableConcept {
-                    coding: Some(vec![coding]),
-                    text: None,
-                }),
+                type_: Some(type_),
                 capacity: None,
                 specimen_quantity: None,
                 additive_codeable_concept: None,
@@ -374,7 +363,7 @@ impl SpecimenConverter {
         } else if bytes.len() >= 12 && bytes[..12].iter().all(|b| b.is_ascii_digit()) {
             if valid_hl7_date(&stem[0..8]) && valid_hl7_hour_min(&stem[8..12]) {
                 Ok(format!(
-                    "{}-{}-{}T{}:{}{}",
+                    "{}-{}-{}T{}:{}:00{}",
                     &stem[0..4],
                     &stem[4..6],
                     &stem[6..8],
@@ -444,18 +433,6 @@ impl SpecimenConverter {
         )
     }
 
-    /// System for a table-bound CWE field: the shared mapping when
-    /// component 3 is present and known, else the bound-table default.
-    fn bound_table_system(terser: &Terser, component3_path: &str, default: &str) -> String {
-        terser
-            .get(component3_path)
-            .ok()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .and_then(convert_coding_system_opt)
-            .unwrap_or_else(|| default.to_string())
-    }
-
     /// Extract specimen type from SPM-4 field
     fn extract_specimen_type(
         terser: &Terser,
@@ -486,13 +463,9 @@ impl SpecimenConverter {
 
         // SPM-4-3 selects the system when known; otherwise the
         // v2-0487 bound-table default stands.
-        let system = Self::bound_table_system(
-            terser,
-            &format!("{base_path}-3"),
-            "http://terminology.hl7.org/CodeSystem/v2-0487",
-        );
+        let system = system_or_table(terser, base_path, "HL70487");
         let mut coding = Coding {
-            system: Some(system),
+            system,
             code: Some(code.to_string()),
             display: None,
             version: None,
@@ -522,7 +495,7 @@ impl SpecimenConverter {
             .ok_or_else(|| ConversionError::MissingSegment("PID".to_string()))?;
 
         Ok(Reference {
-            reference: Some(format!("Patient/{}", patient_id)),
+            reference: Some(super::reference_to("Patient", patient_id)),
             type_: Some("Patient".to_string()),
             identifier: None,
             display: None,
@@ -692,7 +665,7 @@ mod tests {
     fn test_datetime_preserves_minutes_and_zone() {
         assert_eq!(
             SpecimenConverter::convert_datetime("202403151000").unwrap(),
-            "2024-03-15T10:00"
+            "2024-03-15T10:00:00"
         );
         assert_eq!(
             SpecimenConverter::convert_datetime("20240315100000+0500").unwrap(),
@@ -829,14 +802,7 @@ mod tests {
             .as_ref()
             .unwrap();
         assert!(site[0].display.is_none());
-        let container = spec.container.as_ref().unwrap()[0]
-            .type_
-            .as_ref()
-            .unwrap()
-            .coding
-            .as_ref()
-            .unwrap();
-        assert!(container[0].display.is_none());
+        assert_eq!(spec.note.as_ref().unwrap()[0].text, "Handling: X");
         let condition = spec.condition.as_ref().unwrap()[0].coding.as_ref().unwrap();
         assert!(condition[0].display.is_none());
     }
@@ -1010,16 +976,15 @@ mod tests {
 
     #[test]
     fn test_bound_table_fields_honor_explicit_coding_system() {
-        // SPM-7/8/15/24 likewise honor an explicit known
-        // component 3, else keep their bound-table defaults.
-        let message_for = |method: &str, site: &str, handling: &str, condition: &str| {
+        // SPM-7/8/24 honor an explicit known
+        // component 3, else take their bound table.
+        let message_for = |method: &str, site: &str, condition: &str| {
             let mut fields = vec![String::new(); 30];
             fields[0] = "1".to_string();
             fields[1] = "SPEC123".to_string();
             fields[3] = "BLD^Blood^HL70487".to_string();
             fields[6] = method.to_string();
             fields[7] = site.to_string();
-            fields[14] = handling.to_string();
             fields[23] = condition.to_string();
             let hl7 = format!(
                 "MSH|^~\\&|LAB|Hospital|EMR|Hospital|20240315||OML^O21|MSG123|P|2.5\r\
@@ -1028,8 +993,8 @@ mod tests {
             );
             parse_message(&hl7).unwrap()
         };
-        let systems_for = |method: &str, site: &str, handling: &str, condition: &str| {
-            let message = message_for(method, site, handling, condition);
+        let systems_for = |method: &str, site: &str, condition: &str| {
+            let message = message_for(method, site, condition);
             let spec = &SpecimenConverter::convert_all(&message).unwrap()[0];
             let collection = spec.collection.as_ref().unwrap();
             let method = collection.method.as_ref().unwrap().coding.as_ref().unwrap()[0]
@@ -1044,35 +1009,21 @@ mod tests {
                 .unwrap()[0]
                 .system
                 .clone();
-            let handling = spec.container.as_ref().unwrap()[0]
-                .type_
-                .as_ref()
-                .unwrap()
-                .coding
-                .as_ref()
-                .unwrap()[0]
-                .system
-                .clone();
             let condition = spec.condition.as_ref().unwrap()[0].coding.as_ref().unwrap()[0]
                 .system
                 .clone();
-            (method, site, handling, condition)
+            (method, site, condition)
         };
-        let (method, site, handling, condition) = systems_for(
+        let (method, site, condition) = systems_for(
             "ANP^Venipuncture^SCT",
             "LA^Left Arm^SCT",
-            "AMB^Ambient^SCT",
             "HEM^Hemolyzed^SCT",
         );
-        for system in [&method, &site, &handling, &condition] {
+        for system in [&method, &site, &condition] {
             assert_eq!(system.as_deref(), Some("http://snomed.info/sct"));
         }
-        let (method, site, handling, condition) = systems_for(
-            "ANP^Venipuncture",
-            "LA^Left Arm^HL70163",
-            "AMB^Ambient",
-            "HEM^Hemolyzed",
-        );
+        let (method, site, condition) =
+            systems_for("ANP^Venipuncture", "LA^Left Arm^HL70163", "HEM^Hemolyzed");
         assert_eq!(
             method.as_deref(),
             Some("http://terminology.hl7.org/CodeSystem/v2-0488")
@@ -1082,12 +1033,50 @@ mod tests {
             Some("http://terminology.hl7.org/CodeSystem/v2-0163")
         );
         assert_eq!(
-            handling.as_deref(),
-            Some("http://terminology.hl7.org/CodeSystem/v2-0376")
-        );
-        assert_eq!(
             condition.as_deref(),
             Some("http://terminology.hl7.org/CodeSystem/v2-0493")
+        );
+    }
+
+    #[test]
+    fn identifiers_are_those_of_the_message() {
+        let mut fields = vec![String::new(); 30];
+        fields[1] = "^F7&LAB&1.2.840.99.5&ISO".to_string();
+        fields[3] = "BLD".to_string();
+        fields[14] = "FRZ^Frozen temperature".to_string();
+        fields[26] = "TUBE^Tube^99LAB".to_string();
+        fields[29] = "A9^^^LAB".to_string();
+        let message = parse_message(&format!(
+            "MSH|^~\\&|LAB|H|EMR|H|20240315||OML^O21|1|P|2.5.1\rPID|1||7\rSPM|{}",
+            fields.join("|")
+        ))
+        .unwrap();
+        let specimen = SpecimenConverter::convert_single(&message, 0).unwrap();
+        // Only the laboratory gave a number.
+        let identifiers = specimen.identifier.unwrap();
+        assert_eq!(identifiers.len(), 1);
+        let type_of = |identifier: &Identifier| {
+            let coding = identifier.type_.as_ref().unwrap().coding.as_ref().unwrap();
+            coding[0].code.clone().unwrap()
+        };
+        assert_eq!(identifiers[0].value.as_deref(), Some("F7"));
+        assert_eq!(
+            identifiers[0].system.as_deref(),
+            Some("urn:oid:1.2.840.99.5")
+        );
+        assert_eq!(type_of(&identifiers[0]), "FILL");
+        let accession = specimen.accession_identifier.unwrap();
+        assert_eq!(
+            (accession.system.as_ref(), type_of(&accession)),
+            (None, "ACSN".to_string())
+        );
+        assert_eq!(accession.assigner.unwrap().display.as_deref(), Some("LAB"));
+        // The container is SPM-27, not how to handle the specimen.
+        let container = specimen.container.unwrap().remove(0).type_.unwrap();
+        assert_eq!(container.coding.unwrap()[0].code.as_deref(), Some("TUBE"));
+        assert_eq!(
+            specimen.note.unwrap()[0].text,
+            "Handling: Frozen temperature"
         );
     }
 }

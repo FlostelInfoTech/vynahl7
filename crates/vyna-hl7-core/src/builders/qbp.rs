@@ -39,6 +39,7 @@ pub struct QbpQ11Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     query_name: String,
     query_tag: String,
     qpd_parameters: Vec<String>,
@@ -55,12 +56,20 @@ impl QbpQ11Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
-            query_name: "Z44^Request Evaluated History and Forecast^CDCPHINVS".to_string(),
+            processing_id: "P".to_string(),
+            query_name: String::new(),
             query_tag: generate_control_id(),
             qpd_parameters: Vec::new(),
             query_priority: "I".to_string(),
-            quantity_limit: Some("100^RD".to_string()),
+            quantity_limit: None,
         }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -155,6 +164,10 @@ impl QbpQ11Builder {
     }
 
     pub fn build(mut self) -> Result<Message> {
+        super::required(
+            Some(&self.query_name),
+            "QPD-1 Message Query Name (query_name)",
+        )?;
         let control_id = self.control_id.unwrap_or_else(generate_control_id);
 
         // MSH segment
@@ -164,7 +177,7 @@ impl QbpQ11Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -202,6 +215,7 @@ pub struct QbpQ15Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     query_name: String,
     query_tag: String,
     qpd_parameters: Vec<String>,
@@ -218,12 +232,20 @@ impl QbpQ15Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
-            query_name: "Q15^Display Response^HL7".to_string(),
+            processing_id: "P".to_string(),
+            query_name: String::new(),
             query_tag: generate_control_id(),
             qpd_parameters: Vec::new(),
             query_priority: "I".to_string(),
-            quantity_limit: Some("100^RD".to_string()),
+            quantity_limit: None,
         }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -277,6 +299,10 @@ impl QbpQ15Builder {
     }
 
     pub fn build(mut self) -> Result<Message> {
+        super::required(
+            Some(&self.query_name),
+            "QPD-1 Message Query Name (query_name)",
+        )?;
         let control_id = self.control_id.unwrap_or_else(generate_control_id);
 
         let msh = self.base.create_msh(
@@ -285,7 +311,7 @@ impl QbpQ15Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -321,6 +347,7 @@ pub struct QbpQ21Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     query_name: String,
     query_tag: String,
     qpd_parameters: Vec<String>,
@@ -337,12 +364,20 @@ impl QbpQ21Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
-            query_name: "Q21^Get Person Demographics^HL7".to_string(),
+            processing_id: "P".to_string(),
+            query_name: "Q21^Get Person Demographics^HL70471".to_string(),
             query_tag: generate_control_id(),
             qpd_parameters: Vec::new(),
             query_priority: "I".to_string(),
-            quantity_limit: Some("1^RD".to_string()),
+            quantity_limit: None,
         }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -410,7 +445,7 @@ impl QbpQ21Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -465,6 +500,7 @@ pub struct QbpQ22Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     query_name: String,
     query_tag: String,
     qpd_parameters: Vec<String>,
@@ -481,12 +517,20 @@ impl QbpQ22Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
-            query_name: "Q22^Find Candidates^HL7".to_string(),
+            processing_id: "P".to_string(),
+            query_name: "Q22^Find Candidates^HL70471".to_string(),
             query_tag: generate_control_id(),
             qpd_parameters: Vec::new(),
             query_priority: "I".to_string(),
-            quantity_limit: Some("50^RD".to_string()),
+            quantity_limit: None,
         }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -549,7 +593,7 @@ impl QbpQ22Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -588,6 +632,7 @@ mod tests {
             .receiving_facility("CAIR2")
             .query_tag("Q123456789")
             .patient_id("234567^^^MYEHR^MR")
+            .query_name("Z44^Request Evaluated History and Forecast^CDCPHINVS")
             .build()
             .unwrap();
 

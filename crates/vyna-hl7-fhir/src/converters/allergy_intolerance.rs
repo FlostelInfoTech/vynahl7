@@ -1,6 +1,6 @@
 //! AllergyIntolerance converter - AL1 segment to FHIR AllergyIntolerance resource
 
-use super::coding_systems::convert_coding_system;
+use super::coding_systems::system_of;
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::allergy_intolerance::*;
 use crate::resources::common::*;
@@ -81,12 +81,7 @@ impl AllergyIntoleranceConverter {
             .flatten()
             .filter(|s| !s.is_empty())
             .map(|s| s.to_string());
-        let system = terser
-            .get(&format!("{code_path}-3"))
-            .ok()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .map(convert_coding_system);
+        let system = system_of(&terser, &code_path);
         match (code, text) {
             (Some(code), text) => {
                 allergy.code = Some(CodeableConcept {
@@ -127,7 +122,7 @@ impl AllergyIntoleranceConverter {
             && !patient_id.is_empty()
         {
             allergy.patient = Some(Reference {
-                reference: Some(format!("Patient/{}", patient_id)),
+                reference: Some(super::reference_to("Patient", patient_id)),
                 type_: Some("Patient".to_string()),
                 identifier: None,
                 display: None,
@@ -283,8 +278,7 @@ mod tests {
     #[test]
     fn test_allergy_system_uses_shared_table() {
         // AL1-3-3 resolves through the shared coding-system table:
-        // known systems become FHIR URIs, unknown ones keep the
-        // `urn:oid:` fallback.
+        // known systems become FHIR URIs, a local name has none.
         let hl7 = "MSH|^~\\&|System|Hospital|EMR|Hospital|20240315||ADT^A01|MSG123|P|2.5\r\
                    PID|1||12345|||DOE^JOHN||19800101|M\r\
                    AL1|1|DA|1191^ASPIRIN^RXNORM|SV";
@@ -302,7 +296,7 @@ mod tests {
         let message = parse_message(hl7).unwrap();
         let allergies = AllergyIntoleranceConverter::convert_all(&message).unwrap();
         let coding = &allergies[0].code.as_ref().unwrap().coding.as_ref().unwrap()[0];
-        assert_eq!(coding.system.as_deref(), Some("urn:oid:LOCAL"));
+        assert_eq!(coding.system, None);
     }
 
     #[test]

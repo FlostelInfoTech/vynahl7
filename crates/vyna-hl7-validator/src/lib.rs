@@ -627,10 +627,14 @@ impl Validator {
                 // and not the wire form: an escape like `\F\` counts its
                 // one decoded character.
                 //
+                // The maximum is that of ONE occurrence of the field (HL7
+                // v2.5.1 section 2.5.3.2, the same in every version), so a
+                // repeating field is measured one repetition at a time.
+                //
                 // Length unit: repeating fields measure the whole decoded
-                // value (repetitions joined); non-repeating fields measure
-                // the first component. For string types (ST/TX/FT/NM/DT)
-                // that is the whole value; for coded and composite types
+                // repetition; non-repeating fields measure the first
+                // component. For string types (ST/TX/FT/NM/DT) that is the
+                // whole value; for coded and composite types
                 // (IS/ID/CE/XPN/...) it is the code, which is the
                 // length-constrained part in real interfaces — display
                 // text routinely travels beside the code (EVN-4
@@ -638,7 +642,11 @@ impl Validator {
                 // measurement would reject every such message.
                 if let Some(max_len) = field_def.max_length {
                     let field_length = if field_def.repeating {
-                        decoded_field_text(f, delimiters).chars().count()
+                        f.repetitions
+                            .iter()
+                            .map(|r| decoded_repetition_length(r, delimiters))
+                            .max()
+                            .unwrap_or(0)
                     } else {
                         f.value().map(|v| v.chars().count()).unwrap_or(0)
                     };
@@ -926,32 +934,25 @@ fn truncate_value(value: &str) -> String {
     }
 }
 
-/// Whole decoded text of a field: subcomponent values joined by the
-/// message separators, without escape expansion. Field lengths measured
-/// on this text count decoded characters across every repetition and
-/// component, as HL7 defines them.
-fn decoded_field_text(
-    field: &vyna_hl7_core::field::Field,
+/// Decoded length of one repetition in characters, with its component and
+/// subcomponent separators, as HL7 defines the length of a field.
+fn decoded_repetition_length(
+    repetition: &vyna_hl7_core::field::Repetition,
     delimiters: &vyna_hl7_core::delimiters::Delimiters,
-) -> String {
+) -> usize {
     let mut text = String::new();
-    for (rep_idx, repetition) in field.repetitions.iter().enumerate() {
-        if rep_idx > 0 {
-            text.push(delimiters.repetition_separator);
+    for (comp_idx, component) in repetition.components.iter().enumerate() {
+        if comp_idx > 0 {
+            text.push(delimiters.component_separator);
         }
-        for (comp_idx, component) in repetition.components.iter().enumerate() {
-            if comp_idx > 0 {
-                text.push(delimiters.component_separator);
+        for (sub_idx, sub) in component.subcomponents.iter().enumerate() {
+            if sub_idx > 0 {
+                text.push(delimiters.subcomponent_separator);
             }
-            for (sub_idx, sub) in component.subcomponents.iter().enumerate() {
-                if sub_idx > 0 {
-                    text.push(delimiters.subcomponent_separator);
-                }
-                text.push_str(&sub.value);
-            }
+            text.push_str(&sub.value);
         }
     }
-    text
+    text.chars().count()
 }
 
 /// HL7 datatypes with components (field-level tables constrain component 1).
@@ -1093,6 +1094,96 @@ pub struct ComponentDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Errors of a laboratory result whose control ID, order number and OBX
+    /// lines are given.
+    fn result_errors(version: Version, control_id: &str, order: &str, obx: &str) -> Vec<String> {
+        let text = format!(
+            "MSH|^~\\&|A|B|C|D|20240101||ORU^R01^ORU_R01|{control_id}|P|{}\r\
+             PID|1||1^^^X^MR||A^B\r\
+             OBR|1|{order}||1^X^LN|||20240101||||||||||||||||||F\r{obx}\r",
+            version.as_str()
+        );
+        let message = vyna_hl7_parser::parse_message(&text).unwrap();
+        Validator::for_message_type(version, "ORU", "R01")
+            .unwrap()
+            .validate(&message)
+            .errors
+            .iter()
+            .map(|e| format!("{} {}", e.location, e.message))
+            .collect()
+    }
+
+    #[test]
+    fn coded_values_fit_the_value_type() {
+        for version in [
+            Version::V2_3,
+            Version::V2_4,
+            Version::V2_5,
+            Version::V2_5_1,
+            Version::V2_6,
+            Version::V2_7,
+            Version::V2_8,
+        ] {
+            let kind = if version < Version::V2_4 {
+                "XPN"
+            } else {
+                "CWE"
+            };
+            let errors = result_errors(
+                version,
+                "1",
+                "2",
+                &format!("OBX|1|{kind}|1^X^LN|1|A^B||||||F"),
+            );
+            let errors: Vec<_> = errors.iter().filter(|e| e.starts_with("OBX")).collect();
+            assert!(errors.is_empty(), "{version:?}: {errors:?}");
+        }
+    }
+
+    #[test]
+    fn lengths_and_conditions_follow_the_version() {
+        let id = "3F2504E0-4F89-11D3-9A0C-0305E82C3301";
+        let order = "ORDER-1234567890123456789012345";
+        // Without a value there is no type, and a sub-ID is only for lines
+        // that share an identifier.
+        let obx = "OBX|1|NM|1^X^LN||5||||||F\rOBX|2||2^X^LN||||||||X";
+        for version in [Version::V2_6, Version::V2_7, Version::V2_8] {
+            let errors = result_errors(version, id, order, obx);
+            assert!(errors.is_empty(), "{version:?}: {errors:?}");
+        }
+        // 2.5 allows 20 and 22 characters.
+        assert_eq!(result_errors(Version::V2_5, id, order, obx).len(), 2);
+    }
+
+    #[test]
+    fn a_swap_names_two_patients() {
+        for version in [
+            Version::V2_3,
+            Version::V2_4,
+            Version::V2_5,
+            Version::V2_5_1,
+            Version::V2_6,
+            Version::V2_7,
+            Version::V2_8,
+        ] {
+            let text = format!(
+                "MSH|^~\\&|A|B|C|D|20240101||ADT^A17^ADT_A17|1|P|{}\rEVN|A17|20240101\r\
+                 PID|1||1^^^X^MR||A^B\rPV1|1|I|W^1\rPID|2||2^^^X^MR||C^D\rPV1|2|I|W^2\r",
+                version.as_str()
+            );
+            let message = vyna_hl7_parser::parse_message(&text).unwrap();
+            let result = Validator::for_message_type(version, "ADT", "A17")
+                .unwrap()
+                .validate(&message);
+            let repeats: Vec<_> = result
+                .errors
+                .iter()
+                .filter(|e| e.message.contains("not repeating"))
+                .collect();
+            assert!(repeats.is_empty(), "{version:?}: {repeats:?}");
+        }
+    }
     use vyna_hl7_core::{field::Field, segment::Segment};
 
     fn create_test_message() -> Message {
@@ -2521,6 +2612,60 @@ mod tests {
         let result =
             Validator::with_schema(Version::V2_5, schema_with_pid5(field_def)).validate(&message);
         assert!(result.is_valid(), "errors: {:?}", result.errors);
+    }
+
+    #[test]
+    fn test_maximum_length_is_that_of_one_repetition() {
+        // Six identifiers of 50 characters: more than 250 in all, each one
+        // well inside the 250 of PID-3.
+        let ids = ["1", "2", "3", "4", "5", "6"]
+            .map(|n| format!("{}^^^HOSPITAL&2.16.840.1.113883.19.5&ISO^MR", n.repeat(8)))
+            .join("~");
+        let check = |pid3: &str| {
+            let wire = format!(
+                "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|M1|P|2.5\rEVN|A01|20240101\r\
+                 PID|1||{pid3}||DOE^JOHN\rPV1|1|I\r"
+            );
+            Validator::for_message_type(Version::V2_5, "ADT", "A01")
+                .unwrap()
+                .validate(&vyna_hl7_parser::parse_message(&wire).unwrap())
+                .errors
+        };
+        assert!(ids.len() > 250);
+        assert_eq!(check(&ids), vec![]);
+        let long = format!("1~2^^^HOSP&1{}&ISO^MR", ".2".repeat(130));
+        assert!(
+            check(&long)
+                .iter()
+                .any(|e| e.error_type == ValidationErrorType::InvalidLength)
+        );
+    }
+
+    #[test]
+    fn test_old_versions_follow_their_own_standard() {
+        let errors = |version, kind: &str, event: &str, wire: &str| {
+            Validator::for_message_type(version, kind, event)
+                .unwrap()
+                .validate(&vyna_hl7_parser::parse_message(wire).unwrap())
+                .errors
+        };
+        // v2.3: two attending doctors, two names, an authority without an ID
+        let wire = "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|M1|P|2.3\rEVN|A01|20240101\r\
+                    PID|1||12^^^HOSP^MR||DOE^JOHN~DOE^JACK\r\
+                    PV1|1|I|||||1^SMITH^ANN~2^MEYER^UWE\r";
+        assert_eq!(errors(Version::V2_3, "ADT", "A01", wire), vec![]);
+        // v2.4: several abnormal flags
+        let wire = "MSH|^~\\&|S|F|R|D|20240101||ORU^R01^ORU_R01|M1|P|2.4\rPID|1||12^^^HOSP^MR||DOE^JOHN\r\
+                    OBR|1|||GLU^Glucose^L\rOBX|1|NM|GLU^Glucose^L||200|mg/dL|70-105|H~A|||F\r";
+        assert_eq!(errors(Version::V2_4, "ORU", "R01", wire), vec![]);
+        // v2.1: codes are checked against their tables
+        let wire = "MSH|^~\\&|S|F|R|D|20240101||ADT^A02|M1|P|2.1\rEVN|A02|20240101\r\
+                    PID|1||12||DOE^JOHN|||?\rPV1|1|I|W1\r";
+        let found = errors(Version::V2_1, "ADT", "A02", wire);
+        assert!(
+            found.iter().any(|e| e.location.contains("PID")),
+            "{found:?}"
+        );
     }
 
     #[test]

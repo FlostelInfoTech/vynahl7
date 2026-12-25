@@ -428,7 +428,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server = MllpServer::bind("127.0.0.1:2575").await?;
 
     loop {
-        let mut conn = server.accept().await?;
+        // One failed connection must not stop the server.
+        let mut conn = match server.accept().await {
+            Ok(conn) => conn,
+            Err(e) => {
+                eprintln!("accept failed: {e}");
+                continue;
+            }
+        };
 
         tokio::spawn(async move {
             let message = conn.receive_message().await?;
@@ -513,7 +520,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server = MllpServer::bind_tls("127.0.0.1:2575", tls_config).await?;
 
     loop {
-        let mut conn = server.accept().await?;
+        // One failed connection must not stop the server.
+        let mut conn = match server.accept().await {
+            Ok(conn) => conn,
+            Err(e) => {
+                eprintln!("accept failed: {e}");
+                continue;
+            }
+        };
         tokio::spawn(async move {
             let message = conn.receive_message().await?;
             let ack = create_ack(&message)?;
@@ -750,7 +764,7 @@ let response = RspK22Builder::new(Version::V2_5_1)
     .receiving_facility("WESTCLIN")
     .in_response_to("Q-20231115-045")
     .query_tag("987654321")
-    .query_name("Q22^Find Candidates^HL7")
+    .query_name("Q22^Find Candidates^HL70471")
     .query_response_status("OK")
     .hit_counts(247, 1, 246)  // 247 total, 1 in response, 246 remaining
     .add_segment(pid1)

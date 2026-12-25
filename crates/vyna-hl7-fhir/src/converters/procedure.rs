@@ -1,6 +1,6 @@
 //! Procedure converter - PR1 segment to FHIR Procedure resource
 
-use super::coding_systems::convert_coding_system;
+use super::coding_systems::system_of;
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -79,11 +79,7 @@ impl ProcedureConverter {
             }
 
             // Component 2: Coding System (1-based indexing)
-            if let Ok(Some(system)) = terser.get(&format!("{}-3", code_path))
-                && !system.is_empty()
-            {
-                coding.system = Some(Self::convert_coding_system(system));
-            }
+            coding.system = system_of(&terser, &code_path);
 
             procedure.code = Some(CodeableConcept {
                 coding: Some(vec![coding]),
@@ -107,7 +103,9 @@ impl ProcedureConverter {
         if let Ok(Some(datetime)) = terser.get(&datetime_path)
             && !datetime.is_empty()
         {
-            procedure.performed_date_time = Some(Self::convert_datetime(datetime)?);
+            procedure.performed_date_time = Some(Self::convert_datetime(&super::in_message_zone(
+                &terser, datetime,
+            ))?);
         }
 
         // Link to patient
@@ -115,7 +113,7 @@ impl ProcedureConverter {
             && !patient_id.is_empty()
         {
             procedure.subject = Some(Reference {
-                reference: Some(format!("Patient/{}", patient_id)),
+                reference: Some(super::reference_to("Patient", patient_id)),
                 type_: Some("Patient".to_string()),
                 identifier: None,
                 display: None,
@@ -123,18 +121,6 @@ impl ProcedureConverter {
         }
 
         Ok(procedure)
-    }
-
-    fn convert_coding_system(system: &str) -> String {
-        match system {
-            "I9C" | "I9" => "http://hl7.org/fhir/sid/icd-9-cm".to_string(),
-            // Table 0396: only I10P is the procedure system
-            // (icd-10-pcs); I10 (diagnosis) falls through to
-            // the shared table (icd-10).
-            "I10P" => "http://hl7.org/fhir/sid/icd-10-pcs".to_string(),
-            "C4" | "CPT" => "http://www.ama-assn.org/go/cpt".to_string(),
-            _ => convert_coding_system(system),
-        }
     }
 
     /// `YYYYMMDD` -> `YYYY-MM-DD` (`YYYYMM` -> `YYYY-MM`,
@@ -189,7 +175,7 @@ impl ProcedureConverter {
         } else if bytes.len() >= 12 && bytes[..12].iter().all(|b| b.is_ascii_digit()) {
             if valid_hl7_date(&stem[0..8]) && valid_hl7_hour_min(&stem[8..12]) {
                 Ok(format!(
-                    "{}-{}-{}T{}:{}{}",
+                    "{}-{}-{}T{}:{}:00{}",
                     &stem[0..4],
                     &stem[4..6],
                     &stem[6..8],
@@ -301,7 +287,7 @@ mod tests {
     fn test_datetime_preserves_minutes_and_zone() {
         assert_eq!(
             ProcedureConverter::convert_datetime("202403151000").unwrap(),
-            "2024-03-15T10:00"
+            "2024-03-15T10:00:00"
         );
         assert_eq!(
             ProcedureConverter::convert_datetime("20240315100000+0500").unwrap(),
@@ -375,7 +361,7 @@ mod tests {
 
     #[test]
     fn test_coding_system_uses_shared_table_fallback() {
-        // SCT/ICD10/LN resolve via the shared table, not `urn:oid:`.
+        // SCT/ICD10/LN resolve via the shared table.
         for (system, expected) in [
             ("SCT", "http://snomed.info/sct"),
             ("ICD10", "http://hl7.org/fhir/sid/icd-10"),
@@ -390,18 +376,6 @@ mod tests {
             let proc = &ProcedureConverter::convert_all(&message).unwrap()[0];
             let coding = &proc.code.as_ref().unwrap().coding.as_ref().unwrap()[0];
             assert_eq!(coding.system.as_deref(), Some(expected), "PR1-3 {system}");
-        }
-        // Procedure-specific arms are unchanged.
-        for (system, expected) in [
-            ("I9C", "http://hl7.org/fhir/sid/icd-9-cm"),
-            ("C4", "http://www.ama-assn.org/go/cpt"),
-            ("CPT", "http://www.ama-assn.org/go/cpt"),
-        ] {
-            assert_eq!(
-                ProcedureConverter::convert_coding_system(system),
-                expected,
-                "PR1-3 {system}"
-            );
         }
     }
 
@@ -420,10 +394,6 @@ mod tests {
         assert_eq!(
             coding.system.as_deref(),
             Some("http://hl7.org/fhir/sid/icd-10")
-        );
-        assert_eq!(
-            ProcedureConverter::convert_coding_system("I10P"),
-            "http://hl7.org/fhir/sid/icd-10-pcs"
         );
     }
 

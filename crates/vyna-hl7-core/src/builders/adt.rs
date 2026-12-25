@@ -3,7 +3,7 @@
 use super::{MessageBuilder, generate_control_id};
 use crate::{
     Version,
-    error::Result,
+    error::{Error, Result},
     field::{Component, Field, Repetition},
     message::Message,
     segment::Segment,
@@ -268,7 +268,7 @@ impl AdtA01Builder {
 
         // PID-3: Patient Identifier List
         if let Some(id) = &self.patient_id {
-            pid.add_field(Field::from_value(id));
+            pid.add_field(Field::from_delimited(id));
         } else {
             pid.add_field(Field::from_value(""));
         }
@@ -307,15 +307,7 @@ impl AdtA01Builder {
 
             // PV1-3: Assigned Patient Location (PL data type - proper component structure)
             if let Some(location) = &self.assigned_location {
-                // Parse location if it contains ^ separator, otherwise treat as single value
-                let parts: Vec<&str> = location.split('^').collect();
-                let mut field = Field::new();
-                let mut rep = Repetition::new();
-                for part in parts {
-                    rep.add_component(Component::from_value(part));
-                }
-                field.add_repetition(rep);
-                pv1.add_field(field);
+                pv1.add_field(Field::from_delimited(location));
             } else {
                 pv1.add_field(Field::from_value(""));
             }
@@ -364,6 +356,19 @@ impl AdtA02Builder {
     }
 
     // Delegate all methods to AdtA01Builder
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
+    }
+
     pub fn sending_application(mut self, app: &str) -> Self {
         self.base = self.base.sending_application(app);
         self
@@ -421,6 +426,19 @@ impl AdtA03Builder {
         Self { base }
     }
 
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
+    }
+
     pub fn sending_application(mut self, app: &str) -> Self {
         self.base = self.base.sending_application(app);
         self
@@ -471,6 +489,19 @@ impl AdtA04Builder {
         let mut base = AdtA01Builder::new(version);
         base.base = MessageBuilder::new(version, "ADT", "A04");
         Self { base }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -535,6 +566,19 @@ impl AdtA08Builder {
         Self { base }
     }
 
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
+    }
+
     pub fn sending_application(mut self, app: &str) -> Self {
         self.base = self.base.sending_application(app);
         self
@@ -595,6 +639,19 @@ impl AdtA05Builder {
         let mut base = AdtA01Builder::new(version);
         base.base = MessageBuilder::new(version, "ADT", "A05");
         Self { base }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -659,6 +716,19 @@ impl AdtA06Builder {
         Self { base }
     }
 
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
+    }
+
     pub fn sending_application(mut self, app: &str) -> Self {
         self.base = self.base.sending_application(app);
         self
@@ -716,6 +786,19 @@ impl AdtA07Builder {
         Self { base }
     }
 
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
+    }
+
     pub fn sending_application(mut self, app: &str) -> Self {
         self.base = self.base.sending_application(app);
         self
@@ -766,6 +849,19 @@ impl AdtA11Builder {
         let mut base = AdtA01Builder::new(version);
         base.base = MessageBuilder::new(version, "ADT", "A11");
         Self { base }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -820,6 +916,19 @@ impl AdtA12Builder {
         Self { base }
     }
 
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
+    }
+
     pub fn sending_application(mut self, app: &str) -> Self {
         self.base = self.base.sending_application(app);
         self
@@ -872,6 +981,19 @@ impl AdtA13Builder {
         Self { base }
     }
 
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
+    }
+
     pub fn sending_application(mut self, app: &str) -> Self {
         self.base = self.base.sending_application(app);
         self
@@ -922,6 +1044,19 @@ impl AdtA09Builder {
         let mut base = AdtA01Builder::new(version);
         base.base = MessageBuilder::new(version, "ADT", "A09");
         Self { base }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -981,6 +1116,19 @@ impl AdtA10Builder {
         Self { base }
     }
 
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
+    }
+
     pub fn sending_application(mut self, app: &str) -> Self {
         self.base = self.base.sending_application(app);
         self
@@ -1027,54 +1175,184 @@ impl AdtA10Builder {
 }
 
 /// Builder for ADT^A17 - Swap Patients
+///
+/// Two patients exchange their beds, so the message holds two of them: a
+/// PID and PV1 for each (HL7 v2.5.1 section 3.3.17). `patient_*` and
+/// `assigned_location` describe the first one, `second_*` the other. The
+/// location of each is the one they have AFTER the swap.
+///
+/// ```
+/// use vyna_hl7_core::builders::adt::AdtA17Builder;
+/// use vyna_hl7_core::Version;
+///
+/// let message = AdtA17Builder::new(Version::V2_5)
+///     .patient_id("1001^^^HOSP^MR")
+///     .patient_name("DOE", "JOHN")
+///     .patient_class("I")
+///     .assigned_location("ICU^2^A")
+///     .second_patient_id("1002^^^HOSP^MR")
+///     .second_patient_name("ROE", "RICHARD")
+///     .second_patient_class("I")
+///     .second_assigned_location("ICU^1^A")
+///     .build()?;
+/// let ids: Vec<&str> = message.segments.iter().map(|s| s.id.as_str()).collect();
+/// assert_eq!(ids, ["MSH", "EVN", "PID", "PV1", "PID", "PV1"]);
+/// # Ok::<(), vyna_hl7_core::Error>(())
+/// ```
 pub struct AdtA17Builder {
     base: AdtA01Builder,
+    second: AdtA01Builder,
 }
 
 impl AdtA17Builder {
     pub fn new(version: Version) -> Self {
         let mut base = AdtA01Builder::new(version);
         base.base = MessageBuilder::new(version, "ADT", "A17");
-        Self { base }
+        Self {
+            base,
+            second: AdtA01Builder::new(version),
+        }
     }
 
+    /// Set sending application
     pub fn sending_application(mut self, app: &str) -> Self {
         self.base = self.base.sending_application(app);
         self
     }
 
+    /// Set sending facility
     pub fn sending_facility(mut self, facility: &str) -> Self {
         self.base = self.base.sending_facility(facility);
         self
     }
 
+    /// Set receiving application
     pub fn receiving_application(mut self, app: &str) -> Self {
         self.base = self.base.receiving_application(app);
         self
     }
 
+    /// Set receiving facility
     pub fn receiving_facility(mut self, facility: &str) -> Self {
         self.base = self.base.receiving_facility(facility);
         self
     }
 
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// Set processing ID (defaults to "P" for Production)
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
+    }
+
+    /// PID-3 of the first patient (required)
     pub fn patient_id(mut self, id: &str) -> Self {
         self.base = self.base.patient_id(id);
         self
     }
 
+    /// PID-5 of the first patient (required)
     pub fn patient_name(mut self, family: &str, given: &str) -> Self {
         self.base = self.base.patient_name(family, given);
         self
     }
 
+    /// PID-7 of the first patient
+    pub fn date_of_birth(mut self, dob: &str) -> Self {
+        self.base = self.base.date_of_birth(dob);
+        self
+    }
+
+    /// PID-8 of the first patient
+    pub fn sex(mut self, sex: &str) -> Self {
+        self.base = self.base.sex(sex);
+        self
+    }
+
+    /// PV1-2 of the first patient (required)
     pub fn patient_class(mut self, class: &str) -> Self {
         self.base = self.base.patient_class(class);
         self
     }
 
+    /// PV1-3 of the first patient: the bed after the swap
+    pub fn assigned_location(mut self, location: &str) -> Self {
+        self.base = self.base.assigned_location(location);
+        self
+    }
+
+    /// PID-3 of the second patient (required)
+    pub fn second_patient_id(mut self, id: &str) -> Self {
+        self.second = self.second.patient_id(id);
+        self
+    }
+
+    /// PID-5 of the second patient (required)
+    pub fn second_patient_name(mut self, family: &str, given: &str) -> Self {
+        self.second = self.second.patient_name(family, given);
+        self
+    }
+
+    /// PID-7 of the second patient
+    pub fn second_date_of_birth(mut self, dob: &str) -> Self {
+        self.second = self.second.date_of_birth(dob);
+        self
+    }
+
+    /// PID-8 of the second patient
+    pub fn second_sex(mut self, sex: &str) -> Self {
+        self.second = self.second.sex(sex);
+        self
+    }
+
+    /// PV1-2 of the second patient (required)
+    pub fn second_patient_class(mut self, class: &str) -> Self {
+        self.second = self.second.patient_class(class);
+        self
+    }
+
+    /// PV1-3 of the second patient: the bed after the swap
+    pub fn second_assigned_location(mut self, location: &str) -> Self {
+        self.second = self.second.assigned_location(location);
+        self
+    }
+
+    /// Build the message.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MissingRequiredField`] when either patient has no
+    /// identifier, name or class: a swap of one patient has no meaning.
     pub fn build(self) -> Result<Message> {
-        self.base.build()
+        for (who, patient) in [("first", &self.base), ("second", &self.second)] {
+            let missing = if patient.patient_id.as_deref().is_none_or(str::is_empty) {
+                Some("Patient identifier (PID-3)")
+            } else if patient.patient_name.is_none() {
+                Some("Patient name (PID-5)")
+            } else if patient.patient_class.as_deref().is_none_or(str::is_empty) {
+                Some("Patient class (PV1-2)")
+            } else {
+                None
+            };
+            if let Some(field) = missing {
+                return Err(Error::MissingRequiredField(format!(
+                    "{field} of the {who} patient of ADT^A17"
+                )));
+            }
+        }
+        let mut message = self.base.build()?;
+        for mut segment in self.second.build()?.segments {
+            if matches!(segment.id.as_str(), "PID" | "PV1") {
+                segment.set_field_value(1, "2")?; // Set ID
+                message.add_segment(segment);
+            }
+        }
+        Ok(message)
     }
 }
 
@@ -1088,6 +1366,19 @@ impl AdtA28Builder {
         let mut base = AdtA01Builder::new(version);
         base.base = MessageBuilder::new(version, "ADT", "A28");
         Self { base }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -1150,6 +1441,19 @@ impl AdtA31Builder {
         let mut base = AdtA01Builder::new(version);
         base.base = MessageBuilder::new(version, "ADT", "A31");
         Self { base }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -1271,7 +1575,7 @@ impl AdtA40Builder {
         self
     }
 
-    /// Set the patient class (PV1-2, required by the A40 schema).
+    /// Set the patient class (PV1-2). Without one there is no PV1.
     pub fn patient_class(mut self, class: &str) -> Self {
         self.base = self.base.patient_class(class);
         self
@@ -1317,7 +1621,7 @@ impl AdtA40Builder {
         let mut pid = Segment::new("PID");
         set_field(&mut pid, 1, "1");
         if let Some(id) = self.base.patient_id.as_deref() {
-            set_field(&mut pid, 3, id);
+            set_delimited_field(&mut pid, 3, id);
         }
         if let Some((family, given)) = self.base.patient_name.as_ref() {
             let _ = pid.set_field(5, super::name_field(family, given));
@@ -1330,16 +1634,6 @@ impl AdtA40Builder {
         }
         self.base.base.message.add_segment(pid);
 
-        // PV1 segment (PV1-2 patient class is schema-required)
-        let mut pv1 = Segment::new("PV1");
-        set_field(&mut pv1, 1, "1");
-        set_field(
-            &mut pv1,
-            2,
-            self.base.patient_class.as_deref().unwrap_or(""),
-        );
-        self.base.base.message.add_segment(pv1);
-
         // MRG segment (MRG-1 prior patient ID list is schema-required)
         let mut mrg = Segment::new("MRG");
         if self.prior_patient_ids.is_empty() {
@@ -1347,9 +1641,9 @@ impl AdtA40Builder {
         } else {
             let mut field = Field::new();
             for id in &self.prior_patient_ids {
-                let mut rep = Repetition::new();
-                rep.add_component(Component::from_value(id));
-                field.add_repetition(rep);
+                field
+                    .repetitions
+                    .extend(Field::from_delimited(id).repetitions);
             }
             let _ = mrg.set_field(1, field);
         }
@@ -1364,6 +1658,14 @@ impl AdtA40Builder {
             let _ = mrg.set_field(7, field);
         }
         self.base.base.message.add_segment(mrg);
+
+        // PV1 segment, optional and after MRG (ADT_A39)
+        if let Some(class) = self.base.patient_class.as_deref() {
+            let mut pv1 = Segment::new("PV1");
+            set_field(&mut pv1, 1, "1");
+            set_field(&mut pv1, 2, class);
+            self.base.base.message.add_segment(pv1);
+        }
 
         Ok(self.base.base.build())
     }
@@ -1488,7 +1790,7 @@ impl AdtA34Builder {
         let mut pid = Segment::new("PID");
         set_field(&mut pid, 1, "1");
         if let Some(id) = self.base.patient_id.as_deref() {
-            set_field(&mut pid, 3, id);
+            set_delimited_field(&mut pid, 3, id);
         }
         if let Some((family, given)) = self.base.patient_name.as_ref() {
             let _ = pid.set_field(5, super::name_field(family, given));

@@ -53,7 +53,14 @@
 //! let server = MllpServer::bind("0.0.0.0:2575").await?;
 //!
 //! loop {
-//!     let mut conn = server.accept().await?;
+//!     // One failed connection must not stop the server.
+//!     let mut conn = match server.accept().await {
+//!         Ok(conn) => conn,
+//!         Err(e) => {
+//!             eprintln!("accept failed: {e}");
+//!             continue;
+//!         }
+//!     };
 //!     let router = router.clone();
 //!
 //!     tokio::spawn(async move {

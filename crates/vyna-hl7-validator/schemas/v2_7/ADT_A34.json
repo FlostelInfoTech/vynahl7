@@ -28,21 +28,18 @@
           "data_type": "HD",
           "required": false,
           "repeating": false,
-          "max_length": 227,
           "table_id": "0361",
           "components": {
             "1": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0300"
             },
             "2": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Universal ID Type",
@@ -58,21 +55,18 @@
           "data_type": "HD",
           "required": false,
           "repeating": false,
-          "max_length": 227,
           "table_id": "0362",
           "components": {
             "1": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0300"
             },
             "2": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Universal ID Type",
@@ -88,21 +82,18 @@
           "data_type": "HD",
           "required": false,
           "repeating": false,
-          "max_length": 227,
           "table_id": "0361",
           "components": {
             "1": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0300"
             },
             "2": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Universal ID Type",
@@ -118,21 +109,18 @@
           "data_type": "HD",
           "required": false,
           "repeating": false,
-          "max_length": 227,
           "table_id": "0362",
           "components": {
             "1": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0300"
             },
             "2": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Universal ID Type",
@@ -153,15 +141,13 @@
           "name": "Security",
           "data_type": "ST",
           "required": false,
-          "repeating": false,
-          "max_length": 40
+          "repeating": false
         },
         "9": {
           "name": "Message Type",
           "data_type": "MSG",
           "required": true,
           "repeating": false,
-          "max_length": 15,
           "components": {
             "1": {
               "name": "Message Code",
@@ -191,14 +177,13 @@
           "data_type": "ST",
           "required": true,
           "repeating": false,
-          "max_length": 20
+          "max_length": 199
         },
         "11": {
           "name": "Processing ID",
           "data_type": "PT",
           "required": true,
           "repeating": false,
-          "max_length": 3,
           "components": {
             "1": {
               "name": "Processing ID",
@@ -221,7 +206,6 @@
           "data_type": "VID",
           "required": true,
           "repeating": false,
-          "max_length": 60,
           "components": {
             "1": {
               "name": "Version ID",
@@ -246,15 +230,13 @@
           "name": "Sequence Number",
           "data_type": "NM",
           "required": false,
-          "repeating": false,
-          "max_length": 15
+          "repeating": false
         },
         "14": {
           "name": "Continuation Pointer",
           "data_type": "ST",
           "required": false,
-          "repeating": false,
-          "max_length": 180
+          "repeating": false
         },
         "15": {
           "name": "Accept Acknowledgment Type",
@@ -421,26 +403,22 @@
           "data_type": "EI",
           "required": false,
           "repeating": true,
-          "max_length": 427,
           "components": {
             "1": {
               "name": "Entity Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "2": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0363"
             },
             "3": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "4": {
               "name": "Universal ID Type",
@@ -625,13 +603,11 @@
           "data_type": "XON",
           "required": true,
           "repeating": false,
-          "max_length": 567,
           "components": {
             "1": {
               "name": "Organization Name",
               "data_type": "ST",
-              "required": false,
-              "max_length": 50
+              "required": false
             },
             "2": {
               "name": "Organization Name Type Code",
@@ -647,8 +623,7 @@
             "4": {
               "name": "Check Digit",
               "data_type": "NM",
-              "required": false,
-              "max_length": 1
+              "required": false
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -661,7 +636,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "7": {
@@ -674,8 +648,7 @@
             "8": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "9": {
               "name": "Name Representation Code",
@@ -686,8 +659,7 @@
             "10": {
               "name": "Organization Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             }
           }
         },
@@ -695,29 +667,25 @@
           "name": "Software Certified Version or Release Number",
           "data_type": "ST",
           "required": true,
-          "repeating": false,
-          "max_length": 15
+          "repeating": false
         },
         "3": {
           "name": "Software Product Name",
           "data_type": "ST",
           "required": true,
-          "repeating": false,
-          "max_length": 20
+          "repeating": false
         },
         "4": {
           "name": "Software Binary ID",
           "data_type": "ST",
           "required": true,
-          "repeating": false,
-          "max_length": 20
+          "repeating": false
         },
         "5": {
           "name": "Software Product Information",
           "data_type": "TX",
           "required": false,
-          "repeating": false,
-          "max_length": 1024
+          "repeating": false
         },
         "6": {
           "name": "Software Install Date",
@@ -1035,44 +1003,37 @@
           "data_type": "XCN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "table_id": "0188",
           "components": {
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": false,
-              "max_length": 15
+              "required": false
             },
             "2": {
               "name": "Family Name",
               "data_type": "FN",
-              "required": false,
-              "max_length": 194
+              "required": false
             },
             "3": {
               "name": "Given Name",
               "data_type": "ST",
-              "required": false,
-              "max_length": 30
+              "required": false
             },
             "4": {
               "name": "Second and Further Given Names or Initials Thereof",
               "data_type": "ST",
-              "required": false,
-              "max_length": 30
+              "required": false
             },
             "5": {
               "name": "Suffix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "6": {
               "name": "Prefix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "7": {
               "name": "Degree",
@@ -1091,21 +1052,20 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "10": {
               "name": "Name Type Code",
               "data_type": "ID",
               "required": false,
-              "max_length": 1,
+              "max_length": 5,
               "table_id": "0200"
             },
             "11": {
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -1124,8 +1084,7 @@
             "14": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "15": {
               "name": "Name Representation Code",
@@ -1164,20 +1123,17 @@
             "21": {
               "name": "Professional Suffix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "22": {
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "24": {
               "name": "Security Check",
@@ -1202,20 +1158,17 @@
           "data_type": "HD",
           "required": false,
           "repeating": false,
-          "max_length": 241,
           "components": {
             "1": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0300"
             },
             "2": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Universal ID Type",
@@ -1317,19 +1270,16 @@
           "data_type": "CX",
           "required": true,
           "repeating": true,
-          "max_length": 250,
           "components": {
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
-              "max_length": 15
+              "required": true
             },
             "2": {
               "name": "Check Digit",
               "data_type": "ST",
-              "required": false,
-              "max_length": 1
+              "required": false
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -1342,7 +1292,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "5": {
@@ -1355,32 +1304,27 @@
             "6": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "7": {
               "name": "Effective Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "8": {
               "name": "Expiration Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "9": {
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "11": {
               "name": "Security Check",
@@ -1471,38 +1415,32 @@
           "data_type": "XPN",
           "required": true,
           "repeating": true,
-          "max_length": 250,
           "table_id": "0200",
           "components": {
             "1": {
               "name": "Family Name",
               "data_type": "FN",
-              "required": false,
-              "max_length": 194
+              "required": false
             },
             "2": {
               "name": "Given Name",
               "data_type": "ST",
-              "required": false,
-              "max_length": 30
+              "required": false
             },
             "3": {
               "name": "Second and Further Given Names or Initials Thereof",
               "data_type": "ST",
-              "required": false,
-              "max_length": 30
+              "required": false
             },
             "4": {
               "name": "Suffix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Prefix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "6": {
               "name": "Degree",
@@ -1514,7 +1452,7 @@
               "name": "Name Type Code",
               "data_type": "ID",
               "required": false,
-              "max_length": 1,
+              "max_length": 5,
               "table_id": "0200"
             },
             "8": {
@@ -1554,8 +1492,7 @@
             "14": {
               "name": "Professional Suffix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "15": {
               "name": "Called By",
@@ -1569,37 +1506,31 @@
           "data_type": "XPN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "components": {
             "1": {
               "name": "Family Name",
               "data_type": "FN",
-              "required": false,
-              "max_length": 194
+              "required": false
             },
             "2": {
               "name": "Given Name",
               "data_type": "ST",
-              "required": false,
-              "max_length": 30
+              "required": false
             },
             "3": {
               "name": "Second and Further Given Names or Initials Thereof",
               "data_type": "ST",
-              "required": false,
-              "max_length": 30
+              "required": false
             },
             "4": {
               "name": "Suffix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Prefix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "6": {
               "name": "Degree",
@@ -1611,7 +1542,7 @@
               "name": "Name Type Code",
               "data_type": "ID",
               "required": false,
-              "max_length": 1,
+              "max_length": 5,
               "table_id": "0200"
             },
             "8": {
@@ -1651,8 +1582,7 @@
             "14": {
               "name": "Professional Suffix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "15": {
               "name": "Called By",
@@ -1888,20 +1818,17 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "table_id": "0005",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -1913,14 +1840,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -1932,20 +1857,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -2019,7 +1941,6 @@
           "data_type": "XAD",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "components": {
             "1": {
               "name": "Street Address",
@@ -2029,26 +1950,22 @@
             "2": {
               "name": "Other Designation",
               "data_type": "ST",
-              "required": false,
-              "max_length": 120
+              "required": false
             },
             "3": {
               "name": "City",
               "data_type": "ST",
-              "required": false,
-              "max_length": 50
+              "required": false
             },
             "4": {
               "name": "State or Province",
               "data_type": "ST",
-              "required": false,
-              "max_length": 50
+              "required": false
             },
             "5": {
               "name": "Zip or Postal Code",
               "data_type": "ST",
-              "required": false,
-              "max_length": 12
+              "required": false
             },
             "6": {
               "name": "Country",
@@ -2067,8 +1984,7 @@
             "8": {
               "name": "Other Geographic Designation",
               "data_type": "ST",
-              "required": false,
-              "max_length": 50
+              "required": false
             },
             "9": {
               "name": "County/Parish Code",
@@ -2164,7 +2080,6 @@
           "data_type": "XTN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "components": {
             "1": {
               "name": "Telephone Number",
@@ -2188,8 +2103,7 @@
             "4": {
               "name": "Email Address",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "5": {
               "name": "Country Code",
@@ -2214,26 +2128,22 @@
             "9": {
               "name": "Any Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Extension Prefix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 4
+              "required": false
             },
             "11": {
               "name": "Speed Dial Code",
               "data_type": "ST",
-              "required": false,
-              "max_length": 6
+              "required": false
             },
             "12": {
               "name": "Unformatted Telephone Number",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "13": {
               "name": "Effective Start Date",
@@ -2272,7 +2182,6 @@
           "data_type": "XTN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "components": {
             "1": {
               "name": "Telephone Number",
@@ -2296,8 +2205,7 @@
             "4": {
               "name": "Email Address",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "5": {
               "name": "Country Code",
@@ -2322,26 +2230,22 @@
             "9": {
               "name": "Any Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Extension Prefix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 4
+              "required": false
             },
             "11": {
               "name": "Speed Dial Code",
               "data_type": "ST",
-              "required": false,
-              "max_length": 6
+              "required": false
             },
             "12": {
               "name": "Unformatted Telephone Number",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "13": {
               "name": "Effective Start Date",
@@ -2380,20 +2284,17 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
           "table_id": "0296",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -2405,14 +2306,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -2424,20 +2323,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -2511,20 +2407,17 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
           "table_id": "0002",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -2536,14 +2429,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -2555,20 +2446,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -2642,20 +2530,17 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
           "table_id": "0006",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -2667,14 +2552,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -2686,20 +2569,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -2773,19 +2653,16 @@
           "data_type": "CX",
           "required": false,
           "repeating": false,
-          "max_length": 250,
           "components": {
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
-              "max_length": 15
+              "required": true
             },
             "2": {
               "name": "Check Digit",
               "data_type": "ST",
-              "required": false,
-              "max_length": 1
+              "required": false
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -2798,7 +2675,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "5": {
@@ -2811,32 +2687,27 @@
             "6": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "7": {
               "name": "Effective Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "8": {
               "name": "Expiration Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "9": {
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "11": {
               "name": "Security Check",
@@ -2869,19 +2740,16 @@
           "data_type": "CX",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "components": {
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
-              "max_length": 15
+              "required": true
             },
             "2": {
               "name": "Check Digit",
               "data_type": "ST",
-              "required": false,
-              "max_length": 1
+              "required": false
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -2894,7 +2762,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "5": {
@@ -2907,32 +2774,27 @@
             "6": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "7": {
               "name": "Effective Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "8": {
               "name": "Expiration Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "9": {
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "11": {
               "name": "Security Check",
@@ -2951,20 +2813,17 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "table_id": "0189",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -2976,14 +2835,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -2995,20 +2852,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -3081,8 +2935,7 @@
           "name": "Birth Place",
           "data_type": "ST",
           "required": false,
-          "repeating": false,
-          "max_length": 250
+          "repeating": false
         },
         "24": {
           "name": "Multiple Birth Indicator",
@@ -3096,28 +2949,24 @@
           "name": "Birth Order",
           "data_type": "NM",
           "required": false,
-          "repeating": false,
-          "max_length": 2
+          "repeating": false
         },
         "26": {
           "name": "Citizenship",
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "table_id": "0171",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -3129,14 +2978,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -3148,20 +2995,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -3235,20 +3079,17 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
           "table_id": "0172",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -3260,14 +3101,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -3279,20 +3118,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -3644,20 +3480,17 @@
           "data_type": "HD",
           "required": false,
           "repeating": false,
-          "max_length": 241,
           "components": {
             "1": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0300"
             },
             "2": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Universal ID Type",
@@ -3673,20 +3506,17 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
           "table_id": "0446",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -3698,14 +3528,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -3717,20 +3545,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -3804,20 +3629,17 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
           "table_id": "0447",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -3829,14 +3651,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -3848,20 +3668,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -3934,28 +3751,24 @@
           "name": "Strain",
           "data_type": "ST",
           "required": false,
-          "repeating": false,
-          "max_length": 80
+          "repeating": false
         },
         "38": {
           "name": "Production Class Code",
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "table_id": "0429",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -3967,14 +3780,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -3986,20 +3797,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -4073,20 +3881,17 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "table_id": "0171",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -4098,14 +3903,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -4117,20 +3920,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -4204,7 +4004,6 @@
           "data_type": "XTN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "components": {
             "1": {
               "name": "Telephone Number",
@@ -4228,8 +4027,7 @@
             "4": {
               "name": "Email Address",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "5": {
               "name": "Country Code",
@@ -4254,26 +4052,22 @@
             "9": {
               "name": "Any Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Extension Prefix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 4
+              "required": false
             },
             "11": {
               "name": "Speed Dial Code",
               "data_type": "ST",
-              "required": false,
-              "max_length": 6
+              "required": false
             },
             "12": {
               "name": "Unformatted Telephone Number",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "13": {
               "name": "Effective Start Date",
@@ -4557,14 +4351,12 @@
           "data_type": "XON",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "table_id": "0204",
           "components": {
             "1": {
               "name": "Organization Name",
               "data_type": "ST",
-              "required": false,
-              "max_length": 50
+              "required": false
             },
             "2": {
               "name": "Organization Name Type Code",
@@ -4580,8 +4372,7 @@
             "4": {
               "name": "Check Digit",
               "data_type": "NM",
-              "required": false,
-              "max_length": 1
+              "required": false
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -4594,7 +4385,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "7": {
@@ -4607,8 +4397,7 @@
             "8": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "9": {
               "name": "Name Representation Code",
@@ -4619,8 +4408,7 @@
             "10": {
               "name": "Organization Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             }
           }
         },
@@ -5269,19 +5057,16 @@
           "data_type": "CX",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "components": {
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
-              "max_length": 15
+              "required": true
             },
             "2": {
               "name": "Check Digit",
               "data_type": "ST",
-              "required": false,
-              "max_length": 1
+              "required": false
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -5294,7 +5079,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "5": {
@@ -5307,32 +5091,27 @@
             "6": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "7": {
               "name": "Effective Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "8": {
               "name": "Expiration Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "9": {
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "11": {
               "name": "Security Check",
@@ -5351,20 +5130,17 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
           "table_id": "0215",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -5376,14 +5152,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -5395,20 +5169,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -5489,21 +5260,18 @@
           "name": "Protection Indicator Effective Date",
           "data_type": "DT",
           "required": false,
-          "repeating": false,
-          "max_length": 8
+          "repeating": false
         },
         "14": {
           "name": "Place of Worship",
           "data_type": "XON",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "components": {
             "1": {
               "name": "Organization Name",
               "data_type": "ST",
-              "required": false,
-              "max_length": 50
+              "required": false
             },
             "2": {
               "name": "Organization Name Type Code",
@@ -5519,8 +5287,7 @@
             "4": {
               "name": "Check Digit",
               "data_type": "NM",
-              "required": false,
-              "max_length": 1
+              "required": false
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -5533,7 +5300,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "7": {
@@ -5546,8 +5312,7 @@
             "8": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "9": {
               "name": "Name Representation Code",
@@ -5558,8 +5323,7 @@
             "10": {
               "name": "Organization Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             }
           }
         },
@@ -5568,20 +5332,17 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "table_id": "0435",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -5593,14 +5354,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -5612,20 +5371,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -5817,15 +5573,13 @@
           "name": "Immunization Registry Status Effective Date",
           "data_type": "DT",
           "required": false,
-          "repeating": false,
-          "max_length": 8
+          "repeating": false
         },
         "18": {
           "name": "Publicity Code Effective Date",
           "data_type": "DT",
           "required": false,
-          "repeating": false,
-          "max_length": 8
+          "repeating": false
         },
         "19": {
           "name": "Military Branch",
@@ -7095,20 +6849,17 @@
           "data_type": "CX",
           "required": true,
           "repeating": true,
-          "max_length": 250,
           "table_id": "0061",
           "components": {
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
-              "max_length": 15
+              "required": true
             },
             "2": {
               "name": "Check Digit",
               "data_type": "ST",
-              "required": false,
-              "max_length": 1
+              "required": false
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -7121,7 +6872,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "5": {
@@ -7134,32 +6884,27 @@
             "6": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "7": {
               "name": "Effective Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "8": {
               "name": "Expiration Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "9": {
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "11": {
               "name": "Security Check",
@@ -7250,20 +6995,17 @@
           "data_type": "CX",
           "required": false,
           "repeating": false,
-          "max_length": 250,
           "table_id": "0061",
           "components": {
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
-              "max_length": 15
+              "required": true
             },
             "2": {
               "name": "Check Digit",
               "data_type": "ST",
-              "required": false,
-              "max_length": 1
+              "required": false
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -7276,7 +7018,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "5": {
@@ -7289,32 +7030,27 @@
             "6": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "7": {
               "name": "Effective Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "8": {
               "name": "Expiration Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "9": {
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "11": {
               "name": "Security Check",
@@ -7405,20 +7141,17 @@
           "data_type": "CX",
           "required": false,
           "repeating": false,
-          "max_length": 250,
           "table_id": "0061",
           "components": {
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
-              "max_length": 15
+              "required": true
             },
             "2": {
               "name": "Check Digit",
               "data_type": "ST",
-              "required": false,
-              "max_length": 1
+              "required": false
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -7431,7 +7164,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "5": {
@@ -7444,32 +7176,27 @@
             "6": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "7": {
               "name": "Effective Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "8": {
               "name": "Expiration Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "9": {
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "11": {
               "name": "Security Check",
@@ -7488,20 +7215,17 @@
           "data_type": "CX",
           "required": false,
           "repeating": false,
-          "max_length": 250,
           "table_id": "0061",
           "components": {
             "1": {
               "name": "ID Number",
               "data_type": "ST",
-              "required": true,
-              "max_length": 15
+              "required": true
             },
             "2": {
               "name": "Check Digit",
               "data_type": "ST",
-              "required": false,
-              "max_length": 1
+              "required": false
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -7514,7 +7238,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "5": {
@@ -7527,32 +7250,27 @@
             "6": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "7": {
               "name": "Effective Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "8": {
               "name": "Expiration Date",
               "data_type": "DT",
-              "required": false,
-              "max_length": 8
+              "required": false
             },
             "9": {
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
-              "required": false,
-              "max_length": 483
+              "required": false
             },
             "11": {
               "name": "Security Check",
@@ -7571,38 +7289,32 @@
           "data_type": "XPN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
           "table_id": "0200",
           "components": {
             "1": {
               "name": "Family Name",
               "data_type": "FN",
-              "required": false,
-              "max_length": 194
+              "required": false
             },
             "2": {
               "name": "Given Name",
               "data_type": "ST",
-              "required": false,
-              "max_length": 30
+              "required": false
             },
             "3": {
               "name": "Second and Further Given Names or Initials Thereof",
               "data_type": "ST",
-              "required": false,
-              "max_length": 30
+              "required": false
             },
             "4": {
               "name": "Suffix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Prefix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "6": {
               "name": "Degree",
@@ -7614,7 +7326,7 @@
               "name": "Name Type Code",
               "data_type": "ID",
               "required": false,
-              "max_length": 1,
+              "max_length": 5,
               "table_id": "0200"
             },
             "8": {
@@ -7654,8 +7366,7 @@
             "14": {
               "name": "Professional Suffix",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "15": {
               "name": "Called By",

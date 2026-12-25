@@ -24,6 +24,7 @@ fn qbp_q11_roundtrip() {
         .query_tag("Q123456789")
         .patient_id("234567^^^MYEHR^MR")
         .patient_name("DOE^JANE")
+        .query_name("Z44^Request Evaluated History and Forecast^CDCPHINVS")
         .build()
         .unwrap();
 
@@ -102,6 +103,7 @@ fn rsp_k11_roundtrip_with_data() {
         .query_response_status("OK")
         .hit_count(1)
         .add_segment(pid)
+        .query_name("Z44^Request Evaluated History and Forecast^CDCPHINVS")
         .build()
         .unwrap();
 
