@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
+publish = false # an example application, not part of the library
 description = "GUI Test Panel for VynaHL7 HL7 Library - demonstrates parsing, building, validation, MLLP, and FHIR conversion"
 keywords = ["hl7", "healthcare", "gui", "test-panel"]
 categories = ["gui", "development-tools::testing"]
