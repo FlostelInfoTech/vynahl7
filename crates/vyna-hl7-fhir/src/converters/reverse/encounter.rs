@@ -246,15 +246,22 @@ impl EncounterReverseConverter {
     /// re-forwards to `AMB` and stays stable).
     fn convert_class_to_hl7(class: &Coding) -> Option<String> {
         let code = class.code.as_deref().filter(|s| !s.is_empty())?;
+        let of_table = class
+            .system
+            .as_deref()
+            .is_none_or(|system| system.ends_with("/v2-0004"));
         Some(
             match code {
-                "IMP" | "ACUTE" | "inpatient" => "I",       // Inpatient
-                "AMB" | "ambulatory" | "outpatient" => "O", // Outpatient
-                "EMER" | "emergency" => "E",                // Emergency
-                "PRENC" | "preadmit" => "P",                // Preadmit
+                "IMP" | "ACUTE" | "NONAC" | "inpatient" => "I", // Inpatient
+                "AMB" | "ambulatory" | "outpatient" => "O",     // Outpatient
+                "EMER" | "emergency" => "E",                    // Emergency
+                "PRENC" | "preadmit" => "P",                    // Preadmit
                 // No distinct Table 0004 letter (see doc comment).
                 "OBSENC" | "observation" | "SS" | "short-stay" => "O",
-                _ => "O", // Default to outpatient
+                // A code of table 0004 or of the site.
+                _ if of_table => code,
+                // Another kind of visit (virtual, home health, ...).
+                _ => "O",
             }
             .to_string(),
         )
@@ -717,7 +724,7 @@ mod tests {
         assert_eq!(back.status, "unknown");
 
         // Unit level: codeless (None or empty) maps to None, while
-        // an unmapped valued code keeps the outpatient default.
+        // a code of the site stays, and another kind of act is outpatient.
         for code in [None, Some(String::new())] {
             let coding = Coding {
                 system: None,
@@ -730,15 +737,24 @@ mod tests {
                 None
             );
         }
-        let coding = Coding {
-            system: None,
-            version: None,
-            code: Some("ZZZ".to_string()),
-            display: None,
-        };
-        assert_eq!(
-            EncounterReverseConverter::convert_class_to_hl7(&coding),
-            Some("O".to_string())
-        );
+        let act = "http://terminology.hl7.org/CodeSystem/v3-ActCode";
+        let table = "http://terminology.hl7.org/CodeSystem/v2-0004";
+        for (system, code, expected) in [
+            (None, "Z", "Z"),
+            (Some(table), "R", "R"),
+            (Some(act), "NONAC", "I"),
+            (Some(act), "VR", "O"),
+        ] {
+            let coding = Coding {
+                system: system.map(str::to_string),
+                version: None,
+                code: Some(code.to_string()),
+                display: None,
+            };
+            assert_eq!(
+                EncounterReverseConverter::convert_class_to_hl7(&coding).as_deref(),
+                Some(expected)
+            );
+        }
     }
 }

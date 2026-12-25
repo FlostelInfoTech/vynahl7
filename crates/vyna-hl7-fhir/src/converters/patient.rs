@@ -2,13 +2,14 @@
 //!
 //! Based on HL7 v2-to-FHIR mapping: <https://build.fhir.org/ig/HL7/v2-to-fhir/ConceptMap-segment-pid-to-patient.html>
 
+use super::codes;
 use super::identifiers::authority_at;
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::patient::Patient;
+use crate::terser::Terser;
 use jiff::civil::{Date, Time};
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming PID segments to FHIR Patient resources
 pub struct PatientConverter;
@@ -75,7 +76,7 @@ impl PatientConverter {
         if let Ok(Some(marital)) = terser.get("PID-16")
             && !marital.is_empty()
         {
-            patient.marital_status = Some(Self::convert_marital_status(marital));
+            patient.marital_status = Some(codes::marital_status(&terser, "PID-16", marital));
         }
 
         // PID-24: Multiple Birth Indicator -> Patient.multipleBirth
@@ -323,15 +324,7 @@ impl PatientConverter {
                 name.prefix = Some(vec![prefix.to_string()]);
             }
 
-            if let Some(name_type) = name_type {
-                name.use_ = Some(match name_type {
-                    "L" => "official".to_string(),
-                    "M" => "maiden".to_string(),
-                    "N" => "nickname".to_string(),
-                    "T" => "temp".to_string(),
-                    _ => "usual".to_string(),
-                });
-            }
+            name.use_ = name_type.and_then(codes::name_use);
 
             names.push(name);
         }
@@ -382,10 +375,6 @@ impl PatientConverter {
             // PID-11-6: Country (component 6, 1-based indexing)
             let country = comp(6);
             // PID-11-7: Address Type (component 7, 1-based indexing).
-            // Kept as an Option to preserve the match below, which maps
-            // any unrecognized code to "home". Present-but-empty is
-            // filtered so it leaves `use_` unset instead of
-            // fabricating "home".
             let addr_type = if cur == 0 {
                 terser
                     .get("PID-11-7")
@@ -447,12 +436,7 @@ impl PatientConverter {
             }
 
             if let Some(addr_type) = addr_type {
-                address.use_ = Some(match addr_type {
-                    "H" => "home".to_string(),
-                    "O" => "work".to_string(),
-                    "B" => "billing".to_string(),
-                    _ => "home".to_string(),
-                });
+                (address.use_, address.type_) = codes::address_use_and_type(addr_type);
             }
 
             addresses.push(address);
@@ -513,14 +497,14 @@ impl PatientConverter {
                     continue;
                 }
 
-                // XTN-2 selects the use (mirroring the reverse
-                // converter's table 0201 codes); anything else keeps
-                // the field-derived use.
+                // XTN-2 selects the use, and a cell phone in XTN-3;
+                // anything else keeps the use of the field.
+                let equipment_code = equipment.to_ascii_lowercase();
                 let resolved_use = match use_code.to_ascii_lowercase().as_str() {
+                    _ if equipment_code == "cp" => "mobile",
+                    "prs" => "mobile",
                     "prn" => "home",
                     "wpn" => "work",
-                    "orn" => "mobile",
-                    "vhn" => "temp",
                     _ => use_,
                 };
                 if !number.is_empty() {
@@ -557,8 +541,8 @@ impl PatientConverter {
             "internet" | "x.400" => "email",
             "fx" => "fax",
             "bp" => "pager",
-            "cp" => "sms",
-            "ph" => "phone",
+            "cp" | "ph" => "phone",
+            "md" | "sat" | "tdd" | "tty" => "other",
             _ => {
                 if number.contains('@') {
                     "email"
@@ -574,24 +558,10 @@ impl PatientConverter {
         Ok(match sex {
             "M" => "male",
             "F" => "female",
-            "O" => "other",
-            "U" | "A" => "unknown",
+            "O" | "A" | "N" => "other", // Ambiguous, not applicable
             _ => "unknown",
         }
         .to_string())
-    }
-
-    /// Convert HL7 v2 marital status to FHIR CodeableConcept
-    fn convert_marital_status(code: &str) -> CodeableConcept {
-        CodeableConcept {
-            coding: Some(vec![Coding {
-                system: Some("http://terminology.hl7.org/CodeSystem/v3-MaritalStatus".to_string()),
-                version: None,
-                code: Some(code.to_string()),
-                display: None,
-            }]),
-            text: None,
-        }
     }
 
     /// Convert HL7 v2 date format (YYYYMMDD) to FHIR date format (YYYY-MM-DD)
@@ -1237,7 +1207,7 @@ mod tests {
     fn test_telecom_reads_xtn_use_and_equipment_codes() {
         // XTN-2 (table 0201) selects the use, XTN-3 (table 0202)
         // the system, instead of the old PID-13/14 folding.
-        let hl7 = pid_with_telecom("555-9999^ORN^PH", "555-1111^WPN^FX");
+        let hl7 = pid_with_telecom("555-9999^PRN^CP", "555-1111^WPN^FX");
         let message = parse_message(&hl7).unwrap();
         let patient = PatientConverter::convert(&message).unwrap();
         let telecoms = patient.telecom.as_ref().unwrap();
@@ -1256,8 +1226,8 @@ mod tests {
         assert_eq!(telecoms[0].system.as_deref(), Some("email"));
         assert_eq!(telecoms[0].use_.as_deref(), Some("home"));
 
-        // Unknown codes fall back to the old folding (no regression).
-        let hl7 = pid_with_telecom("555-1234^ASN^MD", "");
+        // Codes without a FHIR use keep that of the field.
+        let hl7 = pid_with_telecom("555-1234^ASN^ZZ", "");
         let message = parse_message(&hl7).unwrap();
         let patient = PatientConverter::convert(&message).unwrap();
         let telecoms = patient.telecom.as_ref().unwrap();

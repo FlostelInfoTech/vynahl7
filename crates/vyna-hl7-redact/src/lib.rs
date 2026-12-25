@@ -48,6 +48,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use jiff::{Span, civil::Date};
 use sha2::Sha256;
 use thiserror::Error;
+use vyna_hl7_core::field::NULL_VALUE;
 use vyna_hl7_core::{Delimiters, Field, Message, Repetition, Segment};
 
 /// Redaction failure.
@@ -368,9 +369,16 @@ impl Redactor {
             let _ = segment.set_field(rule.field, Field::new());
             return Ok(true);
         }
+        // Nothing of a person is in a deletion, and any other text would
+        // make a value of it.
+        if field.is_null() {
+            return Ok(false);
+        }
+        let nulls: Vec<bool> = field.repetitions.iter().map(|r| r.is_null()).collect();
         let mut rebuilt = Field::new();
-        for value in &values {
+        for (value, null) in values.iter().zip(nulls) {
             let replacement = match value {
+                Some(_) if null => NULL_VALUE.to_string(),
                 Some(text) => self.transform(text, &rule.strategy),
                 None => String::new(),
             };
@@ -402,7 +410,9 @@ impl Redactor {
         // Collect first so the immutable borrow ends before mutation.
         let mut targets: Vec<(usize, String)> = Vec::new();
         for (rep_index, repetition) in field.repetitions.iter().enumerate() {
-            if let Some(comp) = repetition.components.get(component - 1) {
+            if let Some(comp) = repetition.components.get(component - 1)
+                && (*strategy == Strategy::Remove || !comp.is_null())
+            {
                 // Hash input is the wire-faithful encoding: the naive
                 // "&"-join cannot tell structured subcomponents from
                 // literal "&" text. Other strategies keep the join.
@@ -1023,6 +1033,39 @@ mod tests {
             assert!(!written.contains("Secret"), "{strategy:?}: {written}");
             assert_eq!(report.len(), 1, "{strategy:?}");
         }
+    }
+
+    #[test]
+    fn a_deletion_stays_a_deletion() {
+        let wire = "MSH|^~\\&|A|B|C|D|20240101||ADT^A08|1|P|2.5\r\
+                    PID|1||\"\"~7||\"\"^JOHN||\"\"|F";
+        let message = vyna_hl7_parser::parse_message(wire).unwrap();
+        let redactor = |rule| Redactor::new().with_hmac_key(b"key").with_rule(rule);
+        for strategy in [
+            Strategy::Hash,
+            Strategy::Mask,
+            Strategy::DateShift,
+            Strategy::Truncate(1),
+            Strategy::Fixed("X".to_string()),
+        ] {
+            for rule in [
+                Rule::field("PID", 7, strategy.clone()),
+                Rule::component("PID", 5, 1, strategy.clone()),
+            ] {
+                let mut copy = message.clone();
+                assert!(redactor(rule).redact(&mut copy).unwrap().is_empty());
+                assert_eq!(copy, message);
+            }
+        }
+        let mut copy = message.clone();
+        redactor(Rule::field("PID", 3, Strategy::Mask))
+            .redact(&mut copy)
+            .unwrap();
+        assert!(copy.encode().contains("PID|1||\"\"~***|"));
+        redactor(Rule::field("PID", 7, Strategy::Remove))
+            .redact(&mut copy)
+            .unwrap();
+        assert!(copy.encode().contains("JOHN|||F"));
     }
 
     #[test]

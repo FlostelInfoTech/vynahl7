@@ -4,6 +4,8 @@ use crate::samples;
 use crate::utils::{TreeNode, format_message_tree};
 use egui::{self, Color32, RichText};
 use egui_extras::{Size, StripBuilder};
+use vyna_hl7_core::datetime::Hl7DateTime;
+use vyna_hl7_core::field::NULL_VALUE;
 use vyna_hl7_core::{Message, Version};
 use vyna_hl7_parser::parse_message;
 use vyna_hl7_validator::{ValidationContext, Validator};
@@ -530,8 +532,7 @@ impl ValidatorTab {
             if segment.id == "PID" {
                 // Validate birth date
                 if let Some(dob) = segment.get_field_value(7)
-                    && !dob.is_empty()
-                    && !Self::is_valid_date(dob)
+                    && !Self::is_valid_datetime(dob)
                 {
                     self.validation_results.push(ValidationItem {
                         severity: Severity::Warning,
@@ -543,7 +544,10 @@ impl ValidatorTab {
                 // Validate gender
                 if let Some(gender) = segment.get_field_value(8) {
                     let valid_genders = ["M", "F", "O", "U", "A", "N"];
-                    if !gender.is_empty() && !valid_genders.contains(&gender) {
+                    if !gender.is_empty()
+                        && gender != NULL_VALUE
+                        && !valid_genders.contains(&gender)
+                    {
                         self.validation_results.push(ValidationItem {
                             severity: Severity::Warning,
                             location: "PID-8".to_string(),
@@ -558,24 +562,10 @@ impl ValidatorTab {
         }
     }
 
-    fn is_valid_datetime(s: &str) -> bool {
-        // HL7 datetime: YYYY[MM[DD[HH[MM[SS[.S[S[S[S]]]]]]]]][+/-ZZZZ]
-        let s = s.trim();
-        if s.len() < 4 {
-            return false;
-        }
-        s.chars()
-            .take(14)
-            .all(|c| c.is_ascii_digit() || c == '.' || c == '+' || c == '-')
-    }
-
-    fn is_valid_date(s: &str) -> bool {
-        // HL7 date: YYYY[MM[DD]]
-        let s = s.trim();
-        if s.len() < 4 {
-            return false;
-        }
-        s.chars().take(8).all(|c| c.is_ascii_digit())
+    /// True for a date with or without a time, for no value, and for the
+    /// null `""`.
+    fn is_valid_datetime(value: &str) -> bool {
+        value.is_empty() || value == NULL_VALUE || Hl7DateTime::parse(value).is_ok()
     }
 }
 
@@ -585,6 +575,16 @@ mod tests {
     use vyna_hl7_validator::{
         ValidationError, ValidationErrorType, ValidationResult, ValidationWarning,
     };
+
+    #[test]
+    fn dates_follow_hl7() {
+        for valid in ["", "\"\"", "1980", "19800101", "20240115120000.5+0800"] {
+            assert!(ValidatorTab::is_valid_datetime(valid), "{valid}");
+        }
+        for invalid in ["2024-01-15", "20241301", "198", "20240115T12"] {
+            assert!(!ValidatorTab::is_valid_datetime(invalid), "{invalid}");
+        }
+    }
 
     #[test]
     fn findings_keep_structured_location_and_message() {

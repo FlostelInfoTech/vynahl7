@@ -47,9 +47,8 @@ impl ObservationReverseConverter {
             .as_ref()
             .or_else(|| range.and_then(|range| range.low.as_ref().or(range.high.as_ref())))
             .or_else(|| ratio.and_then(|ratio| ratio.numerator.as_ref()))
-            && let Some(ref unit) = value_quantity.unit
         {
-            let _ = obx.set_field_value(6, unit);
+            Self::set_units(&mut obx, value_quantity);
         }
 
         // OBX-7: Reference Range
@@ -138,6 +137,18 @@ impl ObservationReverseConverter {
             if let Some(ref system) = first_coding.system {
                 let _ = obx.set_component(field_num, 0, 2, coding_system_name(system));
             }
+            // 4=Alternate Identifier, 5=Alternate Text, 6=its Coding System
+            if let Some(alternate) = concept.coding.iter().flatten().nth(1)
+                && let Some(ref code) = alternate.code
+            {
+                let _ = obx.set_component(field_num, 0, 3, code);
+                if let Some(ref display) = alternate.display {
+                    let _ = obx.set_component(field_num, 0, 4, display);
+                }
+                if let Some(ref system) = alternate.system {
+                    let _ = obx.set_component(field_num, 0, 5, coding_system_name(system));
+                }
+            }
         } else if let Some(ref text) = concept.text {
             // Text-only CE: component 1 stays empty ('^text') so
             // re-forwarding preserves the text instead of turning
@@ -145,6 +156,26 @@ impl ObservationReverseConverter {
             let _ = obx.set_component(field_num, 0, 1, text);
         }
         Ok(())
+    }
+
+    /// Set OBX-6 to the unit of a quantity: its code with the coding
+    /// system, else the text alone.
+    fn set_units(obx: &mut Segment, quantity: &Quantity) {
+        let unit = quantity.unit.as_ref();
+        match (&quantity.code, &quantity.system) {
+            (Some(code), Some(system)) => {
+                let _ = obx.set_component(6, 0, 0, code);
+                if let Some(unit) = unit.filter(|unit| *unit != code) {
+                    let _ = obx.set_component(6, 0, 1, unit);
+                }
+                let _ = obx.set_component(6, 0, 2, coding_system_name(system));
+            }
+            _ => {
+                if let Some(unit) = unit.or(quantity.code.as_ref()) {
+                    let _ = obx.set_field_value(6, unit);
+                }
+            }
+        }
     }
 
     /// Set OBX-5 to an SN: comparator, number, separator, number.

@@ -1895,16 +1895,6 @@ impl TableRegistry {
         table_0085.add_value("X", "X", false);
         self.add_table(table_0085);
 
-        // HL7 Table 0088 - Procedure Code
-        let mut table_0088 = Hl7Table::new("0088", "Procedure Code", "Procedure Code");
-        table_0088.add_value("C4", "C4", false);
-        table_0088.add_value("C5", "C5", false);
-        table_0088.add_value("HCPCS", "HCPCS", false);
-        table_0088.add_value("HPC", "HPC", false);
-        table_0088.add_value("I10P", "I10P", false);
-        table_0088.add_value("SCT", "SCT", false);
-        self.add_table(table_0088);
-
         // HL7 Table 0091 - Query Priority
         let mut table_0091 = Hl7Table::new("0091", "Query Priority", "Query Priority");
         table_0091.add_value("D", "D", false);
@@ -4176,17 +4166,6 @@ impl TableRegistry {
         table_0326.add_value("V", "V", false);
         self.add_table(table_0326);
 
-        // HL7 Table 0333 - Driver's License Issuing Authority
-        let mut table_0333 = Hl7Table::new(
-            "0333",
-            "Driver's License Issuing Authority",
-            "Driver's License Issuing Authority",
-        );
-        table_0333.add_value("M", "M", false);
-        table_0333.add_value("SD", "SD", false);
-        table_0333.add_value("SU", "SU", false);
-        self.add_table(table_0333);
-
         // HL7 Table 0334 - Disabled Person Code
         let mut table_0334 = Hl7Table::new("0334", "Disabled Person Code", "Disabled Person Code");
         table_0334.add_value("AP", "AP", false);
@@ -4269,13 +4248,6 @@ impl TableRegistry {
         table_0339.add_value("4", "4", false);
         self.add_table(table_0339);
 
-        // HL7 Table 0340 - Procedure Code Modifier
-        let mut table_0340 =
-            Hl7Table::new("0340", "Procedure Code Modifier", "Procedure Code Modifier");
-        table_0340.add_value("CPTM", "CPTM", false);
-        table_0340.add_value("HPC", "HPC", false);
-        self.add_table(table_0340);
-
         // HL7 Table 0344 - Patient's Relationship to Insured
         let mut table_0344 = Hl7Table::new(
             "0344",
@@ -4311,12 +4283,6 @@ impl TableRegistry {
         table_0344.add_value("8", "8", false);
         table_0344.add_value("9", "9", false);
         self.add_table(table_0344);
-
-        // HL7 Table 0347 - State/Province
-        let mut table_0347 = Hl7Table::new("0347", "State/Province", "State/Province");
-        table_0347.add_value("AB", "AB", false);
-        table_0347.add_value("MI", "MI", false);
-        self.add_table(table_0347);
 
         // HL7 Table 0348 - Special program indicator
         let mut table_0348 = Hl7Table::new(
@@ -5974,16 +5940,6 @@ impl TableRegistry {
         table_0445.add_value("UD", "UD", false);
         table_0445.add_value("US", "US", false);
         self.add_table(table_0445);
-
-        // HL7 Table 0456 - Revenue code
-        let mut table_0456 = Hl7Table::new("0456", "Revenue code", "Revenue code");
-        table_0456.add_value("260", "260", false);
-        table_0456.add_value("280", "280", false);
-        table_0456.add_value("301", "301", false);
-        table_0456.add_value("991", "991", false);
-        table_0456.add_value("993", "993", false);
-        table_0456.add_value("994", "994", false);
-        self.add_table(table_0456);
 
         // HL7 Table 0465 - Name/Address Representation
         let mut table_0465 = Hl7Table::new(
@@ -8299,18 +8255,22 @@ mod tests {
     /// 0012, 0034 and 0036 are used by v2.1 only. What HL7 has of them is
     /// a handful of examples (0036 holds ten units of measure), not a list
     /// a message can be held to.
+    ///
+    /// 0088 (procedures), 0333 (issuer of a driver's license), 0340
+    /// (procedure modifiers), 0347 (states) and 0456 (revenue codes) have no
+    /// values in v2.5.1; other versions name a few as examples.
     const USER_TABLES: &[&str] = &[
-        "0012", "0034", "0036", "0047", "0057", "0081", "0094", "0096", "0010", "0018", "0019",
-        "0021", "0022", "0024", "0032", "0033", "0042", "0044", "0045", "0046", "0049", "0050",
-        "0051", "0053", "0055", "0056", "0059", "0060", "0064", "0068", "0072", "0073", "0079",
-        "0084", "0086", "0087", "0089", "0090", "0099", "0110", "0111", "0113", "0114", "0115",
-        "0117", "0118", "0129", "0132", "0139", "0143", "0151", "0152", "0171", "0172", "0176",
-        "0182", "0188", "0192", "0212", "0218", "0219", "0222", "0233", "0285", "0288", "0289",
-        "0295", "0296", "0297", "0300", "0302", "0303", "0304", "0306", "0307", "0308", "0310",
-        "0312", "0313", "0319", "0320", "0327", "0328", "0341", "0342", "0343", "0345", "0346",
-        "0361", "0362", "0363", "0378", "0379", "0380", "0381", "0382", "0385", "0446", "0447",
-        "0448", "0449", "0476", "0519", "0533", "0541", "0542", "0543", "0549", "0552", "0836",
-        "0838", "0865", "0915", "0934",
+        "0088", "0333", "0340", "0347", "0456", "0012", "0034", "0036", "0047", "0057", "0081",
+        "0094", "0096", "0010", "0018", "0019", "0021", "0022", "0024", "0032", "0033", "0042",
+        "0044", "0045", "0046", "0049", "0050", "0051", "0053", "0055", "0056", "0059", "0060",
+        "0064", "0068", "0072", "0073", "0079", "0084", "0086", "0087", "0089", "0090", "0099",
+        "0110", "0111", "0113", "0114", "0115", "0117", "0118", "0129", "0132", "0139", "0143",
+        "0151", "0152", "0171", "0172", "0176", "0182", "0188", "0192", "0212", "0218", "0219",
+        "0222", "0233", "0285", "0288", "0289", "0295", "0296", "0297", "0300", "0302", "0303",
+        "0304", "0306", "0307", "0308", "0310", "0312", "0313", "0319", "0320", "0327", "0328",
+        "0341", "0342", "0343", "0345", "0346", "0361", "0362", "0363", "0378", "0379", "0380",
+        "0381", "0382", "0385", "0446", "0447", "0448", "0449", "0476", "0519", "0533", "0541",
+        "0542", "0543", "0549", "0552", "0836", "0838", "0865", "0915", "0934",
     ];
 
     /// Every table referenced by a validation schema must be loaded or be a

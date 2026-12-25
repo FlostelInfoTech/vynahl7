@@ -69,10 +69,17 @@ pointer to the suite that proves it. Roadmap items are marked
   and referral (REF/RRI) families, sharing one `MessageBuilder`
   base with the per-trigger builders and declaring UTF-8 in MSH-18
   with UTC-minted MSH-7/EVN-2. Verify: `builder_conformance.rs`
-  rich tests, `rich_smoke.rs`.
+  rich tests, `rich_smoke.rs`. Each value shall be in the field the
+  standard has for it. Verify: `rich_positions.rs`.
 - REQ-CORE-090: All message builders shall mint every timestamp from UTC and declare UTF-8 in MSH-18, with
   `with_local_timestamps` / `without_character_set` opt-outs.
   Verify: base unit tests, `builder_conformance.rs` MSH assertions.
+- REQ-CORE-100: The null value `""`, which deletes a value (v2.5.1
+  section 2.5.3), shall be told from an absent one: `is_null()`.
+  Validation shall accept it wherever a value may be, in every version;
+  a FHIR resource shall not hold it as text; de-identification shall keep
+  it. Verify: `null_values.rs` in vyna-hl7-validator and vyna-hl7-fhir,
+  `a_deletion_stays_a_deletion` in vyna-hl7-redact.
 
 ## 3. Validation (vyna-hl7-validator)
 
@@ -95,8 +102,9 @@ pointer to the suite that proves it. Roadmap items are marked
   allowlist); every schema-referenced table shall be registered or
   allowlisted. Table membership shall govern over generic datatype
   patterns (table 0211 values such as `UNICODE UTF-8` validate
-  despite the ID pattern). Verify: registry coverage test,
-  table-governance unit test.
+  despite the ID pattern). A drug code of another coding system than CVX
+  is not held to table 0292. Verify: registry coverage test,
+  table-governance unit test, `site_tables.rs`.
 - REQ-VAL-060: Sites shall be able to extend standard tables with local
   codes without replacing them (`table_registry_mut` +
   `get_table_mut`/`add_value`). Verify: `site_tables.rs`, rustdoc example.
@@ -142,6 +150,11 @@ pointer to the suite that proves it. Roadmap items are marked
   an address the message carries, HL7 publishes or the site registered;
   a name without one is kept as `assigner.display` or leaves the system
   out. Verify: `coding_systems.rs` and `identifiers.rs` unit tests.
+- REQ-CONV-017: FHIR codes shall follow the ConceptMaps of HL7's
+  v2-to-FHIR guide, in both directions; a code without a counterpart is
+  left out. `Quantity.code` shall be set only with the system the message
+  names. The alternate code of a coded field shall be kept. Verify:
+  `code_maps.rs`.
 - REQ-CONV-020: ER7 ↔ XML transcoding (`er7_to_xml`, `xml_to_er7`) shall
   round-trip messages. Verify: xml tests.
 - REQ-CONV-030: Schema-driven cross-version conversion with a

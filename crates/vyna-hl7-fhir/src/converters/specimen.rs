@@ -1,6 +1,7 @@
 //! Specimen converter - SPM segment to FHIR Specimen resource
 
-use super::coding_systems::{system_of, system_or_table};
+use super::codes;
+use super::coding_systems::system_of;
 use super::identifiers::{from_cx, from_eip, identifier_type};
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
@@ -9,8 +10,8 @@ use super::patient::{
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::specimen::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming SPM segments to FHIR Specimen resources
 pub struct SpecimenConverter;
@@ -149,56 +150,12 @@ impl SpecimenConverter {
         }
 
         // SPM-7: Specimen Collection Method -> collection.method
-        if let Ok(Some(method_code)) = terser.get(&spm_path("7"))
-            && !method_code.is_empty()
-        {
-            let system = system_or_table(&terser, &spm_path("7"), "HL70488");
-            let mut coding = Coding {
-                system,
-                code: Some(method_code.to_string()),
-                display: None,
-                version: None,
-            };
-
-            // Component 1: Method text
-            if let Ok(Some(method_text)) = terser.get(&format!("{}-2", spm_path("7")))
-                && !method_text.is_empty()
-            {
-                coding.display = Some(method_text.to_string());
-            }
-
-            collection.method = Some(CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            });
-            has_collection = true;
-        }
+        collection.method = codes::concept_at(&terser, &spm_path("7"), Some("HL70488"));
+        has_collection |= collection.method.is_some();
 
         // SPM-8: Specimen Source Site -> collection.bodySite
-        if let Ok(Some(site_code)) = terser.get(&spm_path("8"))
-            && !site_code.is_empty()
-        {
-            let system = system_or_table(&terser, &spm_path("8"), "HL70163");
-            let mut coding = Coding {
-                system,
-                code: Some(site_code.to_string()),
-                display: None,
-                version: None,
-            };
-
-            // Component 1: Site text
-            if let Ok(Some(site_text)) = terser.get(&format!("{}-2", spm_path("8")))
-                && !site_text.is_empty()
-            {
-                coding.display = Some(site_text.to_string());
-            }
-
-            collection.body_site = Some(CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            });
-            has_collection = true;
-        }
+        collection.body_site = codes::concept_at(&terser, &spm_path("8"), Some("HL70163"));
+        has_collection |= collection.body_site.is_some();
 
         // SPM-12: Specimen Collection Amount -> collection.quantity
         if let Ok(Some(amount_str)) = terser.get(&spm_path("12"))
@@ -214,21 +171,9 @@ impl SpecimenConverter {
                     "unparseable numeric value".to_string(),
                 )
             })?;
-            let mut quantity = Quantity {
-                comparator: None,
-                value: Some(amount),
-                unit: None,
-                system: Some("http://unitsofmeasure.org".to_string()),
-                code: None,
-            };
-
-            // Component 2: Units (SPM-12-2)
-            if let Ok(Some(units)) = terser.get(&format!("{}-2", spm_path("12")))
-                && !units.is_empty()
-            {
-                quantity.unit = Some(units.to_string());
-                quantity.code = Some(units.to_string());
-            }
+            let mut quantity = codes::number(amount);
+            // Component 2: Units (SPM-12-2), with its parts as subcomponents.
+            codes::set_unit(&mut quantity, &terser, &format!("{}-2", spm_path("12")));
 
             collection.quantity = Some(quantity);
             has_collection = true;
@@ -239,29 +184,8 @@ impl SpecimenConverter {
         }
 
         // SPM-24: Specimen Condition -> condition
-        if let Ok(Some(condition_code)) = terser.get(&spm_path("24"))
-            && !condition_code.is_empty()
-        {
-            let system = system_or_table(&terser, &spm_path("24"), "HL70493");
-            let mut coding = Coding {
-                system,
-                code: Some(condition_code.to_string()),
-                display: None,
-                version: None,
-            };
-
-            // Component 1: Condition text
-            if let Ok(Some(condition_text)) = terser.get(&format!("{}-2", spm_path("24")))
-                && !condition_text.is_empty()
-            {
-                coding.display = Some(condition_text.to_string());
-            }
-
-            specimen.condition = Some(vec![CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            }]);
-        }
+        specimen.condition =
+            codes::concept_at(&terser, &spm_path("24"), Some("HL70493")).map(|c| vec![c]);
 
         // SPM-14: Specimen Description -> note. SPM-15, how to handle the
         // specimen, has no element of its own in R4.
@@ -326,7 +250,6 @@ impl SpecimenConverter {
         match code {
             "Y" => "available",
             "N" => "unavailable",
-            "U" => "unsatisfactory",
             _ => "available", // Default
         }
         .to_string()
@@ -438,50 +361,9 @@ impl SpecimenConverter {
         terser: &Terser,
         base_path: &str,
     ) -> ConversionResult<CodeableConcept> {
-        // Empty is missing: it must not become a type with an empty
-        // code. A text-only SPM-4 keeps its text, like the allergy
-        // converter; only a fully-empty field errors.
-        let Some(code) = terser
-            .get(base_path)
-            .ok()
-            .flatten()
-            .filter(|s| !s.is_empty())
-        else {
-            if let Ok(Some(text)) = terser.get(&format!("{base_path}-2"))
-                && !text.is_empty()
-            {
-                return Ok(CodeableConcept {
-                    coding: None,
-                    text: Some(text.to_string()),
-                });
-            }
-            return Err(ConversionError::MissingField(
-                base_path.to_string(),
-                "SPM".to_string(),
-            ));
-        };
-
-        // SPM-4-3 selects the system when known; otherwise the
-        // v2-0487 bound-table default stands.
-        let system = system_or_table(terser, base_path, "HL70487");
-        let mut coding = Coding {
-            system,
-            code: Some(code.to_string()),
-            display: None,
-            version: None,
-        };
-
-        // Component 1: Specimen type text/display
-        if let Ok(Some(display)) = terser.get(&format!("{}-2", base_path))
-            && !display.is_empty()
-        {
-            coding.display = Some(display.to_string());
-        }
-
-        Ok(CodeableConcept {
-            coding: Some(vec![coding]),
-            text: None,
-        })
+        // SPM-4-3 selects the system; without one the code is of table 0487.
+        codes::concept_at(terser, base_path, Some("HL70487"))
+            .ok_or_else(|| ConversionError::MissingField(base_path.to_string(), "SPM".to_string()))
     }
 
     /// Extract patient reference from PID segment

@@ -539,6 +539,13 @@ let zmx = ZMX::builder()
     .build()?;
 ```
 
+### The Null Value
+
+HL7 sends `""` (two double quotes) to delete a value. An `Option<String>` field
+returns it as it is: compare with `vyna_hl7_core::field::NULL_VALUE`. A field of
+another type (`i32`, `Date`, `bool`, …) cannot hold it and reports an error, so
+a deletion never passes for a missing value.
+
 ## Message Extension Trait
 
 The `MessageExt` trait extends `vyna_hl7_core::Message` with custom segment operations:

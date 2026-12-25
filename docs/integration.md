@@ -137,17 +137,17 @@ serves real HTTPS when the `tls` feature is enabled.
 ## 6. Extend code tables for site-local codes
 
 Strict validation enforces standard tables; real feeds extend them
-(e.g. NDC drug codes where v2.5 tables RXE-2 to 0292/CVX). Extend the
+(e.g. a hospital service of your own in table 0069). Extend the
 table — don't weaken the validator:
 
 ```rust
-let mut validator = Validator::for_message_type(Version::V2_5, "RDE", "O11")?;
+let mut validator = Validator::for_message_type(Version::V2_5, "ADT", "A01")?;
 validator
     .table_registry_mut()
-    .get_table_mut("0292")
+    .get_table_mut("0069")
     .unwrap()
-    .add_value("00093-0058", "Lorazepam 1mg tablet (site NDC)", false);
-// Standard CVX codes keep validating alongside the site code.
+    .add_value("ORT", "Orthopedics (site code)", false);
+// Standard codes keep validating alongside the site code.
 ```
 
 ## 7. CLI and workbench
@@ -186,12 +186,14 @@ with schema-valid sample messages.
 
 Strict failures name a schema location and the rule. The common ones:
 
-- `RXE-2` / `RXA-5` vs table 0292 with an NDC code: v2.5 tables these
-  to CVX in every version. Either send CVX or register site NDC codes
-  (section 6).
-- `PR1-3` vs table 0088 with a procedure code (`93458`): 0088
-  enumerates coding methods (`C4`, `HCPCS`, …); the identifier goes in
-  component 1 per the enforced table.
+- `RXE-2` / `RXA-5` vs table 0292: the table holds vaccines. Name the
+  coding system of any other drug in component 3
+  (`00093-0058^Lorazepam^NDC`), and the table does not apply.
+- `Required field … missing` for a message of a builder: versions before
+  2.5 require fields that later ones do not, and only you know their
+  values. Set them on the built message: SCH-11 and AIP-4 (SIU), RXE-1 and
+  RXG-3 (RDE, RGV), PR1-2 and PR1-6 (up to 2.3.1), DG1-2 and FT1-14 (2.2),
+  PV1-3 and NK1 (2.1). From 2.7 on IN1-3 needs its component 5.
 - `*-3` vs table 0396 (`CPT`, `MS-DRG`, `HL7nnnn`): the coding-system
   component must be a 0396 system (`C4`, `I10C`, `LN`, `CVX`, `L`, or
   `99` and a name of your own, …).

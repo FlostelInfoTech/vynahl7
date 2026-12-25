@@ -1,12 +1,12 @@
 //! Condition converter - PRB/DG1 segments to FHIR Condition resource
 
-use super::coding_systems::system_of;
+use super::codes;
 use super::procedure::ProcedureConverter;
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::condition::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming PRB/DG1 segments to FHIR Condition resources
 pub struct ConditionConverter;
@@ -57,41 +57,7 @@ impl ConditionConverter {
         } else {
             format!("PRB({})-3", prb_index + 1)
         };
-        // Empty is absent: no code concept for a blank Problem ID,
-        // but a text-only CWE keeps its text like the allergy
-        // converter.
-        if let Ok(Some(code)) = terser.get(&code_path)
-            && !code.is_empty()
-        {
-            let mut coding = Coding {
-                system: None,
-                version: None,
-                code: Some(code.to_string()),
-                display: None,
-            };
-
-            // Component 2: Text (1-based indexing)
-            if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-                && !text.is_empty()
-            {
-                coding.display = Some(text.to_string());
-            }
-
-            // Component 3: Coding System (1-based indexing)
-            coding.system = system_of(&terser, &code_path);
-
-            condition.code = Some(CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            });
-        } else if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-            && !text.is_empty()
-        {
-            condition.code = Some(CodeableConcept {
-                coding: None,
-                text: Some(text.to_string()),
-            });
-        }
+        condition.code = codes::concept_at(&terser, &code_path, None);
 
         // Link to patient
         if let Ok(Some(patient_id)) = terser.get("PID-3")
@@ -157,40 +123,7 @@ impl ConditionConverter {
         } else {
             format!("DG1({})-3", dg1_index + 1)
         };
-        // Empty is absent: no code concept for a blank Diagnosis
-        // Code, but a text-only CWE keeps its text like the
-        // allergy converter.
-        if let Ok(Some(code)) = terser.get(&code_path)
-            && !code.is_empty()
-        {
-            let mut coding = Coding {
-                system: None,
-                version: None,
-                code: Some(code.to_string()),
-                display: None,
-            };
-
-            if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-                && !text.is_empty()
-            {
-                coding.display = Some(text.to_string());
-            }
-
-            // Component 3: Coding System (1-based indexing)
-            coding.system = system_of(&terser, &code_path);
-
-            condition.code = Some(CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            });
-        } else if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-            && !text.is_empty()
-        {
-            condition.code = Some(CodeableConcept {
-                coding: None,
-                text: Some(text.to_string()),
-            });
-        }
+        condition.code = codes::concept_at(&terser, &code_path, None);
 
         // Link to patient
         if let Ok(Some(patient_id)) = terser.get("PID-3")

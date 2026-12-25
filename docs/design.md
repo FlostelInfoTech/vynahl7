@@ -193,6 +193,7 @@ the shorter header. MSH-9 structure stays per-builder opt-in via
   from conflating them was found and fixed.
 - 2026-10: User-defined tables stay unregistered (`USER_TABLES`) with a
   coverage test, rather than enforcing example values. Registered
-  HL7-defined tables (e.g. 0088, 0292) are enforced as specified.
+  HL7-defined tables are enforced as specified; 0292 (vaccines) only for
+  a code that names no other coding system.
 - Pre-fork: see [RFCs](rfcs/) (e.g. 0001 Z-segment framework) for
   earlier design records.

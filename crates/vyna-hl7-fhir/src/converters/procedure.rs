@@ -1,6 +1,6 @@
 //! Procedure converter - PR1 segment to FHIR Procedure resource
 
-use super::coding_systems::system_of;
+use super::codes;
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -8,8 +8,8 @@ use super::patient::{
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::procedure::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming PR1 segments to FHIR Procedure resources
 pub struct ProcedureConverter;
@@ -57,42 +57,7 @@ impl ProcedureConverter {
         } else {
             format!("PR1({})-3", pr1_index + 1)
         };
-        // Empty is absent on every part: an empty code leaves the
-        // whole code unset, and empty text/system stay None instead
-        // of `""` / a fabricated `urn:oid:`. A text-only CWE keeps
-        // its text like the allergy converter.
-        if let Ok(Some(code)) = terser.get(&code_path)
-            && !code.is_empty()
-        {
-            let mut coding = Coding {
-                system: None,
-                version: None,
-                code: Some(code.to_string()),
-                display: None,
-            };
-
-            // Component 1: Text (1-based indexing)
-            if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-                && !text.is_empty()
-            {
-                coding.display = Some(text.to_string());
-            }
-
-            // Component 2: Coding System (1-based indexing)
-            coding.system = system_of(&terser, &code_path);
-
-            procedure.code = Some(CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            });
-        } else if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-            && !text.is_empty()
-        {
-            procedure.code = Some(CodeableConcept {
-                coding: None,
-                text: Some(text.to_string()),
-            });
-        }
+        procedure.code = codes::concept_at(&terser, &code_path, None);
 
         // PR1-5: Procedure Date/Time
         let datetime_path = if pr1_index == 0 {

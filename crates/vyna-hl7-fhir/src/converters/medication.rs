@@ -1,6 +1,6 @@
 //! Medication converter - RXA segment to FHIR MedicationAdministration resource
 
-use super::coding_systems::{system_of, system_or_table};
+use super::codes;
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -8,8 +8,8 @@ use super::patient::{
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::medication::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming RXA segments to FHIR MedicationAdministration resources
 pub struct MedicationConverter;
@@ -69,44 +69,12 @@ impl MedicationConverter {
         let mut admin = MedicationAdministration::new(status);
 
         // RXA-5: Administered Code -> MedicationAdministration.medicationCodeableConcept.
-        // A text-only CWE keeps its text like the allergy converter.
         let code_path = if rxa_index == 0 {
             "RXA-5".to_string()
         } else {
             format!("RXA({})-5", rxa_index + 1)
         };
-        if let Ok(Some(code)) = terser.get(&code_path)
-            && !code.is_empty()
-        {
-            let mut coding = Coding {
-                system: None,
-                version: None,
-                code: Some(code.to_string()),
-                display: None,
-            };
-
-            // Component 2: Text (1-based indexing)
-            if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-                && !text.is_empty()
-            {
-                coding.display = Some(text.to_string());
-            }
-
-            // Component 3: Coding system (1-based indexing)
-            coding.system = system_of(&terser, &code_path);
-
-            admin.medication_codeable_concept = Some(CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            });
-        } else if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-            && !text.is_empty()
-        {
-            admin.medication_codeable_concept = Some(CodeableConcept {
-                coding: None,
-                text: Some(text.to_string()),
-            });
-        }
+        admin.medication_codeable_concept = codes::concept_at(&terser, &code_path, None);
 
         // RXA-3: Date/Time Start of Administration
         let datetime_path = if rxa_index == 0 {
@@ -141,13 +109,7 @@ impl MedicationConverter {
                     "non-numeric value".to_string(),
                 )
             })?;
-            let mut dose = Quantity {
-                comparator: None,
-                value: Some(value),
-                unit: None,
-                system: Some("http://unitsofmeasure.org".to_string()),
-                code: None,
-            };
+            let mut dose = codes::number(value);
 
             // RXA-7: Administered Units
             let units_path = if rxa_index == 0 {
@@ -155,12 +117,7 @@ impl MedicationConverter {
             } else {
                 format!("RXA({})-7", rxa_index + 1)
             };
-            if let Ok(Some(units)) = terser.get(&units_path)
-                && !units.is_empty()
-            {
-                dose.unit = Some(units.to_string());
-                dose.code = Some(units.to_string());
-            }
+            codes::set_unit(&mut dose, &terser, &units_path);
 
             // 999 without units stands for an amount that is not known.
             if value != 999.0 || dose.unit.is_some() {
@@ -174,26 +131,9 @@ impl MedicationConverter {
         // RXR-1: Route -> dosage.route, paired with this RXA by
         // order like ImmunizationConverter pairs RXR-2.
         if let Some(route_path) = Self::rxr_route_path(message, rxa_index)
-            && let Ok(Some(route_code)) = terser.get(&route_path)
-            && !route_code.is_empty()
-        {
             // Without an RXR-1-3 the code is one of table 0162.
-            let route_system = system_or_table(&terser, &route_path, "HL70162");
-            let mut coding = Coding {
-                system: route_system,
-                code: Some(route_code.to_string()),
-                display: None,
-                version: None,
-            };
-            if let Ok(Some(route_text)) = terser.get(&format!("{route_path}-2"))
-                && !route_text.is_empty()
-            {
-                coding.display = Some(route_text.to_string());
-            }
-            let route = CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            };
+            && let Some(route) = codes::concept_at(&terser, &route_path, Some("HL70162"))
+        {
             match admin.dosage.as_mut() {
                 Some(dosage) => dosage.route = Some(route),
                 None => {
@@ -269,52 +209,10 @@ impl MedicationConverter {
         } else {
             format!("RXA({})-5", rxa_index + 1)
         };
-        // A text-only CWE keeps its text like convert_single;
-        // only a fully-empty field errors.
-        let Some(code) = terser
-            .get(&code_path)
-            .ok()
-            .flatten()
-            .filter(|code| !code.is_empty())
-        else {
-            if let Ok(Some(text)) = terser.get(&format!("{code_path}-2"))
-                && !text.is_empty()
-            {
-                let mut medication = Medication::new();
-                medication.code = Some(CodeableConcept {
-                    coding: None,
-                    text: Some(text.to_string()),
-                });
-                return Ok(medication);
-            }
-            return Err(ConversionError::MissingField(
-                code_path.clone(),
-                "RXA".to_string(),
-            ));
-        };
-
-        let mut coding = Coding {
-            system: None,
-            version: None,
-            code: Some(code.to_string()),
-            display: None,
-        };
-
-        // Component 2: Text (1-based indexing)
-        if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-            && !text.is_empty()
-        {
-            coding.display = Some(text.to_string());
-        }
-
-        // Component 3: Coding system (1-based indexing)
-        coding.system = system_of(&terser, &code_path);
-
+        let code = codes::concept_at(&terser, &code_path, None)
+            .ok_or_else(|| ConversionError::MissingField(code_path.clone(), "RXA".to_string()))?;
         let mut medication = Medication::new();
-        medication.code = Some(CodeableConcept {
-            coding: Some(vec![coding]),
-            text: None,
-        });
+        medication.code = Some(code);
         Ok(medication)
     }
 
@@ -717,20 +615,18 @@ mod tests {
     }
 
     #[test]
-    fn test_dose_carries_ucum_system_and_code() {
-        // RXA-6/RXA-7 carry the UCUM system and code, like the
-        // immunization dose quantity.
+    fn test_dose_carries_its_unit() {
         let hl7 = "MSH|^~\\&|Pharmacy|Hospital|EMR|Hospital|20240315||RAS^O17|MSG123|P|2.5\r\
                    PID|1||12345|||DOE^JOHN||19800101|M\r\
-                   RXA|0|1|20240315100000||1191^ASPIRIN^NDC|100|MG||||||||||||CP";
+                   RXA|0|1|20240315100000||1191^ASPIRIN^NDC|100|mg^milligram^UCUM||||||||||||CP";
 
         let message = parse_message(hl7).unwrap();
         let admin = &MedicationConverter::convert_all(&message).unwrap()[0];
         let dose = admin.dosage.as_ref().unwrap().dose.as_ref().unwrap();
         assert_eq!(dose.value, Some(100.0));
-        assert_eq!(dose.unit.as_deref(), Some("MG"));
+        assert_eq!(dose.unit.as_deref(), Some("milligram"));
         assert_eq!(dose.system.as_deref(), Some("http://unitsofmeasure.org"));
-        assert_eq!(dose.code.as_deref(), Some("MG"));
+        assert_eq!(dose.code.as_deref(), Some("mg"));
     }
 
     #[test]

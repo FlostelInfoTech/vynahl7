@@ -29,6 +29,7 @@
 
 use super::{RuleSeverity, ValidationRule};
 use vyna_hl7_core::Message;
+use vyna_hl7_core::field::NULL_VALUE;
 use vyna_hl7_terser::Terser;
 
 /// Cross-field validation pattern builder
@@ -164,6 +165,7 @@ impl CrossFieldValidator {
             for field in &fields {
                 if let Ok(Some(value)) = terser.get(field)
                     && !value.trim().is_empty()
+                    && value != NULL_VALUE
                 {
                     valued_count += 1;
                 }
@@ -241,10 +243,14 @@ impl CrossFieldValidator {
             let terser = Terser::new(msg);
             let mut valued_count = 0;
             let mut empty_count = 0;
+            // A deleted value fits both.
+            let mut null_count = 0;
 
             for field in &fields {
                 if let Ok(Some(value)) = terser.get(field) {
-                    if value.trim().is_empty() {
+                    if value == NULL_VALUE {
+                        null_count += 1;
+                    } else if value.trim().is_empty() {
                         empty_count += 1;
                     } else {
                         valued_count += 1;
@@ -256,7 +262,7 @@ impl CrossFieldValidator {
 
             let total = fields.len();
             // Pass if all valued or all empty
-            valued_count == total || empty_count == total
+            valued_count + null_count == total || empty_count + null_count == total
         })
     }
 
@@ -342,13 +348,13 @@ impl CrossFieldValidator {
             if let Some(values) = occurrence_values(msg, &terser, &field) {
                 return values.iter().all(|v| match v {
                     None => true,
-                    Some(s) if s.trim().is_empty() => true,
+                    Some(s) if s.trim().is_empty() || *s == NULL_VALUE => true,
                     Some(s) => valid_values.iter().any(|x| x.as_str() == s.trim()),
                 });
             }
             if let Ok(Some(value)) = terser.get(&field) {
                 let trimmed = value.trim();
-                if trimmed.is_empty() {
+                if trimmed.is_empty() || trimmed == NULL_VALUE {
                     return true; // Empty is OK (use field_valued for required checks)
                 }
                 valid_values.iter().any(|v| v.as_str() == trimmed)
@@ -390,7 +396,7 @@ impl CrossFieldValidator {
 
         ValidationRule::new(name, description, severity).with_condition(move |msg| {
             holds_where(msg, &primary_field, &dependent_field, |value| {
-                !value.trim().is_empty()
+                !value.trim().is_empty() && value != NULL_VALUE
             })
         })
     }

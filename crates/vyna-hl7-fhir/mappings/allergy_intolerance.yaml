@@ -11,8 +11,12 @@ fields:
     constant: Active
   - target: category[0]
     source: AL1-2
-    map: {DA: medication, FA: food, MA: environment, EA: environment}
-    default: environment
+    map: {DA: medication, FA: food, AA: biologic, EA: environment, PA: environment, LA: environment}
+    default: ""
+  - target: type
+    source: AL1-2
+    map: {DA: allergy, FA: allergy, MA: allergy, EA: allergy, AA: allergy, PA: allergy, LA: allergy}
+    default: ""
   - target: code.coding[0].code
     source: AL1-3
   - target: code.coding[0].display
@@ -32,5 +36,12 @@ fields:
     constant: Patient
   - target: criticality
     source: AL1-4
-    map: {MI: low, MO: low, SV: high}
-    default: unable-to-assess
+    map: {MI: low, SV: high}
+    default: ""
+  - target: reaction[0].manifestation[0].text
+    source: AL1-5
+  - target: reaction[0].severity
+    source: AL1-4
+    when: AL1-5
+    map: {MI: mild, MO: moderate, SV: severe}
+    default: ""

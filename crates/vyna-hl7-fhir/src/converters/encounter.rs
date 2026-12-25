@@ -2,6 +2,7 @@
 //!
 //! Based on HL7 v2-to-FHIR mapping: <https://build.fhir.org/ig/HL7/v2-to-fhir/ConceptMap-segment-pv1-to-encounter.html>
 
+use super::codes;
 use super::identifiers::{authority_at, identifier_type};
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
@@ -10,8 +11,8 @@ use super::patient::{
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::encounter::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming PV1 segments to FHIR Encounter resources
 pub struct EncounterConverter;
@@ -71,7 +72,7 @@ impl EncounterConverter {
 
         // PV1-2: Patient Class -> Encounter.class
         if !patient_class.is_empty() {
-            encounter.class = Some(Self::convert_patient_class(patient_class));
+            encounter.class = Some(codes::patient_class(patient_class));
         }
 
         // PV1-4: Admission Type -> Encounter.type
@@ -264,79 +265,15 @@ impl EncounterConverter {
     /// FHIR rationale: `finished` needs evidence the encounter ended
     /// (here, a valued PV1-45 discharge date). A classified but
     /// undischarged encounter is still active, whatever the class, so
-    /// only a missing class leaves the status `unknown`.
+    /// only a missing or unknown class leaves the status `unknown`.
     fn determine_status(patient_class: &str, has_discharge: bool) -> String {
         if has_discharge {
             return "finished".to_string();
         }
         match patient_class {
-            "P" => "planned".to_string(),                 // Preadmit
-            "I" | "O" | "E" => "in-progress".to_string(), // Inpatient, Outpatient, Emergency
-            "" => "unknown".to_string(),                  // No class supplied
-            _ => "in-progress".to_string(),               // Classified but undischarged: active
-        }
-    }
-
-    /// Convert HL7 v2 patient class to FHIR encounter class
-    fn convert_patient_class(class: &str) -> Coding {
-        let (code, display, system) = match class {
-            "I" => (
-                "IMP",
-                "inpatient encounter",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ),
-            "O" => (
-                "AMB",
-                "ambulatory",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ),
-            "E" => (
-                "EMER",
-                "emergency",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ),
-            "P" => (
-                "PRENC",
-                "pre-admission",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ),
-            "R" => (
-                "AMB",
-                "ambulatory",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ), // Recurring
-            "B" => (
-                "IMP",
-                "inpatient encounter",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ), // Obstetrics
-            "C" => (
-                "AMB",
-                "ambulatory",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ), // Commercial Account
-            "N" => (
-                "IMP",
-                "inpatient encounter",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ), // Not Applicable
-            "U" => (
-                "AMB",
-                "ambulatory",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ), // Unknown
-            _ => (
-                "AMB",
-                "ambulatory",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ),
-        };
-
-        Coding {
-            system: Some(system.to_string()),
-            version: None,
-            code: Some(code.to_string()),
-            display: Some(display.to_string()),
+            "P" => "planned".to_string(),      // Preadmit
+            "U" | "" => "unknown".to_string(), // Unknown, or no class supplied
+            _ => "in-progress".to_string(),    // Classified but undischarged: active
         }
     }
 

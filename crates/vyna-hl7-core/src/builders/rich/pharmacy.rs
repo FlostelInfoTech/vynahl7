@@ -34,13 +34,17 @@ pub struct PharmacyPrescription {
     pub dose_unit: String,
     /// RXR-1 route.
     pub route: String,
-    /// RXE-22 give per (time unit) — used here as human-readable frequency.
+    /// TQ1-3 repeat pattern: how often, as a code of table 0335 (`BID`,
+    /// `Q6H`). Before v2.5 it is the interval of ORC-7 (OMP) or RXE-1 (RDE).
     pub frequency: String,
+    /// TQ1-11 text instruction: how often, in words (`twice a day`). Before
+    /// v2.5 it is the text of ORC-7 or RXE-1.
+    pub frequency_text: Option<String>,
     /// RXE-10 dispense amount.
     pub dispense_amount: Option<String>,
     /// RXE-12 number of refills.
     pub refills: Option<i32>,
-    /// RXE-7 provider's administration instructions.
+    /// RXE-7 / RXO-7 provider's administration instructions, free text.
     pub pharmacy_instructions: Option<String>,
     /// ORC-12 prescriber as an XCN: `(id, family, given)`.
     ///
@@ -80,9 +84,32 @@ fn ce_text_only(text: Option<&str>) -> Field {
     field
 }
 
-fn emit_rxe(prescription: &PharmacyPrescription) -> Segment {
+/// The timing of a prescription as a TQ1.
+fn emit_tq1(prescription: &PharmacyPrescription) -> Segment {
+    let mut tq1 = Segment::new("TQ1");
+    let _ = tq1.set_field_value(1, "1");
+    if !prescription.frequency.is_empty() {
+        let _ = tq1.set_field_value(3, &prescription.frequency);
+    }
+    if let Some(text) = prescription.frequency_text.as_deref() {
+        let _ = tq1.set_field_value(11, text);
+    }
+    tq1
+}
+
+/// The timing of a prescription as a TQ, the form before v2.5.
+fn timing_field(prescription: &PharmacyPrescription) -> Field {
+    let text = prescription.frequency_text.as_deref().unwrap_or("");
+    super::tq_field(&prescription.frequency, "", "", text)
+}
+
+fn emit_rxe(prescription: &PharmacyPrescription, version: Version) -> Segment {
     let mut rxe = Segment::new("RXE");
-    rxe.add_field(Field::from_value("")); // RXE-1 quantity/timing (deprecated)
+    // RXE-1 quantity/timing; from v2.5 on it is in the TQ1.
+    rxe.add_field(match version < Version::V2_5 {
+        true => timing_field(prescription),
+        false => Field::from_value(""),
+    });
     // RXE-2 give code (CWE).
     let mut rxe2 = Field::new();
     let mut rep = Repetition::new();
@@ -97,9 +124,7 @@ fn emit_rxe(prescription: &PharmacyPrescription) -> Segment {
     rxe.add_field(Field::from_value("")); // RXE-4
     rxe.add_field(components_field(&prescription.dose_unit)); // RXE-5
     rxe.add_field(Field::from_value("")); // RXE-6
-    rxe.add_field(Field::from_value(
-        prescription.pharmacy_instructions.as_deref().unwrap_or(""),
-    )); // RXE-7
+    rxe.add_field(ce_text_only(prescription.pharmacy_instructions.as_deref())); // RXE-7
     rxe.add_field(Field::from_value("")); // RXE-8
     rxe.add_field(Field::from_value("")); // RXE-9
     rxe.add_field(Field::from_value(
@@ -112,10 +137,6 @@ fn emit_rxe(prescription: &PharmacyPrescription) -> Segment {
             .map(|r| r.to_string())
             .unwrap_or_default(),
     )); // RXE-12
-    for _ in 13..=21 {
-        rxe.add_field(Field::from_value(""));
-    }
-    rxe.add_field(Field::from_value(&prescription.frequency)); // RXE-22
     rxe
 }
 
@@ -152,9 +173,8 @@ fn emit_rxo(prescription: &PharmacyPrescription) -> Segment {
     rxo.add_field(components_field(&prescription.dose_unit)); // RXO-4 give units
     rxo.add_field(Field::from_value("")); // RXO-5 requested dosage form
     rxo.add_field(Field::from_value("")); // RXO-6 pharmacy/treatment instructions
-    rxo.add_field(Field::from_value(
-        prescription.pharmacy_instructions.as_deref().unwrap_or(""),
-    )); // RXO-7 provider's administration instructions
+    // RXO-7 provider's administration instructions
+    rxo.add_field(ce_text_only(prescription.pharmacy_instructions.as_deref()));
     rxo.add_field(Field::from_value("")); // RXO-8 deliver-to location
     rxo.add_field(Field::from_value("")); // RXO-9 allow substitutions
     rxo.add_field(Field::from_value("")); // RXO-10 requested dispense code
@@ -322,9 +342,18 @@ impl RichOmpO09Builder {
             self.base.message.add_segment(pv1);
         }
 
-        self.base
-            .message
-            .add_segment(emit_orc_pharmacy(&self.prescription, &self.order_control));
+        let mut orc = emit_orc_pharmacy(&self.prescription, &self.order_control);
+        let p = &self.prescription;
+        let timed = !p.frequency.is_empty() || p.frequency_text.is_some();
+        if self.base.version < Version::V2_5 {
+            let _ = orc.set_field(7, timing_field(p));
+            self.base.message.add_segment(orc);
+        } else {
+            self.base.message.add_segment(orc);
+            if timed {
+                self.base.message.add_segment(emit_tq1(&self.prescription));
+            }
+        }
         // RXO, not RXE — see `emit_rxo`.
         self.base.message.add_segment(emit_rxo(&self.prescription));
 
@@ -505,12 +534,13 @@ impl RichRdeO11Builder {
         self.base
             .message
             .add_segment(emit_orc_pharmacy(&self.prescription, &self.order_control));
-        // TQ1 — required by the RDE_O11 schema; the encoded order carries
-        // no timing/quantity beyond the set ID.
-        let mut tq1 = Segment::new("TQ1");
-        tq1.add_field(Field::from_value("1"));
-        self.base.message.add_segment(tq1);
-        self.base.message.add_segment(emit_rxe(&self.prescription));
+        // TQ1: RDE_O11 requires it, from v2.5 on.
+        if self.base.version >= Version::V2_5 {
+            self.base.message.add_segment(emit_tq1(&self.prescription));
+        }
+        self.base
+            .message
+            .add_segment(emit_rxe(&self.prescription, self.base.version));
 
         // RXR route.
         let mut rxr = Segment::new("RXR");
@@ -536,20 +566,24 @@ pub struct DispenseEvent {
     pub coding_system: String,
     /// RXD-3 date/time dispensed.
     pub dispense_date: String,
-    /// RXD-4 actual dispense amount.
+    /// RXD-4 actual dispense amount: how much was dispensed, e.g. `30`.
     pub actual_dose: String,
-    /// RXD-5 actual dispense units.
+    /// RXD-5 actual dispense units, e.g. `TAB`.
     pub actual_dose_unit: String,
-    /// RXD-6 actual dosage form — free-text / empty.
-    pub actual_strength: Option<String>,
+    /// RXD-6 actual dosage form as a CE, e.g. `TAB^Tablet`.
+    pub dosage_form: Option<String>,
     /// RXD-7 prescription number — required by the schema.
     pub prescription_number: Option<String>,
     /// RXR-1 actual route.
     pub actual_route: String,
-    /// RXD-8 prescribed quantity dispensed.
-    pub quantity_dispensed: Option<String>,
+    /// RXD-8 number of refills remaining.
+    pub refills_remaining: Option<String>,
     /// RXD-9 pharmacy-specific free-text notes.
     pub pharmacy_notes: Option<String>,
+    /// RXD-16 strength of one dosage unit, the number: `500`.
+    pub strength: Option<String>,
+    /// RXD-17 strength of one dosage unit, its unit: `mg`.
+    pub strength_unit: Option<String>,
 }
 
 pub struct RichRdsO13Builder {
@@ -712,7 +746,7 @@ impl RichRdsO13Builder {
         orc.add_field(components_field(&d.order_id));
         self.base.message.add_segment(orc);
 
-        // RXD positional through RXD-9.
+        // RXD positional through RXD-9, then RXD-16 and RXD-17.
         let mut rxd = Segment::new("RXD");
         rxd.add_field(Field::from_value("1")); // RXD-1 dispense sub-ID
         // RXD-2 dispense/give code (CWE).
@@ -726,14 +760,20 @@ impl RichRdsO13Builder {
         rxd.add_field(Field::from_value(&d.dispense_date)); // RXD-3
         rxd.add_field(Field::from_value(&d.actual_dose)); // RXD-4
         rxd.add_field(components_field(&d.actual_dose_unit)); // RXD-5
-        rxd.add_field(components_field(d.actual_strength.as_deref().unwrap_or(""))); // RXD-6
+        rxd.add_field(components_field(d.dosage_form.as_deref().unwrap_or(""))); // RXD-6
         rxd.add_field(Field::from_value(
             d.prescription_number.as_deref().unwrap_or(""),
         )); // RXD-7
         rxd.add_field(Field::from_value(
-            d.quantity_dispensed.as_deref().unwrap_or(""),
+            d.refills_remaining.as_deref().unwrap_or(""),
         )); // RXD-8
         rxd.add_field(Field::from_value(d.pharmacy_notes.as_deref().unwrap_or(""))); // RXD-9
+        if let Some(strength) = d.strength.as_deref() {
+            let _ = rxd.set_field_value(16, strength);
+        }
+        if let Some(unit) = d.strength_unit.as_deref() {
+            let _ = rxd.set_field(17, components_field(unit));
+        }
         self.base.message.add_segment(rxd);
 
         // RXR — actual route.
@@ -1049,7 +1089,7 @@ pub struct AdministrationEvent {
     pub administered_amount: String,
     /// RXA-7 administered units.
     pub administered_units: Option<String>,
-    /// RXA-9 administration notes.
+    /// RXA-9 administration notes, free text.
     pub administration_notes: Option<String>,
     /// RXA-10 administering provider as an XCN: `(id, family, given)`.
     ///
@@ -1064,8 +1104,8 @@ pub struct AdministrationEvent {
     /// same string therefore serves both, which is why the caller can hand this
     /// straight from `resolve_location_pl`.
     pub administered_at_location: Option<String>,
-    /// RXA-18 substance/treatment refusal reason — why the patient refused, or
-    /// why the dose was held.
+    /// RXA-18 substance/treatment refusal reason, free text — why the patient
+    /// refused, or why the dose was held.
     pub refusal_reason: Option<String>,
     /// RXA-20 completion status, HL7 Table 0322: `CP` complete, `RE` refused,
     /// `NA` not administered, `PA` partially administered.
@@ -1211,9 +1251,7 @@ impl RichRasO17Builder {
             a.administered_units.as_deref().unwrap_or(""),
         )); // RXA-7
         rxa.add_field(Field::from_value("")); // RXA-8
-        rxa.add_field(Field::from_value(
-            a.administration_notes.as_deref().unwrap_or(""),
-        )); // RXA-9
+        rxa.add_field(ce_text_only(a.administration_notes.as_deref())); // RXA-9
         // RXA-10 as an XCN, built from components.
         let mut rxa10 = Field::new();
         if let Some((id, family, given)) = a.administered_by.as_ref() {
@@ -1239,7 +1277,7 @@ impl RichRasO17Builder {
         for _ in 12..=17 {
             rxa.add_field(Field::from_value(""));
         }
-        rxa.add_field(Field::from_value(a.refusal_reason.as_deref().unwrap_or(""))); // RXA-18
+        rxa.add_field(ce_text_only(a.refusal_reason.as_deref())); // RXA-18
         rxa.add_field(Field::from_value("")); // RXA-19
         rxa.add_field(Field::from_value(&a.completion_status)); // RXA-20
         self.base.message.add_segment(rxa);

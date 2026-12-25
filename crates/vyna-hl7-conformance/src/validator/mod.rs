@@ -618,7 +618,10 @@ fn decoded_length(repetition: &vyna_hl7_core::Repetition) -> usize {
             if sub_idx > 0 {
                 len += 1;
             }
-            len += subcomponent.value.chars().count();
+            // The null deletes a value: it has no length.
+            if !subcomponent.is_null() {
+                len += subcomponent.value.chars().count();
+            }
         }
     }
     len

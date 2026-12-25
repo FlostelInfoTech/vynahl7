@@ -74,6 +74,7 @@ pub mod converters;
 pub mod error;
 pub mod mapping;
 pub mod resources;
+mod terser;
 
 pub use error::{ConversionError, ConversionResult};
 

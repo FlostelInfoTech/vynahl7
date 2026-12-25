@@ -51,7 +51,7 @@
 //! - [`ValidationContext`]: downgrade finding classes (e.g. `standard()` lets
 //!   version drift warn, `lenient()` warns on everything but structure).
 //! - [`Validator::table_registry_mut`]: extend the standard code tables with
-//!   site-local codes (e.g. NDC drug codes alongside CVX in table 0292).
+//!   site-local codes (e.g. hospital services in table 0069).
 
 pub mod context;
 pub mod datatype;
@@ -61,6 +61,7 @@ pub mod vocabulary;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use vyna_hl7_core::field::NULL_VALUE;
 use vyna_hl7_core::{
     Version, charset::CharacterSet, error::Result, message::Message, segment::Segment,
     types::DataType,
@@ -247,31 +248,30 @@ impl Validator {
     /// Get a mutable reference to the table registry (for adding custom tables)
     ///
     /// Strict validation enforces the standard code tables, which real-world
-    /// feeds sometimes extend: HL7 v2.5 tables RXE-2/RXA-5 to 0292 (CVX
-    /// vaccines), while pharmacy systems routinely send NDC drug codes. Extend
-    /// the standard table with site-local codes instead of weakening the
-    /// validator — standard values keep validating, and the extension is
-    /// explicit at the call site:
+    /// feeds sometimes extend, for example with a hospital service of their
+    /// own. Extend the standard table with site-local codes instead of
+    /// weakening the validator — standard values keep validating, and the
+    /// extension is explicit at the call site:
     ///
     /// ```rust
     /// use vyna_hl7_core::Version;
     /// use vyna_hl7_validator::Validator;
     ///
-    /// let mut validator = Validator::for_message_type(Version::V2_5, "RDE", "O11")?;
+    /// let mut validator = Validator::for_message_type(Version::V2_5, "ADT", "A01")?;
     /// validator
     ///     .table_registry_mut()
-    ///     .get_table_mut("0292")
+    ///     .get_table_mut("0069")
     ///     .unwrap()
-    ///     .add_value("00093-0058", "Lorazepam 1mg tablet (site NDC)", false);
+    ///     .add_value("ORT", "Orthopedics (site code)", false);
     ///
-    /// // Standard CVX codes still validate alongside the site code.
+    /// // Standard codes still validate alongside the site code.
     /// use vyna_hl7_validator::VocabularyValidation;
     /// assert!(matches!(
-    ///     validator.table_registry().validate("0292", "08"),
+    ///     validator.table_registry().validate("0069", "MED"),
     ///     VocabularyValidation::Valid
     /// ));
     /// assert!(matches!(
-    ///     validator.table_registry().validate("0292", "00093-0058"),
+    ///     validator.table_registry().validate("0069", "ORT"),
     ///     VocabularyValidation::Valid
     /// ));
     /// # Ok::<(), vyna_hl7_core::Error>(())
@@ -648,7 +648,7 @@ impl Validator {
                             .max()
                             .unwrap_or(0)
                     } else {
-                        f.value().map(|v| v.chars().count()).unwrap_or(0)
+                        f.value().map(value_length).unwrap_or(0)
                     };
 
                     if field_length > max_len {
@@ -668,7 +668,8 @@ impl Validator {
                 // repetition: first-repetition-only checks miss bad later
                 // repetitions (e.g. MSH-18 "ASCII~!!!").
                 for (rep_idx, repetition) in f.repetitions.iter().enumerate() {
-                    if repetition.is_empty() {
+                    // The null deletes a value and has no format of its own.
+                    if repetition.is_empty() || repetition.is_null() {
                         continue;
                     }
                     let Some(value) = repetition.value() else {
@@ -682,10 +683,12 @@ impl Validator {
                     // regardless would reject values the table allows.
                     let vocab = field_def.table_id.as_ref().and_then(|table_id| {
                         field_table_code(f, rep_idx, field_def)
+                            .filter(|code| *code != NULL_VALUE)
                             .map(|code| self.table_registry.validate(table_id, code))
                     });
                     let table_accepts = vocab.as_ref().is_some_and(|v| v.is_valid());
                     if !table_accepts
+                        && value != NULL_VALUE
                         && let Some(data_type) = DataType::from_str(&field_def.data_type)
                     {
                         let validation = datatype::validate_data_type(value, data_type);
@@ -736,8 +739,9 @@ impl Validator {
         for repetition in &field.repetitions {
             // Empty means absent in HL7: skip required-component checks for
             // repetitions with no content (e.g. empty wire positions, which
-            // the parser materializes as one empty repetition).
-            if repetition.is_empty() {
+            // the parser materializes as one empty repetition). A null
+            // repetition deletes the value with all its components.
+            if repetition.is_empty() || repetition.is_null() {
                 continue;
             }
             // Component-number order (deterministic; unparsable keys
@@ -777,7 +781,7 @@ impl Validator {
                 }
 
                 if let Some(comp) = component {
-                    if comp.is_empty() {
+                    if comp.is_empty() || comp.is_null() {
                         continue;
                     }
 
@@ -902,6 +906,14 @@ fn field_table_code<'a>(
     field_def: &FieldDefinition,
 ) -> Option<&'a str> {
     let value = field.get_repetition(rep_index)?.value()?;
+    // A drug need not be a vaccine: "If the substance administered is a
+    // vaccine, CVX codes may be used" (v2.5.1 section 4.14.7.5).
+    if field_def.table_id.as_deref() == Some("0292") {
+        let system = field.get_component(rep_index, 2).and_then(|c| c.value());
+        if !matches!(system, None | Some("" | NULL_VALUE | "CVX" | "HL70292")) {
+            return None;
+        }
+    }
     if field_def.components.is_some() || is_composite_datatype(&field_def.data_type) {
         if let Some(table_id) = &field_def.table_id
             && let Some(components) = &field_def.components
@@ -934,6 +946,14 @@ fn truncate_value(value: &str) -> String {
     }
 }
 
+/// Length of a value in characters; the null has none.
+fn value_length(value: &str) -> usize {
+    match value {
+        NULL_VALUE => 0,
+        _ => value.chars().count(),
+    }
+}
+
 /// Decoded length of one repetition in characters, with its component and
 /// subcomponent separators, as HL7 defines the length of a field.
 fn decoded_repetition_length(
@@ -949,7 +969,9 @@ fn decoded_repetition_length(
             if sub_idx > 0 {
                 text.push(delimiters.subcomponent_separator);
             }
-            text.push_str(&sub.value);
+            if !sub.is_null() {
+                text.push_str(&sub.value);
+            }
         }
     }
     text.chars().count()
@@ -2890,14 +2912,6 @@ mod tests {
             segments,
         };
         let result = Validator::with_schema(Version::V2_5, schema).validate(&msg);
-        assert!(
-            result
-                .errors
-                .iter()
-                .any(|e| e.error_type == ValidationErrorType::InvalidDataType),
-            "errors: {:?}",
-            result.errors
-        );
         assert!(
             result
                 .errors

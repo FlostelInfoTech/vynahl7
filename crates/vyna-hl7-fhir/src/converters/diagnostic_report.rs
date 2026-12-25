@@ -1,6 +1,6 @@
 //! DiagnosticReport converter - OBR segment to FHIR DiagnosticReport resource
 
-use super::coding_systems::system_of;
+use super::codes;
 use super::identifiers::from_ei;
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
@@ -9,8 +9,8 @@ use super::patient::{
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::diagnostic_report::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming OBR segments to FHIR DiagnosticReport resources
 pub struct DiagnosticReportConverter;
@@ -55,43 +55,8 @@ impl DiagnosticReportConverter {
         // Empty is missing: the report code is required, so a
         // present-but-empty OBR-4 errors instead of yielding an
         // empty coding.
-        let code = if let Ok(Some(code_id)) = terser.get(&code_path)
-            && !code_id.is_empty()
-        {
-            let mut coding = Coding {
-                system: None,
-                version: None,
-                code: Some(code_id.to_string()),
-                display: None,
-            };
-
-            // OBR-4-2: Text (component 2, 1-based indexing)
-            if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-                && !text.is_empty()
-            {
-                coding.display = Some(text.to_string());
-            }
-
-            // OBR-4-3: Coding System (component 3, 1-based indexing)
-            coding.system = system_of(&terser, &code_path);
-
-            CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            }
-        } else if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-            && !text.is_empty()
-        {
-            CodeableConcept {
-                coding: None,
-                text: Some(text.to_string()),
-            }
-        } else {
-            return Err(ConversionError::MissingField(
-                "OBR-4".to_string(),
-                "OBR".to_string(),
-            ));
-        };
+        let code = codes::concept_at(&terser, &code_path, None)
+            .ok_or_else(|| ConversionError::MissingField("OBR-4".to_string(), "OBR".to_string()))?;
 
         // OBR-25: Result Status -> DiagnosticReport.status
         let status_path = if obr_index == 0 {

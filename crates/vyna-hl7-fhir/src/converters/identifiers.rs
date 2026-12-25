@@ -8,9 +8,9 @@ use super::coding_systems::{is_address, is_oid, is_uuid};
 use super::site::SiteNames;
 use crate::error::ConversionResult;
 use crate::resources::common::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Segment;
 use vyna_hl7_core::field::SubComponent;
-use vyna_hl7_terser::Terser;
 
 /// Identifier systems of the FHIR registry with an address of their own:
 /// address, OID.

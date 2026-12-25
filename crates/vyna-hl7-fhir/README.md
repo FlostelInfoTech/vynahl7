@@ -110,6 +110,14 @@ rule.
 
 All converters use 1-based Terser paths as documented in TERSER_INDEXING.md.
 
+- Codes follow the ConceptMaps of HL7's v2-to-FHIR guide. A code the guide
+  does not map is left out, never guessed.
+- A coded field becomes one `Coding` for its code and one for its alternate
+  code (components 4 to 6); component 9, the original text, is the `text`.
+- The null `""` deletes a value in v2. A resource leaves the element out, as
+  if the field were empty: an application that must delete the old value has to
+  look at the message.
+
 ### PatientConverter (PID → Patient)
 - PID-3 → identifier, PID-5 → name, PID-7 → birthDate
 - PID-8 → gender, PID-11 → address, PID-13/14 → telecom
@@ -138,7 +146,7 @@ All converters use 1-based Terser paths as documented in TERSER_INDEXING.md.
 
 ### AllergyIntoleranceConverter (AL1 → AllergyIntolerance)
 - AL1-2 → category (allergen type), AL1-3 → code
-- AL1-4 → criticality (severity), Links to Patient
+- AL1-4 → criticality, AL1-5 → reaction, Links to Patient
 
 ### MedicationConverter (RXA → MedicationAdministration)
 - RXA-3 → effectiveDateTime, RXA-5 → medicationCodeableConcept
@@ -157,7 +165,7 @@ All converters use 1-based Terser paths as documented in TERSER_INDEXING.md.
 ### ImmunizationConverter (RXA → Immunization) ✨ NEW
 - RXA-3 → occurrenceDateTime, RXA-5 → vaccineCode (CVX system)
 - RXA-6/7 → doseQuantity, RXA-9 → primarySource/reportOrigin
-- RXA-10 → performer, RXA-11 → site, RXA-15 → lotNumber
+- RXA-10 → performer, RXR-2 → site, RXA-15 → lotNumber
 - RXA-16 → expirationDate, RXA-17 → manufacturer
 - RXA-20 → status (CP→completed, RE→not-done), RXA-27 → location
 - Links to Patient (subject), Encounter (PV1-19)

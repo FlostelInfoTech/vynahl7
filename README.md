@@ -232,13 +232,13 @@ if vocab_result.is_valid() {
 }
 
 // Site-local codes: extend a standard table instead of weakening the
-// validator (here: NDC drug codes alongside CVX in table 0292)
-let mut validator = Validator::for_message_type(Version::V2_5, "RDE", "O11")?;
+// validator (here: a hospital service in table 0069)
+let mut validator = Validator::for_message_type(Version::V2_5, "ADT", "A01")?;
 validator
     .table_registry_mut()
-    .get_table_mut("0292")
+    .get_table_mut("0069")
     .unwrap()
-    .add_value("00093-0058", "Lorazepam 1mg tablet (site NDC)", false);
+    .add_value("ORT", "Orthopedics (site code)", false);
 
 // Conformance profile validation
 use vyna_hl7_conformance::{ProfileParser, ConformanceValidator};

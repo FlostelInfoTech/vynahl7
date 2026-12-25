@@ -9,7 +9,7 @@
 
 use super::site::SiteNames;
 use crate::error::ConversionResult;
-use vyna_hl7_terser::Terser;
+use crate::terser::Terser;
 
 /// Name in table 0396, address, OID. When several names share an address,
 /// the first is the one written to HL7. `LNC`, `ICD10`, `ICD9` and `CPT` are

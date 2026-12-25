@@ -34,7 +34,8 @@
 //!   when its source is absent or empty.
 //! - `constant`: literal value used instead of a source.
 //! - `map`: translate the value through a table; unmapped values fall back
-//!   to `default` when given, otherwise pass through unchanged.
+//!   to `default` when given, otherwise pass through unchanged. An empty
+//!   value or `default: ""` leaves the element out.
 //! - `format`: `date` (`YYYYMMDD` -> `YYYY-MM-DD`) or `datetime`
 //!   (`YYYYMMDDHHMMSS` -> ISO 8601, date-only when short).
 //! - `template`: wrap the value, e.g. `"Patient/{value}"`.
@@ -48,10 +49,10 @@
 
 use std::collections::HashMap;
 
+use crate::terser::Terser;
 use serde::Deserialize;
 use serde_json::Value;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 use crate::converters::coding_systems::convert_coding_system;
 use crate::converters::patient::{
@@ -434,6 +435,10 @@ impl MappingEngine {
                 }
             };
             if let Some(mapped) = mapped {
+                // FHIR has no empty text: the code has no counterpart.
+                if mapped.is_empty() {
+                    return Ok(None);
+                }
                 value = Value::String(mapped);
             }
         }

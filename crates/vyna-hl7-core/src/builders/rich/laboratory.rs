@@ -129,6 +129,20 @@ fn emit_orc_clinical(o: &LabOrder, order_control: &str) -> Segment {
     orc
 }
 
+/// Add the ORC and the timing: a TQ1, or ORC-7 before v2.5.
+fn add_order(base: &mut MessageBuilder, o: &LabOrder, order_control: &str) {
+    let mut orc = emit_orc_clinical(o, order_control);
+    if base.version >= Version::V2_5 {
+        base.message.add_segment(orc);
+        base.message.add_segment(emit_tq1(o));
+        return;
+    }
+    let part = |part: &Option<String>| part.clone().unwrap_or_default();
+    let (interval, start) = (part(&o.frequency_code), part(&o.start_datetime));
+    let _ = orc.set_field(7, super::tq_field(&interval, &start, &o.priority, ""));
+    base.message.add_segment(orc);
+}
+
 /// TQ1 timing/quantity, positional through TQ1-9.
 fn emit_tq1(o: &LabOrder) -> Segment {
     let mut tq1 = Segment::new("TQ1");
@@ -350,10 +364,7 @@ impl RichOmlO21Builder {
         }
 
         let o = &self.order;
-        self.base
-            .message
-            .add_segment(emit_orc_clinical(o, &self.order_control));
-        self.base.message.add_segment(emit_tq1(o));
+        add_order(&mut self.base, o, &self.order_control);
         self.base.message.add_segment(emit_obr(o));
 
         // SPM — the specimen group is what makes OML the LABORATORY order and
@@ -472,10 +483,7 @@ impl RichOmgO19Builder {
         if let Some(pv1) = self.visit.to_pv1_segment() {
             self.base.message.add_segment(pv1);
         }
-        self.base
-            .message
-            .add_segment(emit_orc_clinical(&self.order, &self.order_control));
-        self.base.message.add_segment(emit_tq1(&self.order));
+        add_order(&mut self.base, &self.order, &self.order_control);
         self.base.message.add_segment(emit_obr(&self.order));
         // No specimen group and no IPC: a general order has neither a tube nor
         // a study. Emitting an empty one would assert we had something to say.
@@ -590,10 +598,7 @@ impl RichOmiO23Builder {
         if let Some(pv1) = self.visit.to_pv1_segment() {
             self.base.message.add_segment(pv1);
         }
-        self.base
-            .message
-            .add_segment(emit_orc_clinical(&self.order, &self.order_control));
-        self.base.message.add_segment(emit_tq1(&self.order));
+        add_order(&mut self.base, &self.order, &self.order_control);
         self.base.message.add_segment(emit_obr(&self.order));
 
         // IPC — imaging procedure control.

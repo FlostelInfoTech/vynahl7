@@ -28,6 +28,20 @@ use crate::{
     segment::Segment,
 };
 
+/// A TQ, the timing of an order before v2.5 brought the TQ1 segment:
+/// interval (TQ-2), start (TQ-4), priority (TQ-6) and text (TQ-8).
+fn tq_field(interval: &str, start: &str, priority: &str, text: &str) -> Field {
+    let parts = ["", interval, "", start, "", priority, "", text];
+    let used = parts.iter().rposition(|part| !part.is_empty());
+    let mut rep = Repetition::new();
+    for part in &parts[..used.map_or(1, |last| last + 1)] {
+        rep.add_component(Component::from_value(*part));
+    }
+    let mut field = Field::new();
+    field.add_repetition(rep);
+    field
+}
+
 /// Structured patient identifier for PID-3 / MRG-1 (CX data type).
 #[derive(Debug, Clone, Default)]
 pub struct PatientIdentifier {

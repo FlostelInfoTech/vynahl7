@@ -2,12 +2,13 @@
 //!
 //! Based on HL7 v2-to-FHIR mapping for practitioner information
 
+use super::codes;
 use super::identifiers::authority_at;
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::practitioner::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming HL7 v2 practitioner data to FHIR Practitioner resources
 pub struct PractitionerConverter;
@@ -184,15 +185,7 @@ impl PractitionerConverter {
                 suffix: None,
             };
 
-            if let Some(name_type) = name_type {
-                name.use_ = Some(match name_type {
-                    "L" => "official".to_string(),
-                    "M" => "maiden".to_string(),
-                    "N" => "nickname".to_string(),
-                    "T" => "temp".to_string(),
-                    _ => "usual".to_string(),
-                });
-            }
+            name.use_ = name_type.and_then(codes::name_use);
 
             match (given, middle) {
                 (Some(given), middle) => {

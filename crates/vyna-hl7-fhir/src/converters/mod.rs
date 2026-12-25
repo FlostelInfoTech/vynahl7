@@ -6,6 +6,7 @@
 //! - Reverse converters: FHIR R4 -> HL7 v2.x
 
 pub mod allergy_intolerance;
+mod codes;
 pub mod coding_systems;
 pub mod condition;
 pub mod diagnostic_report;
@@ -44,9 +45,10 @@ pub use reverse::ObservationReverseConverter;
 pub use reverse::PatientReverseConverter;
 pub use reverse::PractitionerReverseConverter;
 
+use crate::terser::Terser;
 use std::borrow::Cow;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
+use vyna_hl7_core::field::NULL_VALUE;
 
 /// A value as a FHIR `id`: letters, digits, `-` and `.`, at most 64.
 ///
@@ -107,7 +109,10 @@ pub(crate) fn observation_id(message: &Message, obx_ordinal: usize) -> Option<St
         .segments
         .iter()
         .filter(|s| s.id == "OBX")
-        .map(|s| s.get_field_value(1).filter(|v| !v.is_empty()))
+        .map(|s| {
+            s.get_field_value(1)
+                .filter(|v| !v.is_empty() && *v != NULL_VALUE)
+        })
         .collect();
     let set_id = set_ids.get(obx_ordinal).copied().flatten()?;
     let any_repeat = set_ids.iter().filter_map(|set| *set).any(|candidate| {

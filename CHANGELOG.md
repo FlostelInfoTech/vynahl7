@@ -23,6 +23,14 @@
   - The RSP builders answer `NF` when the hit count is 0, not `OK`
 - **Breaking:** FHIR resources hold no invalid addresses. An assigning authority or coding system without a known address was written as `urn:oid:HOSP` or `urn:oid:LOCAL`, which are not OIDs. Now `Identifier.system` is set only from an OID, UUID or URL of the message, or from an address the site registers with `register_assigning_authority`; the name goes to `assigner.display`. `Coding.system` is set only for a system with a published address, or one registered with `register_coding_system`; else it is left out. `convert_coding_system` returns an `Option`, and `convert_coding_system_opt` is gone
 - FHIR coding systems follow HL7's registry: `HL7nnnn` has an address only where HL7 publishes the table, `SNM` is SNOMED International and not SNOMED CT, `I9` is the ICD-9 of WHO and `I9C` the US one, and `I10P` has the address of CMS. A code of an unknown system is no longer given the address of the table its field is bound to
+- **Breaking:** `DispenseEvent` of `RichRdsO13Builder` has `refills_remaining`, `dosage_form`, `strength` and `strength_unit` in place of `quantity_dispensed` and `actual_strength`. The quantity went to RXD-8, where the standard has the number of refills left, so 30 tablets read as 30 refills; it belongs in `actual_dose` (RXD-4). The strength went to RXD-6, the dosage form
+- **Breaking:** `PharmacyPrescription` has a new field, `frequency_text`, for the frequency in words; `frequency` is a code (`BID`). See "Fixed"
+- **Breaking:** FHIR codes follow the ConceptMaps of HL7's v2-to-FHIR guide, in both directions. Among the changes:
+  - Marital status `A`, separated, is `L`; it was `A`, which is *annulled* in FHIR
+  - The severity of an allergy (AL1-4) goes to the reaction as well, with AL1-5 as its manifestation. Moderate is no `criticality`; it was `low`
+  - `PID-8` `A` and `N` are `other`. A mobile phone is one (`PRS`, `CP`), and the uses of names and addresses are those of tables 0200 and 0190
+  - Result status `I`, `O` and `N`, and order status codes, map as HL7 says. `RQ` stays `revoked`, where the guide has `active`: the order was replaced
+- **Breaking:** `Quantity.system` and `code` are set only when the units name a known coding system (`mg/dL^^UCUM`). Every unit was marked as UCUM, also `DEGF`, `lb` or none
 - Query names of the QBP and RSP builders are codes of table 0471 (`Q22^Find Candidates^HL70471`); `HL7` is not a coding system
 - Dependencies are at their latest versions; `chrono` is gone, and with it the `cargo deny` exception for RUSTSEC-2026-0543
 - Webhook and FHIR `Bundle` timestamps end in `Z`, not `+00:00`
@@ -33,6 +41,8 @@
 
 ### Added
 
+- `is_null()` on `Field`, `Repetition`, `Component` and `SubComponent`, and `NULL_VALUE`
+- FHIR: the alternate code of a coded field is a second `Coding`, and its original text (component 9) the `text`; both were lost
 - `Condition::in_segment` and `PredicateEvaluator::evaluate_in_segment` in vyna-hl7-conformance
 - `processing_id` and `control_id` on every message builder. 26 of them always marked their messages `P`, production, also those of a test system
 - `vyna_hl7_fhir::converters::identifiers` and `register_assigning_authority`, `register_coding_system`: the addresses of a site
@@ -41,6 +51,14 @@
 
 ### Fixed
 
+- **`RichOmpO09Builder` never sent the frequency of a prescription, and `RichRdeO11Builder` sent it in RXE-22**, the time unit of an infusion rate. It is in TQ1-3 now, or before 2.5 in ORC-7 and RXE-1. The laboratory builders use ORC-7 before 2.5 too, which has no TQ1
+- **`RichSiuS12Builder` sent AIP-9 without a unit**, which means seconds: 30 minutes read as 30 seconds. AIP-10 says `min` now, and `duration_minutes` of the builder, which was dropped, is in SCH-9 and SCH-10
+- **The null value `""`, with which HL7 deletes a value, was treated as text.** Validation refused it in dates, numbers and coded fields; FHIR resources held `""` as a name or code; `Redactor` replaced it by a pseudonym
+- Free text in RXE-7, RXO-7, RXA-9 and RXA-18 of the rich pharmacy builders is in component 2, as the standard asks; in component 1 it was a code
+- Validation refused real codes:
+  - A drug code with a coding system other than CVX (`00093-0058^Lorazepam^NDC`) in RXE-2, RXA-5, RXD-2 and RXG-4, which was held to the table of vaccines
+  - Any procedure in PR1-3 and FT1-25, any US state in PID-20 and ACC-4, any procedure modifier and any revenue code. HL7 has no values for tables 0088, 0333, 0340, 0347 and 0456, or only examples
+  - An `ID` value without a table with characters such as `/` (`mg/dL` in OBX-6, up to 2.3.1)
 - **Validation measured the length of all repetitions together.** The maximum is that of one repetition, in every version: a patient with six identifiers in PID-3 was refused as too long
 - Validation for 2.1 to 2.4 follows the database HL7 Europe publishes, checked against the text of 2.3 and 2.4:
   - 2.3: 79 fields that may repeat were refused when they did, among them PID-5, PID-10, PV1-7, PV1-8, NK1-35, IN1-3 to IN1-5 and OBX-16. ORC-7, OBR-27, OBX-2, EVN-1, SCH-1, AIL-3, RXO-1, RXO-2 and RXO-4 are not required. The fields of 2.3.1 are there (ORC-20 to ORC-24, OBR-44, OBR-45, MSH-20, …), `ORM^O01` may have RXR and RXC, `ORU^R01` NK1

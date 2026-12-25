@@ -1,6 +1,6 @@
 //! ServiceRequest converter - ORC/OBR segments to FHIR ServiceRequest resource
 
-use super::coding_systems::system_of;
+use super::codes;
 use super::identifiers::{from_ei, from_eip};
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
@@ -9,8 +9,8 @@ use super::patient::{
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::service_request::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming ORC/OBR segments to FHIR ServiceRequest resources
 pub struct ServiceRequestConverter;
@@ -154,48 +154,14 @@ impl ServiceRequestConverter {
             });
         }
 
-        // OBR-4: Universal Service Identifier -> code. Empty is
-        // absent: it must not become a coding with an empty code,
-        // but a text-only CWE keeps its text like the allergy
-        // converter.
-        if let Ok(Some(service_code)) = terser.get(&obr_path("4"))
-            && !service_code.is_empty()
-        {
-            let mut coding = Coding {
-                system: None,
-                code: Some(service_code.to_string()),
-                display: None,
-                version: None,
-            };
-
-            // Component 1: Service text/display (empty is absent).
-            if let Ok(Some(service_text)) = terser.get(&format!("{}-2", obr_path("4")))
-                && !service_text.is_empty()
-            {
-                coding.display = Some(service_text.to_string());
-            }
-
-            // OBR-4-3: Coding system selects the system URI.
-            coding.system = system_of(&terser, &obr_path("4"));
-
-            service_request.code = Some(CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            });
-        } else if let Ok(Some(service_text)) = terser.get(&format!("{}-2", obr_path("4")))
-            && !service_text.is_empty()
-        {
-            service_request.code = Some(CodeableConcept {
-                coding: None,
-                text: Some(service_text.to_string()),
-            });
-        }
+        // OBR-4: Universal Service Identifier -> code
+        service_request.code = codes::concept_at(&terser, &obr_path("4"), None);
 
         // OBR-5: Priority -> priority
         if let Ok(Some(priority_code)) = terser.get(&obr_path("5"))
             && !priority_code.is_empty()
         {
-            service_request.priority = Some(Self::convert_priority(priority_code));
+            service_request.priority = codes::request_priority(priority_code);
         } else {
             // TQ1-9: Priority (alternative location), paired with this
             // order's group like the OBR above.
@@ -207,7 +173,7 @@ impl ServiceRequestConverter {
             if let Ok(Some(tq1_priority)) = terser.get(&tq1_path)
                 && !tq1_priority.is_empty()
             {
-                service_request.priority = Some(Self::convert_priority(tq1_priority));
+                service_request.priority = codes::request_priority(tq1_priority);
             }
         }
 
@@ -259,38 +225,7 @@ impl ServiceRequestConverter {
                 _ => break,
             }
             rep += 1;
-            if let Ok(Some(reason_code)) = terser.get(&base)
-                && !reason_code.is_empty()
-            {
-                let mut coding = Coding {
-                    system: None,
-                    code: Some(reason_code.to_string()),
-                    display: None,
-                    version: None,
-                };
-
-                // Component 1: Reason text (empty is absent).
-                if let Ok(Some(reason_text)) = terser.get(&format!("{base}-2"))
-                    && !reason_text.is_empty()
-                {
-                    coding.display = Some(reason_text.to_string());
-                }
-
-                // OBR-31-3 selects the system URI, like OBR-4-3.
-                coding.system = system_of(&terser, &base);
-
-                reasons.push(CodeableConcept {
-                    coding: Some(vec![coding]),
-                    text: None,
-                });
-            } else if let Ok(Some(reason_text)) = terser.get(&format!("{base}-2"))
-                && !reason_text.is_empty()
-            {
-                reasons.push(CodeableConcept {
-                    coding: None,
-                    text: Some(reason_text.to_string()),
-                });
-            }
+            reasons.extend(codes::concept_at(&terser, &base, None));
         }
         if !reasons.is_empty() {
             service_request.reason_code = Some(reasons);
@@ -369,23 +304,16 @@ impl ServiceRequestConverter {
         match code {
             "CA" | "CR" | "OC" => "revoked", // Cancel: request, done, unsolicited
             "DC" | "DR" | "OD" => "revoked", // Discontinue
+            "DF" => "revoked",               // Refill denied
+            "FU" => "completed",             // Refilled
             "RP" | "RQ" | "RU" => "revoked", // Replace; RO is the new order
-            "HD" | "HR" | "OH" => "on-hold",
+            // UR: unable to release a hold.
+            "HD" | "HR" | "OH" | "UR" => "on-hold",
+            // Not accepted, faulty, or only about a status that ORC-5
+            // would have told.
+            "UA" | "DE" | "SC" | "SR" | "SS" => "unknown",
             _ => "active",
         }
-    }
-
-    /// Convert HL7 v2 priority codes to FHIR ServiceRequest priority
-    fn convert_priority(code: &str) -> String {
-        match code {
-            "S" => "stat",
-            "A" => "asap",
-            "R" => "routine",
-            "P" => "routine", // Preoperative (treat as routine)
-            "T" => "routine", // Timing critical (treat as routine)
-            _ => "routine",
-        }
-        .to_string()
     }
 
     /// `YYYYMMDD` -> `YYYY-MM-DD` (`YYYYMM` -> `YYYY-MM`,

@@ -1,6 +1,6 @@
 //! Immunization converter - RXA segment to FHIR Immunization resource
 
-use super::coding_systems::{system_of, system_or_table};
+use super::codes;
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -8,8 +8,8 @@ use super::patient::{
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::immunization::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming RXA segments to FHIR Immunization resources
 pub struct ImmunizationConverter;
@@ -121,24 +121,7 @@ impl ImmunizationConverter {
                 "00" => immunization.primary_source = Some(true),
                 _ => {
                     immunization.primary_source = Some(false);
-                    // RXA-9 is CE/0396: component 3 names the
-                    // coding system (shared table, unset when
-                    // absent) and component 2 is the display.
-                    let mut coding = Coding {
-                        system: system_of(&terser, &auth_path),
-                        code: Some(auth_code.to_string()),
-                        display: None,
-                        version: None,
-                    };
-                    if let Ok(Some(display)) = terser.get(&format!("{auth_path}-2"))
-                        && !display.is_empty()
-                    {
-                        coding.display = Some(display.to_string());
-                    }
-                    immunization.report_origin = Some(CodeableConcept {
-                        coding: Some(vec![coding]),
-                        text: None,
-                    });
+                    immunization.report_origin = codes::concept_at(&terser, &auth_path, None);
                 }
             }
         } else {
@@ -186,29 +169,8 @@ impl ImmunizationConverter {
 
         // RXA-18: Substance Refusal Reason (when status is not-done)
         let refusal_path = path("18");
-        if immunization.status == "not-done"
-            && let Ok(Some(refusal_reason)) = terser.get(&refusal_path)
-            && !refusal_reason.is_empty()
-        {
-            // RXA-18 is CE/0396 like RXA-9: component 3 via the
-            // shared table (unset when absent), component 2 is
-            // the display. v2-0443 is the Provider Role table,
-            // correct only for the performer function below.
-            let mut coding = Coding {
-                system: system_of(&terser, &refusal_path),
-                code: Some(refusal_reason.to_string()),
-                display: None,
-                version: None,
-            };
-            if let Ok(Some(display)) = terser.get(&format!("{refusal_path}-2"))
-                && !display.is_empty()
-            {
-                coding.display = Some(display.to_string());
-            }
-            immunization.status_reason = Some(CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            });
+        if immunization.status == "not-done" {
+            immunization.status_reason = codes::concept_at(&terser, &refusal_path, None);
         }
 
         // RXA-7: Administered Units + RXA-6: Administered Amount -> doseQuantity
@@ -227,20 +189,8 @@ impl ImmunizationConverter {
             })?;
             // 999 stands for an amount that is not known.
             let known = amount != 999.0;
-            let mut dose = Quantity {
-                comparator: None,
-                value: Some(amount),
-                unit: None,
-                system: Some("http://unitsofmeasure.org".to_string()),
-                code: None,
-            };
-
-            if let Ok(Some(units)) = terser.get(&path("7"))
-                && !units.is_empty()
-            {
-                dose.unit = Some(units.to_string());
-                dose.code = Some(units.to_string());
-            }
+            let mut dose = codes::number(amount);
+            codes::set_unit(&mut dose, &terser, &path("7"));
 
             immunization.dose_quantity = known.then_some(dose);
         }
@@ -288,30 +238,9 @@ impl ImmunizationConverter {
         // RXR-2: Administration Site -> site, paired with this RXA
         // by order. RXA-11 is the administered-at facility location
         // (LA2), never the body site, so it is not read here.
-        if let Some(site_path) = Self::rxr_site_path(message, rxa_index)
-            && let Ok(Some(site_code)) = terser.get(&site_path)
-            && !site_code.is_empty()
-        {
+        if let Some(site_path) = Self::rxr_site_path(message, rxa_index) {
             // Without an RXR-2-3 the code is one of table 0163.
-            let site_system = system_or_table(&terser, &site_path, "HL70163");
-            let mut coding = Coding {
-                system: site_system,
-                code: Some(site_code.to_string()),
-                display: None,
-                version: None,
-            };
-
-            // Component 2: Site text
-            if let Ok(Some(site_text)) = terser.get(&format!("{site_path}-2"))
-                && !site_text.is_empty()
-            {
-                coding.display = Some(site_text.to_string());
-            }
-
-            immunization.site = Some(CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            });
+            immunization.site = codes::concept_at(&terser, &site_path, Some("HL70163"));
         }
 
         // RXA-21 is the HL7 Action Code, not Administration Notes
@@ -479,50 +408,9 @@ impl ImmunizationConverter {
 
     /// Extract vaccine code from RXA-5 field
     fn extract_vaccine_code(terser: &Terser, base_path: &str) -> ConversionResult<CodeableConcept> {
-        // Empty is missing: it must not become an empty vaccine code.
-        // A text-only RXA-5 keeps its text, like the allergy
-        // converter; only a fully-empty field errors.
-        let Some(code) = terser
-            .get(base_path)
-            .ok()
-            .flatten()
-            .filter(|code| !code.is_empty())
-        else {
-            if let Ok(Some(text)) = terser.get(&format!("{base_path}-2"))
-                && !text.is_empty()
-            {
-                return Ok(CodeableConcept {
-                    coding: None,
-                    text: Some(text.to_string()),
-                });
-            }
-            return Err(ConversionError::MissingField(
-                base_path.to_string(),
-                "RXA".to_string(),
-            ));
-        };
-
         // RXA-5-3 selects the system; only an absent one defaults to CVX.
-        let system = system_or_table(terser, base_path, "CVX");
-
-        let mut coding = Coding {
-            system,
-            code: Some(code.to_string()),
-            display: None,
-            version: None,
-        };
-
-        // Component 1: Vaccine text/display (1-based component indexing)
-        if let Ok(Some(display)) = terser.get(&format!("{}-2", base_path))
-            && !display.is_empty()
-        {
-            coding.display = Some(display.to_string());
-        }
-
-        Ok(CodeableConcept {
-            coding: Some(vec![coding]),
-            text: None,
-        })
+        codes::concept_at(terser, base_path, Some("CVX"))
+            .ok_or_else(|| ConversionError::MissingField(base_path.to_string(), "RXA".to_string()))
     }
 
     /// Extract patient reference from PID segment
