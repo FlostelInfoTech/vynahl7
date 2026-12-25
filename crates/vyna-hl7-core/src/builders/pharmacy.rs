@@ -74,7 +74,7 @@ impl RdeO11Builder {
             processing_id: "P".to_string(),
             patient_id: None,
             patient_name: None,
-            order_control: Some("NW".to_string()),
+            order_control: Some("RE".to_string()),
             placer_order_number: None,
             give_code: None,
             give_amount_minimum: None,
@@ -126,6 +126,8 @@ impl RdeO11Builder {
         self
     }
 
+    /// ORC-1 order control. Defaults to `RE`, the default of the standard for
+    /// an encoded order (v2.5.1 section 4.13).
     pub fn order_control(mut self, control: &str) -> Self {
         self.order_control = Some(control.to_string());
         self
@@ -177,7 +179,7 @@ impl RdeO11Builder {
         self.base.message.add_segment(pid);
 
         let orc = orc_segment(
-            self.order_control.as_deref().unwrap_or("NW"),
+            self.order_control.as_deref().unwrap_or("RE"),
             self.placer_order_number.as_deref(),
         );
         self.base.message.add_segment(orc);

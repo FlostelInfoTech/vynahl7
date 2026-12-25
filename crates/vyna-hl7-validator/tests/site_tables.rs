@@ -79,3 +79,48 @@ fn tables_without_values_accept_the_codes_of_the_real_world() {
         assert!(registry.get_table(table).is_none(), "{table} {code}");
     }
 }
+
+fn admission(hospital_service: &str, event: &str) -> vyna_hl7_core::Message {
+    let text = format!(
+        "MSH|^~\\&|A|B|C|D|20240115120000||ADT^A01^ADT_A01|1|P|2.5\r\
+         EVN|{event}|20240115120000\r\
+         PID|1||123^^^HOSP^MR||Doe^Jane||19800101|F\r\
+         PV1|1|I||||||||{hospital_service}\r"
+    );
+    vyna_hl7_parser::parse_message(&text).unwrap()
+}
+
+#[test]
+fn a_user_defined_table_suggests_and_a_table_of_hl7_binds() {
+    let mut validator = Validator::for_message_type(Version::V2_5, "ADT", "A01").unwrap();
+
+    // Hospital service, table 0069: a site has more than the five of HL7
+    let result = validator.validate(&admission("ICU", "A01"));
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    let warned = |w: &vyna_hl7_validator::ValidationWarning| w.location == "PV1[3]-10";
+    assert_eq!(
+        result.warnings.iter().filter(|w| warned(w)).count(),
+        1,
+        "{:?}",
+        result.warnings
+    );
+    assert!(
+        validator
+            .validate(&admission("MED", "A01"))
+            .warnings
+            .is_empty()
+    );
+
+    // Event type, table 0003, is HL7's own
+    assert!(!validator.validate(&admission("MED", "A1X")).is_valid());
+
+    // A site that lists its services can enforce the list
+    let table = validator
+        .table_registry_mut()
+        .get_table_mut("0069")
+        .unwrap();
+    table.add_value("ICU", "Intensive care", false);
+    table.user_defined = false;
+    assert!(validator.validate(&admission("ICU", "A01")).is_valid());
+    assert!(!validator.validate(&admission("IUC", "A01")).is_valid());
+}

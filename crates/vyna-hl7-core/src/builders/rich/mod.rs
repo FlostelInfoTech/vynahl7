@@ -7,8 +7,8 @@
 //! referral (REF/RRI), billing (BAR/DFT), laboratory (OMG/OMI/OML),
 //! pharmacy (OMP/RDE/RDS/RAS/VXU), and document (MDM) families.
 //!
-//! Ported from the retired in-repo `rs7` workspace so existing senders
-//! keep byte-identical wire output; the per-trigger builders remain the
+//! Ported from the retired in-repo `rs7` workspace, and corrected since
+//! where its output was not what the standard says (see the changelog); the per-trigger builders remain the
 //! recommended entry point for new integrations with simple needs.
 
 pub mod adt;
@@ -42,6 +42,31 @@ fn tq_field(interval: &str, start: &str, priority: &str, text: &str) -> Field {
     field
 }
 
+/// A coded element (CE, CWE): `code^text^system`, or `^text` without a code.
+///
+/// Component 1 is the identifier (v2.5.1 section 2.A.3). A name there would
+/// be a code that is in no table, and a receiver that reads the text in
+/// component 2 would find nothing. A coding system without a code says
+/// nothing, so it is left out.
+fn coded_repetition(code: &str, text: &str, system: Option<&str>) -> Repetition {
+    let mut rep = Repetition::new();
+    rep.add_component(Component::from_value(code));
+    if !code.is_empty() || !text.is_empty() {
+        rep.add_component(Component::from_value(text));
+    }
+    if let Some(system) = system.filter(|_| !code.is_empty()) {
+        rep.add_component(Component::from_value(system));
+    }
+    rep
+}
+
+/// [`coded_repetition`] as a field.
+fn coded_field(code: &str, text: &str, system: Option<&str>) -> Field {
+    let mut field = Field::new();
+    field.add_repetition(coded_repetition(code, text, system));
+    field
+}
+
 /// Structured patient identifier for PID-3 / MRG-1 (CX data type).
 #[derive(Debug, Clone, Default)]
 pub struct PatientIdentifier {
@@ -58,17 +83,13 @@ pub struct PatientIdentifier {
 
 /// A coded element (CE / CWE) for the demographic PID fields.
 ///
-/// Follows the shape already used for OBR-4 in `orm.rs`: when a code is
-/// known it renders `code^text^system`; when it is not, the human-readable
-/// text goes in component 1 on its own. Emitting free text in component 1
-/// is the house convention — putting it in component 2 would be defensible
-/// HL7 but would diverge from every other coded field this library emits,
-/// and partners that read component 1 would see nothing.
+/// Renders `code^text^system` when a code is known, and `^text` when it is
+/// not: component 1 is for a code only.
 #[derive(Debug, Clone, Default)]
 pub struct CodedValue {
     /// CE-1. `None` when we hold only free text.
     pub code: Option<String>,
-    /// CE-2 when coded, CE-1 when not.
+    /// CE-2.
     pub text: String,
     /// CE-3, the coding system (e.g. `ISO639-1`, `HL70002`).
     pub system: Option<String>,
@@ -103,18 +124,8 @@ impl CodedValue {
     /// `to_field` wraps exactly this in a single-repetition Field, so a repeated
     /// field and a single one build their components from the same code.
     fn to_repetition(&self) -> Repetition {
-        let mut rep = Repetition::new();
-        match &self.code {
-            Some(code) => {
-                rep.add_component(Component::from_value(code));
-                rep.add_component(Component::from_value(&self.text));
-                if let Some(system) = &self.system {
-                    rep.add_component(Component::from_value(system));
-                }
-            }
-            None => rep.add_component(Component::from_value(&self.text)),
-        }
-        rep
+        let code = self.code.as_deref().unwrap_or("");
+        coded_repetition(code, &self.text, self.system.as_deref())
     }
 
     fn to_field(&self) -> Field {
@@ -419,19 +430,8 @@ impl PatientAllergy {
             self.allergen_type.as_deref().unwrap_or(""),
         ));
         // AL1-3: Allergen Code / Mnemonic / Description (CE).
-        let mut field = Field::new();
-        let mut rep = Repetition::new();
-        match &self.allergen_code {
-            Some(code) => {
-                rep.add_component(Component::from_value(code));
-                rep.add_component(Component::from_value(&self.allergen_name));
-            }
-            // No code: the name goes in component 1 on its own, matching
-            // how every other coded field in this library degrades.
-            None => rep.add_component(Component::from_value(&self.allergen_name)),
-        }
-        field.add_repetition(rep);
-        al1.add_field(field);
+        let code = self.allergen_code.as_deref().unwrap_or("");
+        al1.add_field(coded_field(code, &self.allergen_name, None));
         // AL1-4: Allergy Severity Code.
         al1.add_field(Field::from_value(self.severity.as_deref().unwrap_or("")));
         // AL1-5: Allergy Reaction Code.

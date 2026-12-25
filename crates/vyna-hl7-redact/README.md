@@ -34,7 +34,7 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-vyna-hl7-redact = "0.9"
+vyna-hl7-redact = "0.13"
 ```
 
 ## Basic Usage

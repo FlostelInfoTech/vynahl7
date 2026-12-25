@@ -47,6 +47,11 @@
 //! unaffected — the parser never validates, and validation never blocks
 //! parsing: other tools (parse, extract, convert) run without validation.
 //!
+//! One finding is a warning: a code that is not in a *user-defined* table
+//! (0069, hospital service), because HL7 only suggests values for those and a
+//! site may add its own. To enforce them, use
+//! [`ValidationContext::with_user_table_value`].
+//!
 //! Strictness has two documented escape hatches, both explicit:
 //! - [`ValidationContext`]: downgrade finding classes (e.g. `standard()` lets
 //!   version drift warn, `lenient()` warns on everything but structure).
@@ -247,11 +252,12 @@ impl Validator {
 
     /// Get a mutable reference to the table registry (for adding custom tables)
     ///
-    /// Strict validation enforces the standard code tables, which real-world
-    /// feeds sometimes extend, for example with a hospital service of their
-    /// own. Extend the standard table with site-local codes instead of
-    /// weakening the validator — standard values keep validating, and the
-    /// extension is explicit at the call site:
+    /// Strict validation enforces the tables of HL7 and warns about a code
+    /// that is not among the values HL7 suggests for a user-defined table,
+    /// such as a hospital service of the site. Add the codes of the site to
+    /// the table instead of weakening the validator — standard values keep
+    /// validating, and the extension is explicit at the call site. With the
+    /// table complete, `user_defined = false` enforces it:
     ///
     /// ```rust
     /// use vyna_hl7_core::Version;
@@ -263,6 +269,7 @@ impl Validator {
     ///     .get_table_mut("0069")
     ///     .unwrap()
     ///     .add_value("ORT", "Orthopedics (site code)", false);
+    /// validator.table_registry_mut().get_table_mut("0069").unwrap().user_defined = false;
     ///
     /// // Standard codes still validate alongside the site code.
     /// use vyna_hl7_validator::VocabularyValidation;
@@ -307,6 +314,31 @@ impl Validator {
             ValidationErrorType::InvalidValue => self.context.invalid_value,
             ValidationErrorType::StructuralError => self.context.structural,
         };
+        Self::record(result, severity, location, message, error_type);
+    }
+
+    /// Record a code that is not in its table: a table of HL7 is enforced, a
+    /// user-defined one holds suggestions.
+    fn emit_table_value(
+        &self,
+        result: &mut ValidationResult,
+        location: String,
+        message: String,
+        table_id: Option<&String>,
+    ) {
+        let table = table_id.and_then(|id| self.table_registry.get_table(id));
+        let severity = (self.context).table_value(table.is_some_and(|t| t.user_defined));
+        let error_type = ValidationErrorType::InvalidValue;
+        Self::record(result, severity, location, message, error_type);
+    }
+
+    fn record(
+        result: &mut ValidationResult,
+        severity: Severity,
+        location: String,
+        message: String,
+        error_type: ValidationErrorType,
+    ) {
         match severity {
             Severity::Error => {
                 result.add_error(ValidationError::new(location, message, error_type))
@@ -711,11 +743,11 @@ impl Validator {
                         && !vocab_validation.is_valid()
                         && let Some(err_msg) = vocab_validation.error_message()
                     {
-                        self.emit(
+                        self.emit_table_value(
                             result,
                             field_location.clone(),
                             err_msg.to_string(),
-                            ValidationErrorType::InvalidValue,
+                            field_def.table_id.as_ref(),
                         );
                     }
                 }
@@ -837,11 +869,11 @@ impl Validator {
                         && !vocab_validation.is_valid()
                         && let Some(err_msg) = vocab_validation.error_message()
                     {
-                        self.emit(
+                        self.emit_table_value(
                             result,
                             comp_location.clone(),
                             err_msg.to_string(),
-                            ValidationErrorType::InvalidValue,
+                            comp_def.table_id.as_ref(),
                         );
                     }
                 }
@@ -1988,7 +2020,11 @@ mod tests {
             .build()
             .unwrap();
 
-        let validator = Validator::for_message_type(Version::V2_5, "VXU", "V04").unwrap();
+        // Table 0162, routes, is user-defined
+        let context = ValidationContext::strict().with_user_table_value(Severity::Error);
+        let validator = Validator::for_message_type(Version::V2_5, "VXU", "V04")
+            .unwrap()
+            .with_context(context);
         let result = validator.validate(&message);
         let table_errors: Vec<_> = result
             .errors
@@ -2061,9 +2097,9 @@ mod tests {
 
     #[test]
     fn test_lenient_context_warns_instead_of_failing() {
-        // PID-8 "X" is not a valid administrative sex (table 0001).
+        // PID-7 is not a date.
         let message = vyna_hl7_parser::parse_message(
-            "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|M1|P|2.5\rPID|1||7||DOE^JOHN|||X\r",
+            "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|M1|P|2.5\rPID|1||7||DOE^JOHN||May\r",
         )
         .unwrap();
 
@@ -2681,11 +2717,11 @@ mod tests {
                     OBR|1|||GLU^Glucose^L\rOBX|1|NM|GLU^Glucose^L||200|mg/dL|70-105|H~A|||F\r";
         assert_eq!(errors(Version::V2_4, "ORU", "R01", wire), vec![]);
         // v2.1: codes are checked against their tables
-        let wire = "MSH|^~\\&|S|F|R|D|20240101||ADT^A02|M1|P|2.1\rEVN|A02|20240101\r\
-                    PID|1||12||DOE^JOHN|||?\rPV1|1|I|W1\r";
+        let wire = "MSH|^~\\&|S|F|R|D|20240101||ADT^A02|M1|P|2.1\rEVN|A0?|20240101\r\
+                    PID|1||12||DOE^JOHN\rPV1|1|I|W1\r";
         let found = errors(Version::V2_1, "ADT", "A02", wire);
         assert!(
-            found.iter().any(|e| e.location.contains("PID")),
+            found.iter().any(|e| e.location.contains("EVN")),
             "{found:?}"
         );
     }

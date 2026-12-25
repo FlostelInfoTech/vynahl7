@@ -24,7 +24,7 @@ pub struct ReferralInfo {
     pub referral_type: String,
     /// RF1-6 originating referral identifier.
     pub referral_id: String,
-    /// RF1-10 referral reason (free-text).
+    /// RF1-10 referral reason, free text: component 2, the text of a CE.
     pub reason: String,
 }
 
@@ -228,7 +228,7 @@ impl RichRefI12Builder {
         for _ in 7..=9 {
             rf1.add_field(Field::from_value(""));
         }
-        rf1.add_field(Field::from_value(&r.reason)); // RF1-10
+        rf1.add_field(super::coded_field("", &r.reason, None)); // RF1-10
         self.base.message.add_segment(rf1);
 
         // PRD segments — referring (RP) then referred-to (RT).

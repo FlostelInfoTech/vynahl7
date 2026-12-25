@@ -190,7 +190,7 @@ fn create_message_with_invalid_gender() -> Message {
     pid.add_field(Field::from_value("DOE^JOHN"));
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("19800101"));
-    pid.add_field(Field::from_value("X")); // INVALID: Not in table 0001
+    pid.add_field(Field::from_value("X")); // Warning: not in table 0001, user-defined
     msg.add_segment(pid);
 
     let mut pv1 = Segment::new("PV1");
@@ -232,7 +232,7 @@ fn create_message_with_invalid_class() -> Message {
 
     let mut pv1 = Segment::new("PV1");
     pv1.add_field(Field::from_value("1"));
-    pv1.add_field(Field::from_value("Z")); // INVALID: Not in table 0004
+    pv1.add_field(Field::from_value("Z")); // Warning: not in table 0004, user-defined
     msg.add_segment(pv1);
 
     msg
@@ -282,6 +282,9 @@ fn validate_with_schema(
     let validator = Validator::with_schema(Version::V2_5, schema);
     let result = validator.validate(message);
 
+    for warning in &result.warnings {
+        println!("  ! [{}] {}", warning.location, warning.message);
+    }
     if result.is_valid() {
         println!("  ✓ Message is valid!");
     } else {

@@ -369,7 +369,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .receiving_facility("Pharmacy")
         .patient_id("12345")
         .patient_name("DOE", "JOHN")
-        .order_control("NW")
+        .order_control("RE")
         .placer_order_number("RX-001")
         .give_code("08^HEPB^CVX")
         .give_amount_minimum("1")

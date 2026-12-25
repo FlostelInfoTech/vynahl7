@@ -89,8 +89,10 @@ including MSH-12 drift):
    selected by MSH-9; honest fallback to structure-only validation
    when no schema exists.
 2. **Datatype** — format checks per the schema's declared types.
-3. **Vocabulary** — HL7-defined tables from the registry; user-defined
-   tables stay unregistered under the `USER_TABLES` allowlist, and a
+3. **Vocabulary** — tables from the registry. HL7's own are enforced;
+   for a user-defined one (`Hl7Table::user_defined`, as HL7 types it) HL7
+   only suggests values, so another code is a warning. User-defined
+   tables without values stay unregistered under the `USER_TABLES` allowlist, and a
    coverage test fails if any schema-referenced table is neither
    registered nor allowlisted. Empty means absent at every level.
 4. **Rules engine** — declarative/cross-field business rules with
@@ -191,8 +193,11 @@ the shorter header. MSH-9 structure stays per-builder opt-in via
 - 2026-10: `from_delimited`/`from_value` split. Rationale: one
   constructor cannot serve structure and literal text; wire corruption
   from conflating them was found and fixed.
-- 2026-10: User-defined tables stay unregistered (`USER_TABLES`) with a
-  coverage test, rather than enforcing example values. Registered
+- 2026-12: A code outside a user-defined table warns, also in strict
+  mode (`ValidationContext::user_table_value`). Rationale: HL7 lets a
+  site add its own, and refusing `ICU` as a hospital service refused
+  HL7's own examples. Tables without values stay unregistered
+  (`USER_TABLES`) with a coverage test. Registered
   HL7-defined tables are enforced as specified; 0292 (vaccines) only for
   a code that names no other coding system.
 - Pre-fork: see [RFCs](rfcs/) (e.g. 0001 Z-segment framework) for

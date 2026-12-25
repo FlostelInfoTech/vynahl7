@@ -70,7 +70,8 @@ pointer to the suite that proves it. Roadmap items are marked
   base with the per-trigger builders and declaring UTF-8 in MSH-18
   with UTC-minted MSH-7/EVN-2. Verify: `builder_conformance.rs`
   rich tests, `rich_smoke.rs`. Each value shall be in the field the
-  standard has for it. Verify: `rich_positions.rs`.
+  standard has for it; a text without a code is component 2 of a coded
+  field. Verify: `rich_positions.rs`.
 - REQ-CORE-090: All message builders shall mint every timestamp from UTC and declare UTF-8 in MSH-18, with
   `with_local_timestamps` / `without_character_set` opt-outs.
   Verify: base unit tests, `builder_conformance.rs` MSH assertions.
@@ -98,8 +99,10 @@ pointer to the suite that proves it. Roadmap items are marked
   NM, coded values) against the schema's declared types. Verify:
   datatype tests.
 - REQ-VAL-050: Vocabulary validation shall enforce HL7-defined tables
-  from the registry and skip user-defined tables (`USER_TABLES`
-  allowlist); every schema-referenced table shall be registered or
+  from the registry. A code outside the values HL7 suggests for a
+  user-defined table shall be a warning, unless the site enforces the
+  table; a user-defined table without values (`USER_TABLES` allowlist)
+  shall be skipped. Every schema-referenced table shall be registered or
   allowlisted. Table membership shall govern over generic datatype
   patterns (table 0211 values such as `UNICODE UTF-8` validate
   despite the ID pattern). A drug code of another coding system than CVX

@@ -8,6 +8,7 @@ use crate::converters::identifiers::set_hd;
 use crate::error::ConversionResult;
 use crate::resources::common::*;
 use crate::resources::patient::Patient;
+use vyna_hl7_core::field::{Component, Field, Repetition};
 use vyna_hl7_core::segment::Segment;
 
 /// Reverse converter for transforming FHIR Patient resources to PID segments
@@ -68,6 +69,18 @@ impl PatientReverseConverter {
             && let Some(code) = codes::marital_status_code(first_coding)
         {
             let _ = pid.set_field_value(16, code);
+        } else if let Some(text) = patient
+            .marital_status
+            .as_ref()
+            .and_then(|m| m.text.as_ref())
+        {
+            // A text without a code is component 2 (`^Married`).
+            let mut rep = Repetition::new();
+            rep.add_component(Component::from_value(""));
+            rep.add_component(Component::from_value(text));
+            let mut field = Field::new();
+            field.add_repetition(rep);
+            let _ = pid.set_field(16, field);
         }
 
         // Multiple birth - PID-24

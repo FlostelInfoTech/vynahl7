@@ -64,24 +64,10 @@ pub struct PharmacyPrescription {
     pub order_control_reason: Option<String>,
 }
 
-/// A CE field carrying TEXT and no code: identifier empty, text in
-/// component 2.
-///
-/// The alternative — putting the text in component 1 — says the display name
-/// IS the coded identifier, so a receiver looking up the code finds a name
-/// that is in no table, and a receiver reading the text finds nothing. `None`
-/// and the empty string both produce an empty field.
+/// A CE field carrying TEXT and no code. `None` and the empty string both
+/// produce an empty field.
 fn ce_text_only(text: Option<&str>) -> Field {
-    let text = text.unwrap_or("");
-    if text.is_empty() {
-        return Field::from_value("");
-    }
-    let mut field = Field::new();
-    let mut rep = Repetition::new();
-    rep.add_component(Component::from_value(""));
-    rep.add_component(Component::from_value(text));
-    field.add_repetition(rep);
-    field
+    super::coded_field("", text.unwrap_or(""), None)
 }
 
 /// The timing of a prescription as a TQ1.
@@ -398,7 +384,7 @@ impl RichRdeO11Builder {
             processing_id: "P".to_string(),
             demographics: PatientDemographics::default(),
             visit: VisitInfo::default(),
-            order_control: "NW".to_string(),
+            order_control: "RE".to_string(),
             prescription: PharmacyPrescription::default(),
         }
     }
@@ -500,7 +486,8 @@ impl RichRdeO11Builder {
 
     // ── ORC / RXE ──────────────────────────────────────────────────
 
-    /// ORC-1 order control. Defaults to "NW" (new order).
+    /// ORC-1 order control. Defaults to `RE`, the default of the standard for
+    /// an encoded order (v2.5.1 section 4.13).
     pub fn order_control(mut self, control: &str) -> Self {
         self.order_control = control.to_string();
         self

@@ -9,13 +9,16 @@
 //! is covered by the core `rich_smoke` suite instead).
 
 use vyna_hl7_core::{Message, Version};
-use vyna_hl7_validator::Validator;
+use vyna_hl7_validator::{Severity, ValidationContext, Validator};
 
 /// A builder conforms when its output validates clean as built and after a
 /// strict parse round-trip.
 fn assert_conformant(message: &Message, message_type: &str, trigger_event: &str) {
-    let validator =
-        Validator::for_message_type(Version::V2_5, message_type, trigger_event).unwrap();
+    // Builders use no codes of a site, so user-defined tables hold them too.
+    let context = ValidationContext::strict().with_user_table_value(Severity::Error);
+    let validator = Validator::for_message_type(Version::V2_5, message_type, trigger_event)
+        .unwrap()
+        .with_context(context);
     let built = validator.validate(message);
     assert!(
         built.errors.is_empty(),
@@ -1407,7 +1410,7 @@ fn rich_adt_a01_conforms() {
     assert_rich_msh(&message, "ADT^A01^ADT_A01");
     assert_component(&message, "PID", 10, 0, "2028-9");
     assert_component(&message, "PID", 10, 1, "Asian");
-    assert_component(&message, "AL1", 3, 0, "Penicillin");
+    assert_component(&message, "AL1", 3, 1, "Penicillin");
     assert_component(&message, "NK1", 2, 0, "Jane Smith");
     assert_component(&message, "PV1", 44, 0, "20240115120000");
     // AL1 rides after PV1, per the ADT_A01 structure.

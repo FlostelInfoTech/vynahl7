@@ -23,6 +23,9 @@
   - The RSP builders answer `NF` when the hit count is 0, not `OK`
 - **Breaking:** FHIR resources hold no invalid addresses. An assigning authority or coding system without a known address was written as `urn:oid:HOSP` or `urn:oid:LOCAL`, which are not OIDs. Now `Identifier.system` is set only from an OID, UUID or URL of the message, or from an address the site registers with `register_assigning_authority`; the name goes to `assigner.display`. `Coding.system` is set only for a system with a published address, or one registered with `register_coding_system`; else it is left out. `convert_coding_system` returns an `Option`, and `convert_coding_system_opt` is gone
 - FHIR coding systems follow HL7's registry: `HL7nnnn` has an address only where HL7 publishes the table, `SNM` is SNOMED International and not SNOMED CT, `I9` is the ICD-9 of WHO and `I9C` the US one, and `I10P` has the address of CMS. A code of an unknown system is no longer given the address of the table its field is bound to
+- **Breaking:** strict validation warns about a code that is not in a user-defined table, where HL7 only suggests values and a site may add its own; it was an error, so `ICU` as a hospital service (PV1-10) was refused. This includes sex (0001) and patient class (0004). HL7's own tables are enforced as before. `ValidationContext::with_user_table_value(Severity::Error)` restores the error for all of them, `Hl7Table::user_defined = false` for one. `ValidationContext` and `Hl7Table` have a new field each, and the built-in rule for PV1-2 is a warning
+- **Breaking:** the rich builders put a text without a code in component 2 (`^Buddhism`), as the standard has it, not in component 1, which is for codes. This concerns `CodedValue::text` (PID-10, 15, 16, 17, 22, 28 and NK1-20), AL1-3, OBR-4, OBX-3 and RF1-10. A receiver that reads the text from component 1 finds it empty
+- **Breaking:** `RdeO11Builder` and `RichRdeO11Builder` send the order control `RE` unless you set another, the default of the standard for an encoded order; it was `NW`
 - **Breaking:** `DispenseEvent` of `RichRdsO13Builder` has `refills_remaining`, `dosage_form`, `strength` and `strength_unit` in place of `quantity_dispensed` and `actual_strength`. The quantity went to RXD-8, where the standard has the number of refills left, so 30 tablets read as 30 refills; it belongs in `actual_dose` (RXD-4). The strength went to RXD-6, the dosage form
 - **Breaking:** `PharmacyPrescription` has a new field, `frequency_text`, for the frequency in words; `frequency` is a code (`BID`). See "Fixed"
 - **Breaking:** FHIR codes follow the ConceptMaps of HL7's v2-to-FHIR guide, in both directions. Among the changes:
@@ -42,6 +45,8 @@
 ### Added
 
 - `is_null()` on `Field`, `Repetition`, `Component` and `SubComponent`, and `NULL_VALUE`
+- The README of `vyna-hl7-validator` shows the API as it is; its examples called functions that do not exist
+- FHIR: a marital status with a text and no code (PID-16 `^Married`) is kept, in both directions
 - FHIR: the alternate code of a coded field is a second `Coding`, and its original text (component 9) the `text`; both were lost
 - `Condition::in_segment` and `PredicateEvaluator::evaluate_in_segment` in vyna-hl7-conformance
 - `processing_id` and `control_id` on every message builder. 26 of them always marked their messages `P`, production, also those of a test system

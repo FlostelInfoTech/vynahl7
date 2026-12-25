@@ -126,8 +126,8 @@ impl BuiltinRules {
         vec![
             CrossFieldValidator::field_in_set(
                 "pv1_patient_class_valid",
-                "Patient Class (PV1-2) must be E (Emergency), I (Inpatient), O (Outpatient), P (Preadmit), R (Recurring), or B (Obstetrics)",
-                RuleSeverity::Error,
+                "Patient Class (PV1-2) is not one of the values HL7 suggests in table 0004",
+                RuleSeverity::Warning,
                 "PV1-2",
                 vec!["E", "I", "O", "P", "R", "B", "C", "N", "U"],
             ),

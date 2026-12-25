@@ -39,6 +39,27 @@ impl VocabularyValidation {
     }
 }
 
+/// The tables HL7 calls user-defined, of those the registry holds.
+///
+/// "A user-defined table is a set of values that are locally or site defined"
+/// (v2.5.1 section 2.5.3.6): what HL7 publishes of them are suggestions, and a
+/// site may use other values. The type of each is that of v2.5.1, or of the
+/// nearest version for a table v2.5.1 does not have.
+const USER_DEFINED: &[&str] = &[
+    "0001", "0002", "0004", "0005", "0006", "0007", "0009", "0017", "0023", "0043", "0052", "0062",
+    "0063", "0066", "0069", "0078", "0083", "0092", "0093", "0098", "0112", "0116", "0127", "0128",
+    "0130", "0131", "0135", "0137", "0140", "0141", "0142", "0144", "0145", "0146", "0147", "0149",
+    "0150", "0162", "0164", "0165", "0173", "0177", "0189", "0193", "0204", "0213", "0214", "0215",
+    "0216", "0217", "0220", "0223", "0228", "0229", "0230", "0231", "0232", "0270", "0276", "0277",
+    "0278", "0279", "0280", "0281", "0282", "0283", "0284", "0305", "0309", "0311", "0315", "0316",
+    "0326", "0334", "0335", "0336", "0338", "0339", "0344", "0348", "0349", "0360", "0364", "0369",
+    "0372", "0373", "0374", "0375", "0376", "0377", "0406", "0411", "0415", "0416", "0417", "0427",
+    "0429", "0430", "0431", "0432", "0433", "0434", "0435", "0441", "0443", "0445", "0475", "0477",
+    "0484", "0485", "0489", "0491", "0492", "0493", "0496", "0499", "0501", "0502", "0507", "0517",
+    "0518", "0534", "0535", "0544", "0548", "0717", "0719", "0734", "0739", "0742", "0749", "0755",
+    "0757", "0759", "0761", "0763", "0895", "0914", "0916", "0921", "0922", "0924", "4000",
+];
+
 /// HL7 Table definition
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Hl7Table {
@@ -54,6 +75,15 @@ pub struct Hl7Table {
     /// `Q<integer>D`, `>=2`). See [`Hl7Table::add_pattern`].
     #[serde(default)]
     pub patterns: Vec<String>,
+    /// Whether the values are suggestions to which a site adds its own. A
+    /// value outside such a table is a warning; see
+    /// [`ValidationContext::user_table_value`](crate::ValidationContext::user_table_value).
+    ///
+    /// A table you create is not, so its values are enforced. Set this to
+    /// `false` on a table of HL7 to which you added the codes of your site,
+    /// and it is enforced as well.
+    #[serde(default)]
+    pub user_defined: bool,
 }
 
 /// A value within an HL7 table
@@ -76,6 +106,7 @@ impl Hl7Table {
             description: description.to_string(),
             values: HashMap::new(),
             patterns: Vec::new(),
+            user_defined: false,
         }
     }
 
@@ -321,6 +352,11 @@ impl TableRegistry {
             tables: HashMap::new(),
         };
         registry.load_standard_tables();
+        for table_id in USER_DEFINED {
+            if let Some(table) = registry.tables.get_mut(*table_id) {
+                table.user_defined = true;
+            }
+        }
         registry
     }
 
@@ -8272,6 +8308,31 @@ mod tests {
         "0381", "0382", "0385", "0446", "0447", "0448", "0449", "0476", "0519", "0533", "0541",
         "0542", "0543", "0549", "0552", "0836", "0838", "0865", "0915", "0934",
     ];
+
+    #[test]
+    fn user_defined_tables_are_those_of_hl7() {
+        let registry = TableRegistry::new();
+        for id in USER_DEFINED {
+            assert!(
+                registry.get_table(id).is_some_and(|t| t.user_defined),
+                "{id}"
+            );
+        }
+        // Hospital service and patient class; order control and event type
+        for (id, user_defined) in [
+            ("0069", true),
+            ("0004", true),
+            ("0119", false),
+            ("0003", false),
+        ] {
+            assert_eq!(
+                registry.get_table(id).unwrap().user_defined,
+                user_defined,
+                "{id}"
+            );
+        }
+        assert!(!Hl7Table::new("9999", "Site", "Codes of a site").user_defined);
+    }
 
     /// Every table referenced by a validation schema must be loaded or be a
     /// known user table; otherwise fields silently skip vocabulary checks.

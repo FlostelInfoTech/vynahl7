@@ -49,7 +49,7 @@ fn rich_adt_emits_trigger_and_race() {
         .unwrap();
     let er7 = msg.encode();
     assert!(msh9(&msg).starts_with("ADT^A01"), "{}", msh9(&msg));
-    assert!(er7.contains("|Chinese|"), "{er7}");
+    assert!(er7.contains("|^Chinese|"), "{er7}");
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn rich_oru_emits_observation() {
         .unwrap();
     let er7 = msg.encode();
     assert!(msh9(&msg).starts_with("ORU^R01"), "{}", msh9(&msg));
-    assert!(er7.contains("|GLU|"), "{er7}");
+    assert!(er7.contains("|^GLU|"), "{er7}");
 }
 
 #[test]

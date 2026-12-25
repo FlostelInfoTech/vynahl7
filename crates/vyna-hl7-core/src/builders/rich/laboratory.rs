@@ -176,22 +176,12 @@ fn emit_obr(o: &LabOrder) -> Segment {
     obr.add_field(components_field(&o.order_number)); // OBR-2
     obr.add_field(Field::from_value("")); // OBR-3
 
-    let mut obr4 = Field::new();
-    let mut rep = Repetition::new();
-    if o.service_code.is_empty() {
-        // No catalogue code: a FLAT OBR-4 carrying the name alone. Emitting
-        // `^Complete Blood Count` would claim an empty identifier rather than
-        // no identifier, and a receiver parsing component 1 would read "".
-        rep.add_component(Component::from_value(&o.service_name));
-    } else {
-        rep.add_component(Component::from_value(&o.service_code));
-        rep.add_component(Component::from_value(&o.service_name));
-        if let Some(system) = o.service_coding_system.as_deref() {
-            rep.add_component(Component::from_value(system));
-        }
-    }
-    obr4.add_repetition(rep);
-    obr.add_field(obr4);
+    // OBR-4: the name alone (`^Complete Blood Count`) without a catalogue code.
+    obr.add_field(super::coded_field(
+        &o.service_code,
+        &o.service_name,
+        o.service_coding_system.as_deref(),
+    ));
 
     obr.add_field(Field::from_value(&o.priority)); // OBR-5
     obr.add_field(Field::from_value("")); // OBR-6

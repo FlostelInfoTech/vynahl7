@@ -77,6 +77,9 @@ impl PatientConverter {
             && !marital.is_empty()
         {
             patient.marital_status = Some(codes::marital_status(&terser, "PID-16", marital));
+        } else {
+            // A text without a code (`^Married`).
+            patient.marital_status = codes::concept_at(&terser, "PID-16", None);
         }
 
         // PID-24: Multiple Birth Indicator -> Patient.multipleBirth

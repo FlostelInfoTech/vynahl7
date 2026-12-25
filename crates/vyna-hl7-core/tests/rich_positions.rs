@@ -2,12 +2,16 @@
 //! Validation cannot see this: a quantity is a valid number of refills.
 //! Sections refer to the text of v2.5.1.
 
-use vyna_hl7_core::builders::rich::laboratory::{LabOrder, RichOmlO21Builder};
+use vyna_hl7_core::builders::pharmacy::RdeO11Builder;
+use vyna_hl7_core::builders::rich::laboratory::{LabOrder, RichOmgO19Builder, RichOmlO21Builder};
+use vyna_hl7_core::builders::rich::oru::{Observation, RichOruR01Builder};
 use vyna_hl7_core::builders::rich::pharmacy::{
     AdministrationEvent, DispenseEvent, PharmacyPrescription, RichOmpO09Builder, RichRasO17Builder,
     RichRdeO11Builder, RichRdsO13Builder,
 };
+use vyna_hl7_core::builders::rich::referral::{ReferralInfo, RichRefI12Builder};
 use vyna_hl7_core::builders::rich::siu::{AppointmentResource, RichSiuS12Builder};
+use vyna_hl7_core::builders::rich::{CodedValue, PatientAllergy, PatientDemographics};
 use vyna_hl7_core::{Message, Version};
 
 /// The fields of the first segment with this ID, by their HL7 number.
@@ -156,4 +160,72 @@ fn a_duration_in_minutes_says_so() {
     let aip = fields(&message, "AIP");
     assert_eq!((&*aip[9], &*aip[10]), ("", ""));
     assert_eq!(fields(&message, "SCH")[10], "");
+}
+
+#[test]
+fn a_text_without_a_code_is_in_component_2() {
+    // Component 1 of a CE is the identifier (2.A.3): a name there is a code
+    // of no table.
+    let demographics = PatientDemographics {
+        race: vec![
+            CodedValue::text("Chinese"),
+            CodedValue::coded("2106-3", "White", "HL70005"),
+        ],
+        religion: Some(CodedValue::text("Buddhism")),
+        nationality: Some(CodedValue::text("")),
+        ..Default::default()
+    };
+    let message = RichRefI12Builder::new(Version::V2_5)
+        .demographics(demographics)
+        .referral(ReferralInfo {
+            reason: "Chest pain".to_string(),
+            ..Default::default()
+        })
+        .build()
+        .unwrap();
+    let pid = fields(&message, "PID");
+    assert_eq!(pid[10], "^Chinese~2106-3^White^HL70005");
+    assert_eq!(pid[17], "^Buddhism");
+    assert_eq!(pid[28], "");
+    assert_eq!(fields(&message, "RF1")[10], "^Chest pain");
+
+    let message = RichOruR01Builder::new(Version::V2_5)
+        .universal_service("", "Complete Blood Count")
+        .add_observation(Observation {
+            set_id: 1,
+            value_type: "NM".to_string(),
+            identifier: "Haemoglobin".to_string(),
+            value: "14".to_string(),
+            ..Default::default()
+        })
+        .build()
+        .unwrap();
+    assert_eq!(fields(&message, "OBR")[4], "^Complete Blood Count");
+    assert_eq!(fields(&message, "OBX")[3], "^Haemoglobin");
+
+    let message = RichOmgO19Builder::new(Version::V2_5)
+        .order(LabOrder {
+            service_name: "Complete Blood Count".to_string(),
+            ..Default::default()
+        })
+        .build()
+        .unwrap();
+    assert_eq!(fields(&message, "OBR")[4], "^Complete Blood Count");
+
+    let allergy = PatientAllergy {
+        allergen_name: "Shellfish".to_string(),
+        ..Default::default()
+    };
+    let wire = allergy.to_al1_segment(1).encode(&Default::default());
+    assert!(wire.starts_with("AL1|1||^Shellfish"), "{wire}");
+}
+
+#[test]
+fn an_encoded_order_has_the_default_order_control_of_the_standard() {
+    // "the default order control code for the RDE, RDS, RGV and RAS messages
+    // is RE" (4.13)
+    let rich = RichRdeO11Builder::new(Version::V2_5).build().unwrap();
+    assert_eq!(fields(&rich, "ORC")[1], "RE");
+    let plain = RdeO11Builder::new(Version::V2_5).build().unwrap();
+    assert_eq!(fields(&plain, "ORC")[1], "RE");
 }

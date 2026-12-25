@@ -11,7 +11,7 @@ use super::{
 use crate::{
     Version,
     error::Result,
-    field::{Component, Field, Repetition, SubComponent},
+    field::{Field, Repetition, SubComponent},
     message::Message,
     segment::Segment,
 };
@@ -330,30 +330,11 @@ impl RichOruR01Builder {
         // Same reversal the ORM builder carried, and fixed with it: the
         // identifier comes first. A result report that names the battery in the
         // code position cannot be matched to the order that requested it.
-        if self.universal_service_code.is_some() || self.universal_service_name.is_some() {
-            let mut field = Field::new();
-            let mut rep = Repetition::new();
-            match self.universal_service_code.as_deref() {
-                Some(code) => {
-                    rep.add_component(Component::from_value(code));
-                    rep.add_component(Component::from_value(
-                        self.universal_service_name.as_deref().unwrap_or(""),
-                    ));
-                    // `^system` only when populated — a trailing empty
-                    // component makes strict parsers index wrong positions.
-                    if let Some(system) = self.universal_service_system.as_deref() {
-                        rep.add_component(Component::from_value(system));
-                    }
-                }
-                None => rep.add_component(Component::from_value(
-                    self.universal_service_name.as_deref().unwrap_or(""),
-                )),
-            }
-            field.add_repetition(rep);
-            obr.add_field(field);
-        } else {
-            obr.add_field(Field::from_value(""));
-        }
+        obr.add_field(super::coded_field(
+            self.universal_service_code.as_deref().unwrap_or(""),
+            self.universal_service_name.as_deref().unwrap_or(""),
+            self.universal_service_system.as_deref(),
+        ));
         obr.add_field(Field::from_value("")); // OBR-5 Priority
         obr.add_field(Field::from_value("")); // OBR-6 Requested Date/Time
         obr.add_field(Field::from_value(
@@ -384,27 +365,16 @@ impl RichOruR01Builder {
             // if the caller populated identifier_system (avoids a
             // trailing empty component that makes strict parsers
             // index wrong positions).
-            let mut field = Field::new();
-            let mut rep = Repetition::new();
-            if let Some(code) = &obs.identifier_code {
-                match &obs.identifier_suffix {
-                    // `code&SUFFIX` — two SUBcomponents of OBX-3.1, which is
-                    // what §7.2.3 specifies for a narrative report's sections.
-                    Some(suffix) => {
-                        let mut ident = Component::new();
-                        ident.add_subcomponent(SubComponent::new(code.clone()));
-                        ident.add_subcomponent(SubComponent::new(suffix.clone()));
-                        rep.add_component(ident);
-                    }
-                    None => rep.add_component(Component::from_value(code)),
-                }
-                rep.add_component(Component::from_value(&obs.identifier));
-                if let Some(system) = &obs.identifier_system {
-                    rep.add_component(Component::from_value(system));
-                }
-            } else {
-                rep.add_component(Component::from_value(&obs.identifier));
+            // Without a code, the name alone: `^Haemoglobin`.
+            let code = obs.identifier_code.as_deref().unwrap_or("");
+            let mut rep =
+                super::coded_repetition(code, &obs.identifier, obs.identifier_system.as_deref());
+            // `code&SUFFIX` — two SUBcomponents of OBX-3.1, which is what
+            // §7.2.3 specifies for a narrative report's sections.
+            if let Some(suffix) = obs.identifier_suffix.as_ref().filter(|_| !code.is_empty()) {
+                rep.components[0].add_subcomponent(SubComponent::new(suffix.clone()));
             }
+            let mut field = Field::new();
             field.add_repetition(rep);
             obx.add_field(field);
             obx.add_field(Field::from_value("")); // OBX-4 Sub-ID

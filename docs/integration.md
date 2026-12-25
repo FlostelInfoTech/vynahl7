@@ -8,13 +8,13 @@ own integration tests.
 
 ```toml
 [dependencies]
-vyna-hl7-core = "0.9"
-vyna-hl7-parser = "0.9"
-vyna-hl7-validator = "0.9"
-vyna-hl7-terser = "0.9"
+vyna-hl7-core = "0.13"
+vyna-hl7-parser = "0.13"
+vyna-hl7-validator = "0.13"
+vyna-hl7-terser = "0.13"
 # Transports as needed:
-vyna-hl7-mllp = "0.9"   # intra-organization, Tokio-based
-vyna-hl7-http = "0.9"   # inter-organization, HL7-over-HTTP
+vyna-hl7-mllp = "0.13"   # intra-organization, Tokio-based
+vyna-hl7-http = "0.13"   # inter-organization, HL7-over-HTTP
 ```
 
 Edition 2024, Rust 1.99 or later (`rust-version` 1.99 in every
@@ -136,9 +136,10 @@ serves real HTTPS when the `tls` feature is enabled.
 
 ## 6. Extend code tables for site-local codes
 
-Strict validation enforces standard tables; real feeds extend them
-(e.g. a hospital service of your own in table 0069). Extend the
-table — don't weaken the validator:
+Strict validation enforces the tables of HL7. For a user-defined table
+(e.g. 0069, hospital service) HL7 only suggests values, so a code of your
+own is a warning. Add your codes to the table, and enforce it if the list
+is complete:
 
 ```rust
 let mut validator = Validator::for_message_type(Version::V2_5, "ADT", "A01")?;
@@ -148,6 +149,11 @@ validator
     .unwrap()
     .add_value("ORT", "Orthopedics (site code)", false);
 // Standard codes keep validating alongside the site code.
+
+// Optional: another code is now an error, in this table …
+validator.table_registry_mut().get_table_mut("0069").unwrap().user_defined = false;
+// … or in every user-defined table.
+validator.set_context(ValidationContext::strict().with_user_table_value(Severity::Error));
 ```
 
 ## 7. CLI and workbench
