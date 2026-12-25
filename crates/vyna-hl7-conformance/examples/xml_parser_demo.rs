@@ -120,9 +120,9 @@ fn create_valid_adt_a01() -> Message {
     let mut pid = Segment::new("PID".to_string());
     pid.add_field(Field::from_value("1")); // Field 1
     pid.add_field(Field::new()); // Field 2
-    pid.add_field(Field::from_value("12345^^^MRN")); // Field 3 - Patient ID (required)
+    pid.add_field(Field::from_delimited("12345^^^MRN")); // Field 3 - Patient ID (required)
     pid.add_field(Field::new()); // Field 4
-    pid.add_field(Field::from_value("Doe^John^A")); // Field 5 - Patient Name (required)
+    pid.add_field(Field::from_delimited("Doe^John^A")); // Field 5 - Patient Name (required)
     message.add_segment(pid);
 
     // PV1
@@ -161,13 +161,13 @@ fn create_message_with_nk1() -> Message {
     // Add optional NK1 segments
     let mut nk1_1 = Segment::new("NK1".to_string());
     nk1_1.add_field(Field::from_value("1"));
-    nk1_1.add_field(Field::from_value("Doe^Jane"));
+    nk1_1.add_field(Field::from_delimited("Doe^Jane"));
     nk1_1.add_field(Field::from_value("SPO"));
     message.add_segment(nk1_1);
 
     let mut nk1_2 = Segment::new("NK1".to_string());
     nk1_2.add_field(Field::from_value("2"));
-    nk1_2.add_field(Field::from_value("Doe^Bob"));
+    nk1_2.add_field(Field::from_delimited("Doe^Bob"));
     nk1_2.add_field(Field::from_value("CHD"));
     message.add_segment(nk1_2);
 

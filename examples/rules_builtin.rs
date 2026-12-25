@@ -141,7 +141,7 @@ fn create_adt_message() -> Message {
     msh.fields.push(Field::from_value("ReceivingFac")); // MSH-6
     msh.fields.push(Field::from_value("20231101120000")); // MSH-7
     msh.fields.push(Field::from_value("")); // MSH-8
-    msh.fields.push(Field::from_value("ADT^A01^ADT_A01")); // MSH-9
+    msh.fields.push(Field::from_delimited("ADT^A01^ADT_A01")); // MSH-9
     msh.fields.push(Field::from_value("MSG00001")); // MSH-10
     msh.fields.push(Field::from_value("P")); // MSH-11 (Production)
     msh.fields.push(Field::from_value("2.5")); // MSH-12
@@ -153,7 +153,7 @@ fn create_adt_message() -> Message {
     pid.fields.push(Field::from_value("")); // PID-2
     pid.fields.push(Field::from_value("123456")); // PID-3 (Patient ID)
     pid.fields.push(Field::from_value("")); // PID-4
-    pid.fields.push(Field::from_value("Doe^John^A")); // PID-5 (Patient Name)
+    pid.fields.push(Field::from_delimited("Doe^John^A")); // PID-5 (Patient Name)
     pid.fields.push(Field::from_value("")); // PID-6
     pid.fields.push(Field::from_value("19900101")); // PID-7 (DOB)
     pid.fields.push(Field::from_value("M")); // PID-8 (Gender)
@@ -163,11 +163,11 @@ fn create_adt_message() -> Message {
     let mut pv1 = Segment::new("PV1");
     pv1.fields.push(Field::from_value("1")); // PV1-1
     pv1.fields.push(Field::from_value("I")); // PV1-2 (Patient Class - Inpatient)
-    pv1.fields.push(Field::from_value("Ward^Room^Bed")); // PV1-3 (Location)
+    pv1.fields.push(Field::from_delimited("Ward^Room^Bed")); // PV1-3 (Location)
     pv1.fields.push(Field::from_value("")); // PV1-4
     pv1.fields.push(Field::from_value("")); // PV1-5
     pv1.fields.push(Field::from_value("")); // PV1-6
-    pv1.fields.push(Field::from_value("Smith^John^MD")); // PV1-7 (Attending Doctor)
+    pv1.fields.push(Field::from_delimited("Smith^John^MD")); // PV1-7 (Attending Doctor)
     for _ in 8..19 {
         pv1.fields.push(Field::from_value(""));
     }
@@ -191,7 +191,7 @@ fn create_oru_message() -> Message {
     msh.fields.push(Field::from_value("RecvFac")); // MSH-6
     msh.fields.push(Field::from_value("20231101120000")); // MSH-7
     msh.fields.push(Field::from_value("")); // MSH-8
-    msh.fields.push(Field::from_value("ORU^R01^ORU_R01")); // MSH-9
+    msh.fields.push(Field::from_delimited("ORU^R01^ORU_R01")); // MSH-9
     msh.fields.push(Field::from_value("MSG00002")); // MSH-10
     msh.fields.push(Field::from_value("P")); // MSH-11
     msh.fields.push(Field::from_value("2.5")); // MSH-12
@@ -203,7 +203,7 @@ fn create_oru_message() -> Message {
     pid.fields.push(Field::from_value("")); // PID-2
     pid.fields.push(Field::from_value("LAB456")); // PID-3
     pid.fields.push(Field::from_value("")); // PID-4
-    pid.fields.push(Field::from_value("Smith^Jane^M")); // PID-5
+    pid.fields.push(Field::from_delimited("Smith^Jane^M")); // PID-5
     pid.fields.push(Field::from_value("")); // PID-6
     pid.fields.push(Field::from_value("19850615")); // PID-7
     pid.fields.push(Field::from_value("F")); // PID-8
@@ -215,14 +215,14 @@ fn create_oru_message() -> Message {
     obr.fields.push(Field::from_value("ORDER123")); // OBR-2
     obr.fields.push(Field::from_value("FILLER456")); // OBR-3
     obr.fields
-        .push(Field::from_value("CBC^Complete Blood Count^LN")); // OBR-4 (Universal Service ID)
+        .push(Field::from_delimited("CBC^Complete Blood Count^LN")); // OBR-4 (Universal Service ID)
     obr.fields.push(Field::from_value("")); // OBR-5
     obr.fields.push(Field::from_value("")); // OBR-6
     obr.fields.push(Field::from_value("20231101080000")); // OBR-7 (Observation DateTime)
     for _ in 8..16 {
         obr.fields.push(Field::from_value(""));
     }
-    obr.fields.push(Field::from_value("Jones^Robert^MD")); // OBR-16 (Ordering Provider)
+    obr.fields.push(Field::from_delimited("Jones^Robert^MD")); // OBR-16 (Ordering Provider)
     for _ in 17..25 {
         obr.fields.push(Field::from_value(""));
     }
@@ -234,7 +234,7 @@ fn create_oru_message() -> Message {
     obx.fields.push(Field::from_value("1")); // OBX-1
     obx.fields.push(Field::from_value("NM")); // OBX-2 (Value Type - Numeric)
     obx.fields
-        .push(Field::from_value("WBC^White Blood Cell Count^LN")); // OBX-3 (Observation Identifier)
+        .push(Field::from_delimited("WBC^White Blood Cell Count^LN")); // OBX-3 (Observation Identifier)
     obx.fields.push(Field::from_value("")); // OBX-4
     obx.fields.push(Field::from_value("7.5")); // OBX-5 (Observation Value)
     obx.fields.push(Field::from_value("10^3/uL")); // OBX-6

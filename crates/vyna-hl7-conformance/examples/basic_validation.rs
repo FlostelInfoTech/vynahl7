@@ -111,7 +111,7 @@ fn create_valid_message() -> Message {
     msh.add_field(Field::from_value("ReceivingFacility")); // Field 5
     msh.add_field(Field::from_value("20250119120000")); // Field 6
     msh.add_field(Field::new()); // Field 7
-    msh.add_field(Field::from_value("ADT^A01^ADT_A01")); // Field 8
+    msh.add_field(Field::from_delimited("ADT^A01^ADT_A01")); // Field 8
     msh.add_field(Field::from_value("MSG00001")); // Field 9
     message.add_segment(msh);
 
@@ -125,9 +125,9 @@ fn create_valid_message() -> Message {
     let mut pid = Segment::new("PID".to_string());
     pid.add_field(Field::from_value("1")); // Field 1
     pid.add_field(Field::new()); // Field 2
-    pid.add_field(Field::from_value("12345^^^MRN")); // Field 3 - Patient ID
+    pid.add_field(Field::from_delimited("12345^^^MRN")); // Field 3 - Patient ID
     pid.add_field(Field::new()); // Field 4
-    pid.add_field(Field::from_value("Doe^John^A")); // Field 5 - Patient Name
+    pid.add_field(Field::from_delimited("Doe^John^A")); // Field 5 - Patient Name
     message.add_segment(pid);
 
     // PV1 segment
@@ -148,7 +148,7 @@ fn create_message_missing_pid() -> Message {
     for _ in 0..8 {
         msh.add_field(Field::new());
     }
-    msh.add_field(Field::from_value("ADT^A01^ADT_A01"));
+    msh.add_field(Field::from_delimited("ADT^A01^ADT_A01"));
     message.add_segment(msh);
 
     // EVN segment
@@ -171,7 +171,7 @@ fn create_message_missing_field() -> Message {
     for _ in 0..8 {
         msh.add_field(Field::new());
     }
-    msh.add_field(Field::from_value("ADT^A01^ADT_A01"));
+    msh.add_field(Field::from_delimited("ADT^A01^ADT_A01"));
     message.add_segment(msh);
 
     // EVN segment
@@ -184,7 +184,7 @@ fn create_message_missing_field() -> Message {
     pid.add_field(Field::new()); // Field 2
     // Field 3 missing!
     pid.add_field(Field::new()); // Field 4
-    pid.add_field(Field::from_value("Doe^John^A")); // Field 5
+    pid.add_field(Field::from_delimited("Doe^John^A")); // Field 5
     message.add_segment(pid);
 
     // PV1 segment
@@ -201,7 +201,7 @@ fn create_message_with_optional() -> Message {
     // Add NK1 segments (optional)
     let mut nk1 = Segment::new("NK1".to_string());
     nk1.add_field(Field::from_value("1")); // Field 1 - Set ID
-    nk1.add_field(Field::from_value("Doe^Jane")); // Field 2 - Name
+    nk1.add_field(Field::from_delimited("Doe^Jane")); // Field 2 - Name
     nk1.add_field(Field::from_value("SPO")); // Field 3 - Relationship (Spouse)
     message.add_segment(nk1);
 

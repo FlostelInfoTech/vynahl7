@@ -106,7 +106,7 @@ fn create_ack(
     } else {
         String::from("ACK")
     };
-    msh.set_field_value(9, &msg_type)?;
+    msh.set_field(9, Field::from_delimited(&msg_type))?;
 
     msh.set_field_value(10, format!("ACK{}", jiff::Timestamp::now().as_second()))?;
     msh.set_field_value(11, "P")?;

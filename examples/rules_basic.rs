@@ -254,7 +254,7 @@ fn create_test_adt_message() -> Message {
     msh.fields.push(Field::from_value("ReceivingFac")); // MSH-6
     msh.fields.push(Field::from_value("20231101120000")); // MSH-7
     msh.fields.push(Field::from_value("")); // MSH-8
-    msh.fields.push(Field::from_value("ADT^A01^ADT_A01")); // MSH-9
+    msh.fields.push(Field::from_delimited("ADT^A01^ADT_A01")); // MSH-9
     msh.fields.push(Field::from_value("MSG00001")); // MSH-10
     msh.fields.push(Field::from_value("P")); // MSH-11
     msh.fields.push(Field::from_value("2.5")); // MSH-12
@@ -266,7 +266,7 @@ fn create_test_adt_message() -> Message {
     pid.fields.push(Field::from_value("")); // PID-2
     pid.fields.push(Field::from_value("123456")); // PID-3
     pid.fields.push(Field::from_value("")); // PID-4
-    pid.fields.push(Field::from_value("Doe^John^A")); // PID-5
+    pid.fields.push(Field::from_delimited("Doe^John^A")); // PID-5
     pid.fields.push(Field::from_value("")); // PID-6
     pid.fields.push(Field::from_value("19900101")); // PID-7 (DOB)
     pid.fields.push(Field::from_value("M")); // PID-8 (Gender)
@@ -276,7 +276,7 @@ fn create_test_adt_message() -> Message {
     let mut pv1 = Segment::new("PV1");
     pv1.fields.push(Field::from_value("1")); // PV1-1
     pv1.fields.push(Field::from_value("I")); // PV1-2 (Patient Class - Inpatient)
-    pv1.fields.push(Field::from_value("Ward^Room^Bed")); // PV1-3
+    pv1.fields.push(Field::from_delimited("Ward^Room^Bed")); // PV1-3
     msg.segments.push(pv1);
 
     msg

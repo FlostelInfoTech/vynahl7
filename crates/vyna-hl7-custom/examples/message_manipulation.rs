@@ -28,7 +28,7 @@ z_segment! {
     fields = {
         1 => note_type: String,          // CLINICAL, ADMIN, BILLING
         2 => note_text: String,
-        3 => author: String,
+        3 => author: (String, String),   // family^given
         4 => timestamp: Option<String>,
     }
 }
@@ -41,8 +41,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                        PID|1|12345|67890^^^MRN|DOE^JOHN^A||19800101|M\r\
                        PV1|1|I|NORTH^3^301||||DR^JONES^MARY\r\
                        ZLO|NORTH|3|WEST|PRIVATE\r\
-                       ZNO|CLINICAL|Patient admitted for observation|DR^JONES^MARY|202403151430\r\
-                       ZNO|ADMIN|Insurance verification pending|ADMIN^CLERK|202403151445";
+                       ZNO|CLINICAL|Patient admitted for observation|JONES^MARY|202403151430\r\
+                       ZNO|ADMIN|Insurance verification pending|CLERK^ADMIN|202403151445";
 
     let mut message = parse_message(hl7_message)?;
 
@@ -62,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("  Note {}:", i + 1);
         println!("    Type: {}", note.note_type);
         println!("    Text: {}", note.note_text);
-        println!("    Author: {}", note.author);
+        println!("    Author: {}, {}", note.author.0, note.author.1);
     }
 
     println!("\n=== Adding New Z-Segment ===\n");
@@ -71,7 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let new_note = ZNO::builder()
         .note_type("BILLING")
         .note_text("Patient has verified insurance coverage")
-        .author("BILLING^DEPT")
+        .author(("DEPT".to_string(), "BILLING".to_string()))
         .timestamp("202403151500")
         .build()?;
 

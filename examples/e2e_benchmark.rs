@@ -46,7 +46,7 @@ fn create_ack(original: &Message) -> Message {
     msh.fields.push(Field::from_value("FACILITY"));
     msh.fields.push(Field::from_value("20240315143001"));
     msh.fields.push(Field::from_value("")); // Security
-    msh.fields.push(Field::from_value("ACK^A01^ACK"));
+    msh.fields.push(Field::from_delimited("ACK^A01^ACK"));
 
     // Get message control ID from original
     let msg_id = original.segments[0]

@@ -45,6 +45,7 @@
 ### Added
 
 - `is_null()` on `Field`, `Repetition`, `Component` and `SubComponent`, and `NULL_VALUE`
+- The example programs send `ADT^A01` and other structured values with their separators; 15 of them sent `ADT\S\A01`, which no receiver reads as a message type. Two examples of `vyna-hl7-custom` stopped with an error
 - The examples in the READMEs compile against the API as it is; many in the main README and those of `core`, `parser`, `validator`, `conformance`, `custom` and `transform` called functions that do not exist
 - FHIR: a marital status with a text and no code (PID-16 `^Married`) is kept, in both directions
 - FHIR: the alternate code of a coded field is a second `Coding`, and its original text (component 9) the `text`; both were lost

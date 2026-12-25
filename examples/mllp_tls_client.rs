@@ -94,7 +94,7 @@ fn create_test_message() -> Message {
         jiff::Timestamp::now().strftime("%Y%m%d%H%M%S")
     )));
     msh.fields.push(Field::from_value(""));
-    msh.fields.push(Field::from_value("ADT^A01"));
+    msh.fields.push(Field::from_delimited("ADT^A01"));
     msh.fields.push(Field::from_value("MSG001"));
     msh.fields.push(Field::from_value("P"));
     msh.fields.push(Field::from_value("2.5"));
@@ -113,9 +113,9 @@ fn create_test_message() -> Message {
     let mut pid = Segment::new("PID");
     pid.fields.push(Field::from_value(""));
     pid.fields.push(Field::from_value("12345"));
-    pid.fields.push(Field::from_value("67890^^^MRN"));
+    pid.fields.push(Field::from_delimited("67890^^^MRN"));
     pid.fields.push(Field::from_value(""));
-    pid.fields.push(Field::from_value("DOE^JOHN^A"));
+    pid.fields.push(Field::from_delimited("DOE^JOHN^A"));
     pid.fields.push(Field::from_value(""));
     pid.fields.push(Field::from_value("19800101"));
     pid.fields.push(Field::from_value("M"));
