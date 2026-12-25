@@ -25,8 +25,12 @@ against sample messages you can edit in place.
 cargo run -p vyna-hl7-testpanel
 ```
 
-This crate is a binary application, not a library; it is published so
-it can be installed with `cargo install vyna-hl7-testpanel`.
+This crate is an example application, not part of the library, and is not
+published to crates.io. To install it from a checkout of the repository:
+
+```bash
+cargo install --path crates/vyna-hl7-testpanel
+```
 
 ## Related Crates
 

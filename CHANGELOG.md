@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Changed
+
+- `vyna-hl7-testpanel` is marked `publish = false`: it is an example application and was never on crates.io. Its README gives the install command for a checkout
+
 ## [0.13.0] - 2026-12-25
 
 ### Changed
