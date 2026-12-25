@@ -44,8 +44,8 @@
 //!   UB2, VAR) are also **not** covered. Add explicit rules if your
 //!   policy requires them.
 
-use chrono::{Duration, NaiveDate};
 use hmac::{Hmac, KeyInit, Mac};
+use jiff::{Span, civil::Date};
 use sha2::Sha256;
 use thiserror::Error;
 use vyna_hl7_core::{Delimiters, Field, Message, Repetition, Segment};
@@ -478,11 +478,15 @@ fn shift_date(value: &str, days: i64) -> Option<String> {
     if !prefix.iter().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let date = NaiveDate::parse_from_str(&value[..8], "%Y%m%d").ok()?;
-    // Checked arithmetic: extreme shifts overflow `Duration::days` or push
-    // the date out of range, and both must remove the value, never panic.
-    let shifted = date.checked_add_signed(Duration::try_days(days)?)?;
-    Some(format!("{}{}", shifted.format("%Y%m%d"), &value[8..]))
+    let date = Date::strptime("%Y%m%d", &value[..8]).ok()?;
+    // Checked arithmetic: extreme shifts overflow `Span` or push the date
+    // out of range, and both must remove the value, never panic. HL7 has no
+    // years before 0000.
+    let shifted = date.checked_add(Span::new().try_days(days).ok()?).ok()?;
+    if shifted.year() < 0 {
+        return None;
+    }
+    Some(format!("{}{}", shifted.strftime("%Y%m%d"), &value[8..]))
 }
 
 /// The Safe Harbor profile: (segment, field, component, strategy).
@@ -841,6 +845,20 @@ fn safe_harbor_rules() -> Vec<Rule> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shift_out_of_the_hl7_year_range_removes_the_value() {
+        assert_eq!(shift_date("99991231", -1).as_deref(), Some("99991230"));
+        assert_eq!(shift_date("99991231", 1), None);
+        assert_eq!(shift_date("00000101", -1), None);
+        assert_eq!(
+            shift_date("20240228120000", 2).as_deref(),
+            Some("20240301120000")
+        );
+        for days in [i64::MIN, i64::MAX] {
+            assert_eq!(shift_date("20240101", days), None);
+        }
+    }
     use vyna_hl7_parser::parse_message;
 
     fn sample() -> Message {

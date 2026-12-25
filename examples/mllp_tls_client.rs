@@ -91,7 +91,7 @@ fn create_test_message() -> Message {
     msh.fields.push(Field::from_value("RECEIVING_FAC"));
     msh.fields.push(Field::from_value(format!(
         "{}",
-        chrono::Utc::now().format("%Y%m%d%H%M%S")
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S")
     )));
     msh.fields.push(Field::from_value(""));
     msh.fields.push(Field::from_value("ADT^A01"));
@@ -105,7 +105,7 @@ fn create_test_message() -> Message {
     evn.fields.push(Field::from_value("A01"));
     evn.fields.push(Field::from_value(format!(
         "{}",
-        chrono::Utc::now().format("%Y%m%d%H%M%S")
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S")
     )));
     msg.segments.push(evn);
 

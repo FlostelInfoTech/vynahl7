@@ -4,8 +4,6 @@
 //! - Create an HL7 message
 //! - Connect to an MLLP server
 //! - Send the message and receive an ACK
-
-use chrono::Utc;
 use vyna_hl7_core::{
     Version, delimiters::Delimiters, field::Field, message::Message, segment::Segment,
 };
@@ -91,9 +89,12 @@ fn create_sample_message() -> Result<Message, Box<dyn std::error::Error>> {
     msh.set_field_value(4, "ClientFacility")?;
     msh.set_field_value(5, "ServerApp")?;
     msh.set_field_value(6, "ServerFacility")?;
-    msh.set_field_value(7, Utc::now().format("%Y%m%d%H%M%S").to_string())?;
+    msh.set_field_value(
+        7,
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S").to_string(),
+    )?;
     msh.set_field_value(9, "ADT^A01")?;
-    msh.set_field_value(10, format!("MSG{}", Utc::now().timestamp()))?;
+    msh.set_field_value(10, format!("MSG{}", jiff::Timestamp::now().as_second()))?;
     msh.set_field_value(11, "P")?;
     msh.set_field_value(12, Version::V2_5.as_str())?;
 

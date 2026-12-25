@@ -5,7 +5,7 @@
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::patient::Patient;
-use chrono::{NaiveDate, NaiveTime};
+use jiff::civil::{Date, Time};
 use vyna_hl7_core::Message;
 use vyna_hl7_terser::Terser;
 
@@ -682,6 +682,11 @@ impl PatientConverter {
     }
 }
 
+/// The value of two ASCII digits, as `jiff` takes months, days and hours.
+fn two_digits(digits: &[u8]) -> i8 {
+    digit_value(digits) as i8
+}
+
 /// Validate an HL7 date (`YYYYMMDD`) as a real calendar date.
 ///
 /// Shared by the converters in this module so digit-prefix checks alone
@@ -690,12 +695,12 @@ pub(crate) fn valid_hl7_date(ymd: &str) -> bool {
     let digits = ymd.as_bytes();
     digits.len() == 8
         && digits.iter().all(|b| b.is_ascii_digit())
-        && NaiveDate::from_ymd_opt(
-            digit_value(&digits[0..4]) as i32,
-            digit_value(&digits[4..6]),
-            digit_value(&digits[6..8]),
+        && Date::new(
+            digit_value(&digits[0..4]) as i16,
+            two_digits(&digits[4..6]),
+            two_digits(&digits[6..8]),
         )
-        .is_some()
+        .is_ok()
 }
 
 /// Validate an HL7 time (`HHMMSS`) as a real time of day.
@@ -703,12 +708,13 @@ pub(crate) fn valid_hl7_time(hms: &str) -> bool {
     let digits = hms.as_bytes();
     digits.len() == 6
         && digits.iter().all(|b| b.is_ascii_digit())
-        && NaiveTime::from_hms_opt(
-            digit_value(&digits[0..2]),
-            digit_value(&digits[2..4]),
-            digit_value(&digits[4..6]),
+        && Time::new(
+            two_digits(&digits[0..2]),
+            two_digits(&digits[2..4]),
+            two_digits(&digits[4..6]),
+            0,
         )
-        .is_some()
+        .is_ok()
 }
 
 /// Validate an HL7 year-month (`YYYYMM`): six digits with month 01-12.
@@ -724,8 +730,7 @@ pub(crate) fn valid_hl7_hour_min(hhmm: &str) -> bool {
     let digits = hhmm.as_bytes();
     digits.len() == 4
         && digits.iter().all(|b| b.is_ascii_digit())
-        && NaiveTime::from_hms_opt(digit_value(&digits[0..2]), digit_value(&digits[2..4]), 0)
-            .is_some()
+        && Time::new(two_digits(&digits[0..2]), two_digits(&digits[2..4]), 0, 0).is_ok()
 }
 
 /// Split an HL7 datetime into its digit stem and an optional zone.

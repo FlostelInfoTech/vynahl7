@@ -715,7 +715,7 @@ impl FtpTab {
             s.connecting = true;
             s.error = None;
             s.log_entries.push(LogEntry {
-                timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                 direction: Direction::Info,
                 message: format!(
                     "Connecting to {}:{} via {}...",
@@ -753,7 +753,7 @@ impl FtpTab {
                         s.file_list = files;
                         s.current_path = path;
                         s.log_entries.push(LogEntry {
-                            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                             direction: Direction::Connection,
                             message: "Connected successfully".to_string(),
                         });
@@ -764,7 +764,7 @@ impl FtpTab {
                         s.connecting = false;
                         s.error = Some(e.clone());
                         s.log_entries.push(LogEntry {
-                            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                             direction: Direction::Error,
                             message: format!("Connection failed: {}", e),
                         });
@@ -782,7 +782,7 @@ impl FtpTab {
         state.connected = false;
         state.file_list.clear();
         state.log_entries.push(LogEntry {
-            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
             direction: Direction::Info,
             message: "Disconnected".to_string(),
         });
@@ -863,7 +863,7 @@ impl FtpTab {
             s.transfer_in_progress = true;
             s.transfer_filename = Some(filename.clone());
             s.log_entries.push(LogEntry {
-                timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                 direction: Direction::Upload,
                 message: format!("Uploading {} ({} bytes)...", filename, content.len()),
             });
@@ -918,7 +918,7 @@ impl FtpTab {
                             s.file_list = f;
                         }
                         s.log_entries.push(LogEntry {
-                            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                             direction: Direction::Upload,
                             message: "Upload complete".to_string(),
                         });
@@ -929,7 +929,7 @@ impl FtpTab {
                         s.transfer_filename = None;
                         s.error = Some(e.clone());
                         s.log_entries.push(LogEntry {
-                            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                             direction: Direction::Error,
                             message: format!("Upload failed: {}", e),
                         });
@@ -956,7 +956,7 @@ impl FtpTab {
             s.transfer_in_progress = true;
             s.transfer_filename = Some(filename.clone());
             s.log_entries.push(LogEntry {
-                timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                 direction: Direction::Download,
                 message: format!("Downloading {}...", filename),
             });
@@ -989,7 +989,7 @@ impl FtpTab {
                         s.downloaded_content = Some(content.clone());
                         s.error = None;
                         s.log_entries.push(LogEntry {
-                            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                             direction: Direction::Download,
                             message: format!("Downloaded {} ({} bytes)", filename, content.len()),
                         });
@@ -1000,7 +1000,7 @@ impl FtpTab {
                         s.transfer_filename = None;
                         s.error = Some(e.clone());
                         s.log_entries.push(LogEntry {
-                            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                             direction: Direction::Error,
                             message: format!("Download failed: {}", e),
                         });
@@ -1023,7 +1023,7 @@ impl FtpTab {
             s.running = false;
             s.error = Some(SFTP_SERVER_UNSUPPORTED.to_string());
             s.log_entries.push(LogEntry {
-                timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                 direction: Direction::Error,
                 message: SFTP_SERVER_UNSUPPORTED.to_string(),
             });
@@ -1046,7 +1046,7 @@ impl FtpTab {
             s.starting = true;
             s.error = None;
             s.log_entries.push(LogEntry {
-                timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                 direction: Direction::Info,
                 message: format!("Starting {} server on port {}...", protocol.as_str(), port),
             });
@@ -1090,7 +1090,7 @@ impl FtpTab {
                     s.starting = false;
                     s.error = Some(e.clone());
                     s.log_entries.push(LogEntry {
-                        timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                        timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                         direction: Direction::Error,
                         message: format!("Server error: {}", e),
                     });
@@ -1106,7 +1106,7 @@ impl FtpTab {
         let mut state = self.server_state.lock().unwrap();
         state.running = false;
         state.log_entries.push(LogEntry {
-            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
             direction: Direction::Info,
             message: "Server stopped".to_string(),
         });
@@ -1416,7 +1416,7 @@ async fn run_ftp_server(
             format!("authentication required (user: {})", username)
         };
         s.log_entries.push(LogEntry {
-            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
             direction: Direction::Info,
             message: format!("FTP server started on {} ({})", addr, auth_msg),
         });
@@ -1622,8 +1622,8 @@ fn sftp_connect_and_list_sync(
         let is_dir = stat.is_dir();
         let size = stat.size.unwrap_or(0);
         let modified = stat.mtime.map(|t| {
-            chrono::DateTime::from_timestamp(t as i64, 0)
-                .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
+            jiff::Timestamp::from_second(t as i64)
+                .map(|dt| dt.strftime("%Y-%m-%d %H:%M").to_string())
                 .unwrap_or_default()
         });
 
@@ -1863,7 +1863,7 @@ async fn run_sftp_server(
         s.starting = false;
         s.running = true;
         s.log_entries.push(LogEntry {
-            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
             direction: Direction::Info,
             message: format!("SFTP server started on {}", addr),
         });
@@ -1913,7 +1913,7 @@ impl russh::server::Server for SftpServerHandler {
             s.connection_count += 1;
             let count = s.connection_count;
             s.log_entries.push(LogEntry {
-                timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                 direction: Direction::Connection,
                 message: format!("New connection (total: {})", count),
             });
@@ -1932,7 +1932,7 @@ impl russh::server::Server for SftpServerHandler {
     fn handle_session_error(&mut self, error: <Self::Handler as russh::server::Handler>::Error) {
         let mut s = self.state.lock().unwrap();
         s.log_entries.push(LogEntry {
-            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
             direction: Direction::Error,
             message: format!("Session error: {}", error),
         });
@@ -1968,7 +1968,7 @@ impl russh::server::Handler for SftpSessionHandler {
                 {
                     let mut s = state.lock().unwrap();
                     s.log_entries.push(LogEntry {
-                        timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                        timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                         direction: Direction::Info,
                         message: format!("User '{}' authenticated", user),
                     });
@@ -1979,7 +1979,7 @@ impl russh::server::Handler for SftpSessionHandler {
                 {
                     let mut s = state.lock().unwrap();
                     s.log_entries.push(LogEntry {
-                        timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                        timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                         direction: Direction::Error,
                         message: format!("Authentication failed for user '{}'", user),
                     });
@@ -2003,7 +2003,7 @@ impl russh::server::Handler for SftpSessionHandler {
             {
                 let mut s = state.lock().unwrap();
                 s.log_entries.push(LogEntry {
-                    timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                    timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                     direction: Direction::Info,
                     message: "Session channel opened".to_string(),
                 });
@@ -2032,7 +2032,7 @@ impl russh::server::Handler for SftpSessionHandler {
             {
                 let mut s = state.lock().unwrap();
                 s.log_entries.push(LogEntry {
-                    timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                    timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                     direction: Direction::Error,
                     message: format!("Subsystem '{}' rejected: SFTP server not implemented", name),
                 });
@@ -2073,7 +2073,7 @@ impl russh::server::Handler for SftpSessionHandler {
 fn record_unsupported_channel_data(state: &Mutex<ServerState>, data_len: usize) {
     let mut s = state.lock().unwrap();
     s.log_entries.push(LogEntry {
-        timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+        timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
         direction: Direction::Info,
         message: format!(
             "Discarded {} channel bytes: SFTP server not implemented",

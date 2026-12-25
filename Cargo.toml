@@ -39,7 +39,7 @@ name = "e2e_benchmark"
 required-features = ["testing"]
 
 [dev-dependencies]
-chrono.workspace = true
+jiff.workspace = true
 tokio.workspace = true
 criterion.workspace = true
 vyna-hl7-transform = { workspace = true, features = ["serde"] }
@@ -112,8 +112,8 @@ serde-saphyr = "3.1"
 regex = "1.12"
 
 # Date/Time handling
-chrono = "0.4"
-jiff = "1.1"
+# js: the clock on wasm32-unknown-unknown; no effect on other targets
+jiff = { version = "1.1", features = ["js"] }
 
 # Hashing (de-identification)
 hmac = "0.13"

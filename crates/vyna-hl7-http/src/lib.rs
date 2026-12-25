@@ -117,6 +117,13 @@ pub use client::{AuthConfig, HttpClient};
 pub use error::{Error, Result};
 pub use server::{HttpServer, MessageHandler};
 
+/// A `Date` header value (RFC 9110: `Thu, 25 Dec 2026 01:38:15 GMT`).
+pub(crate) fn http_date(at: jiff::Timestamp) -> String {
+    jiff::fmt::rfc2822::DateTimePrinter::new()
+        .timestamp_to_rfc9110_string(&at)
+        .expect("the current time has a four-digit year")
+}
+
 /// Content type for HL7 v2.x messages in pipe-delimited (ER7) format
 ///
 /// This is the standard content type defined in the HAPI specification
@@ -156,6 +163,12 @@ pub(crate) fn decode_body(body: &[u8], content_type: &str) -> vyna_hl7_core::err
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn http_date_is_the_rfc_9110_form() {
+        let at = jiff::Timestamp::from_second(784_111_777).unwrap();
+        assert_eq!(http_date(at), "Sun, 06 Nov 1994 08:49:37 GMT");
+    }
 
     #[test]
     fn test_content_type_constants() {

@@ -1,5 +1,25 @@
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** dates and times are types of `jiff` 1, not of `chrono`, which is no longer maintained (RUSTSEC-2026-0543). This concerns the date fields of `z_segment!`, `creation_datetime` of the batch and file headers, `Hl7Date`, `Hl7Time`, `Hl7DateTime` and the functions of `vyna_hl7_core::types`:
+
+  | Before (`chrono`) | Now (`jiff`) |
+  |---|---|
+  | `NaiveDate` | `civil::Date` |
+  | `NaiveTime` | `civil::Time` |
+  | `NaiveDateTime` | `civil::DateTime` |
+  | `DateTime<Utc>` | `Timestamp` |
+
+- **Breaking:** `Hl7DateTime::to_utc` returns an `Option`. An instant ends on 9999-12-30, so `99991231` ("no end date") has none. A `Timestamp` field of `z_segment!` refuses this value; `civil::DateTime` and `civil::Date` hold it
+- Webhook and FHIR `Bundle` timestamps end in `Z`, not `+00:00`
+
+### Fixed
+
+- `format_datetime` refuses a second of 60, like `format_date` and the parser
+- A de-identified date that is shifted past the year 9999 or before 0000 is removed. It was written as `+100000101`, which is not an HL7 date
+- The HTTP `Date` header has the form RFC 9110 asks for, with `GMT` and not `+0000`
+
 ## [0.12.0] - 2026-12-23
 
 ### Added

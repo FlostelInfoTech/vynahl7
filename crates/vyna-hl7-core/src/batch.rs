@@ -38,16 +38,16 @@ use crate::{
     message::Message,
     segment::Segment,
 };
-use chrono::{NaiveDateTime, Timelike};
+use jiff::civil::DateTime;
 
 /// Format a creation datetime for a BHS-7/FHS-7 field.
 ///
 /// Whole seconds encode bare (`YYYYMMDDHHMMSS`); a non-zero
 /// nanosecond part re-encodes as a trimmed `.S+` fraction so parsed
 /// fractions round-trip instead of being silently dropped.
-fn format_creation_datetime(dt: &NaiveDateTime) -> String {
+fn format_creation_datetime(dt: &DateTime) -> String {
     let base = crate::types::format_timestamp(dt);
-    let nanos = dt.nanosecond();
+    let nanos = dt.subsec_nanosecond();
     if nanos == 0 {
         return base;
     }
@@ -77,7 +77,7 @@ pub struct FileHeader {
     /// FHS-6: File receiving facility
     pub receiving_facility: Option<String>,
     /// FHS-7: File creation date/time
-    pub creation_datetime: Option<NaiveDateTime>,
+    pub creation_datetime: Option<DateTime>,
     /// FHS-8: File security
     pub security: Option<String>,
     /// FHS-9: File name/ID
@@ -214,7 +214,7 @@ pub struct BatchHeader {
     /// BHS-6: Batch receiving facility
     pub receiving_facility: Option<String>,
     /// BHS-7: Batch creation date/time
-    pub creation_datetime: Option<NaiveDateTime>,
+    pub creation_datetime: Option<DateTime>,
     /// BHS-8: Batch security
     pub security: Option<String>,
     /// BHS-9: Batch name/ID/type

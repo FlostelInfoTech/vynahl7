@@ -5,8 +5,6 @@
 //! - Set fields using the builder pattern
 //! - Use the Terser API to set values
 //! - Generate an ACK message
-
-use chrono::Utc;
 use vyna_hl7_core::{
     Version, delimiters::Delimiters, field::Field, message::Message, segment::Segment,
 };
@@ -29,7 +27,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     msh.set_field_value(4, "SendingFac")?; // MSH-4
     msh.set_field_value(5, "ReceivingApp")?; // MSH-5
     msh.set_field_value(6, "ReceivingFac")?; // MSH-6
-    msh.set_field_value(7, Utc::now().format("%Y%m%d%H%M%S").to_string())?; // MSH-7
+    msh.set_field_value(
+        7,
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S").to_string(),
+    )?; // MSH-7
     msh.set_field_value(9, "ORU^R01")?; // MSH-9 (message type)
     msh.set_field_value(10, "MSG12345")?; // MSH-10 (message control ID)
     msh.set_field_value(11, "P")?; // MSH-11 (processing ID)
@@ -57,7 +58,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut obr = Segment::new("OBR");
     obr.set_field_value(1, "1")?; // Set ID
     obr.set_field_value(4, "CBC^Complete Blood Count^LN")?; // Universal Service ID
-    obr.set_field_value(7, Utc::now().format("%Y%m%d%H%M%S").to_string())?; // Observation Date/Time
+    obr.set_field_value(
+        7,
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S").to_string(),
+    )?; // Observation Date/Time
 
     message.add_segment(obr);
     println!("✓ OBR segment created\n");
@@ -143,9 +147,12 @@ fn create_ack(
         msh.set_field_value(6, send_fac)?;
     }
 
-    msh.set_field_value(7, Utc::now().format("%Y%m%d%H%M%S").to_string())?;
+    msh.set_field_value(
+        7,
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S").to_string(),
+    )?;
     msh.set_field_value(9, "ACK")?;
-    msh.set_field_value(10, format!("ACK{}", Utc::now().timestamp()))?;
+    msh.set_field_value(10, format!("ACK{}", jiff::Timestamp::now().as_second()))?;
     msh.set_field_value(11, "P")?;
     if let Some(version) = original.get_version() {
         msh.set_field_value(12, version.as_str())?;

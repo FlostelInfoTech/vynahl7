@@ -28,7 +28,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 # Date/Time
-chrono.workspace = true
+jiff.workspace = true
 
 # Optional: Better panic messages in wasm
 console_error_panic_hook = { version = "0.1", optional = true }

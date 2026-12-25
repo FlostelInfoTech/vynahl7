@@ -665,7 +665,10 @@ pub(crate) async fn handle_message(
         .parse()
         .unwrap(),
     );
-    response_headers.insert("date", chrono::Utc::now().to_rfc2822().parse().unwrap());
+    response_headers.insert(
+        "date",
+        crate::http_date(jiff::Timestamp::now()).parse().unwrap(),
+    );
 
     // Return response
     Ok((StatusCode::OK, response_headers, response_body))

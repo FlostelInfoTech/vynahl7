@@ -157,7 +157,7 @@ fn custom_rule_validation(message: &Message) {
             if dob.len() >= 4
                 && let Ok(year) = dob[0..4].parse::<i32>()
             {
-                let current_year = 2025; // Could use chrono for actual current year
+                let current_year = 2025; // Could use jiff for actual current year
                 return year >= current_year - 150 && year <= current_year;
             }
         }

@@ -266,7 +266,7 @@ cargo test -p vyna-hl7-fhir -- --nocapture
 - vyna-hl7-parser: HL7 message parser
 - vyna-hl7-terser: Path-based field access
 - serde/serde_json: JSON serialization
-- chrono: Date/time handling
+- jiff: Date/time handling
 - thiserror: Error handling
 
 ## References

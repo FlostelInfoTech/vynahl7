@@ -190,15 +190,15 @@ The following field types are supported out of the box:
 - `bool` - Boolean flags (true/false)
 - `Option<bool>` - Optional boolean flags
 
-### Date/Time Types (via chrono)
-- `NaiveDateTime` - Timestamp without timezone
-- `Option<NaiveDateTime>` - Optional timestamp
-- `NaiveDate` - Date only (no time component)
-- `Option<NaiveDate>` - Optional date
-- `NaiveTime` - Time only (no date component)
-- `Option<NaiveTime>` - Optional time
-- `DateTime<Utc>` - UTC timestamp (timezone-aware)
-- `Option<DateTime<Utc>>` - Optional UTC timestamp
+### Date/Time Types (via jiff)
+- `DateTime` - Timestamp without timezone
+- `Option<DateTime>` - Optional timestamp
+- `Date` - Date only (no time component)
+- `Option<Date>` - Optional date
+- `Time` - Time only (no date component)
+- `Option<Time>` - Optional time
+- `Timestamp` - UTC timestamp (timezone-aware)
+- `Option<Timestamp>` - Optional UTC timestamp
 
 ### Repeating Fields (Vec<T>)
 
@@ -475,29 +475,30 @@ Boolean fields support multiple HL7 conventions when parsing:
 
 Date/time fields use standard HL7 formats:
 
-**NaiveDateTime** (YYYYMMDDHHMMSS):
+**DateTime** (YYYYMMDDHHMMSS):
 - **Parsing**: `"20250119143000"` → Jan 19, 2025 14:30:00
 - **Serialization**: `20250119143000`
 
-**NaiveDate** (YYYYMMDD, YYYYMM, or YYYY):
+**Date** (YYYYMMDD, YYYYMM, or YYYY):
 - **Parsing**: `"20250119"` → Jan 19, 2025
 - **Parsing**: `"202501"` → Jan 1, 2025 (defaults to first day of month)
 - **Parsing**: `"2025"` → Jan 1, 2025 (defaults to first day of year)
 - **Serialization**: Always `YYYYMMDD` format
 
-**NaiveTime** (HHMMSS or HHMM):
+**Time** (HHMMSS or HHMM):
 - **Parsing**: `"143000"` → 14:30:00
 - **Parsing**: `"1430"` → 14:30:00 (defaults seconds to 00)
 - **Serialization**: Always `HHMMSS` format
 
-**DateTime<Utc>** (YYYYMMDDHHMMSS):
+**Timestamp** (YYYYMMDDHHMMSS):
 - **Parsing**: `"20250119143000"` → 2025-01-19 14:30:00 UTC
 - **Serialization**: `20250119143000` (in UTC)
+- The last instant is on 9999-12-30, so `99991231` ("no end date") is an error; use `DateTime` or `Date` for such a field
 
 Example with different types:
 
 ```rust
-use chrono::{NaiveDateTime, NaiveDate, NaiveTime, DateTime, Utc};
+use jiff::{Timestamp, ToSpan, civil::{Date, DateTime, Time, date, time}};
 
 z_segment! {
     ZMX,
@@ -510,19 +511,16 @@ z_segment! {
         5 => amount: Option<f64>,             // Optional decimal
         6 => is_active: bool,                 // Required boolean
         7 => verified: Option<bool>,          // Optional boolean
-        8 => created_at: NaiveDateTime,       // Required timestamp
-        9 => birth_date: NaiveDate,           // Required date
-        10 => appointment_time: NaiveTime,    // Required time
-        11 => last_updated: DateTime<Utc>,    // Required UTC timestamp
-        12 => discharged_at: Option<NaiveDateTime>, // Optional timestamp
+        8 => created_at: DateTime,            // Required timestamp
+        9 => birth_date: Date,                // Required date
+        10 => appointment_time: Time,         // Required time
+        11 => last_updated: Timestamp,        // Required UTC timestamp
+        12 => discharged_at: Option<DateTime>, // Optional timestamp
         13 => notes: Option<String>,          // Optional text
     }
 }
 
-let created = NaiveDate::from_ymd_opt(2025, 1, 19)
-    .unwrap()
-    .and_hms_opt(14, 30, 0)
-    .unwrap();
+let created = date(2025, 1, 19).at(14, 30, 0, 0);
 
 let zmx = ZMX::builder()
     .id("MX001")
@@ -533,10 +531,10 @@ let zmx = ZMX::builder()
     .is_active(true)                           // Boolean
     .verified(false)                           // Optional boolean
     .created_at(created)                       // DateTime
-    .birth_date(NaiveDate::from_ymd_opt(1980, 6, 15).unwrap())  // Date
-    .appointment_time(NaiveTime::from_hms_opt(10, 30, 0).unwrap()) // Time
-    .last_updated(Utc::now())                  // UTC timestamp
-    .discharged_at(created + chrono::Duration::days(3)) // Optional DateTime (3 days later)
+    .birth_date(date(1980, 6, 15))             // Date
+    .appointment_time(time(10, 30, 0, 0))      // Time
+    .last_updated(Timestamp::now())            // UTC timestamp
+    .discharged_at(created + 3.days())         // Optional DateTime (3 days later)
     .notes("Sample notes")                     // Optional string
     .build()?;
 ```
@@ -612,7 +610,7 @@ See the `examples/` directory for complete working examples:
 - `zcu_customer_segment.rs` - Validation and error handling
 - `message_manipulation.rs` - Comprehensive message operations
 - `field_types.rs` - Demonstrating primitive field types (String, u32, i32, i64, f64, bool)
-- `datetime_fields.rs` - Demonstrating date/time field types (NaiveDateTime, NaiveDate, NaiveTime, DateTime<Utc>)
+- `datetime_fields.rs` - Demonstrating date/time field types (DateTime, Date, Time, Timestamp)
 - `repeating_fields.rs` - Demonstrating repeating fields (Vec<String>, Vec<u32>, Vec<i32>, Vec<i64>, Vec<f64>, Vec<bool>)
 - `component_fields.rs` - Demonstrating component fields using tuple types ((String, String), (String, String, String), etc.)
 - `repeating_components.rs` - Demonstrating repeating component fields (Vec<Tuple> combining ~ and ^ separators)

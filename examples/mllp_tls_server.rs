@@ -147,7 +147,7 @@ fn create_ack(msg: &Message) -> Message {
     // Timestamp
     msh.fields.push(Field::from_value(format!(
         "{}",
-        chrono::Utc::now().format("%Y%m%d%H%M%S")
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S")
     )));
 
     // Security

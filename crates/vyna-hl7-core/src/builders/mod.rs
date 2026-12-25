@@ -33,7 +33,6 @@ use crate::{
     segment::Segment,
     types::format_timestamp,
 };
-use chrono::{Local, Utc};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Base message builder with common functionality
@@ -127,9 +126,9 @@ impl MessageBuilder {
     /// one message never mixes the two.
     pub(crate) fn now_timestamp(&self) -> String {
         if self.utc_timestamps {
-            format_timestamp(&Utc::now().naive_utc())
+            format_timestamp(&jiff::tz::TimeZone::UTC.to_datetime(jiff::Timestamp::now()))
         } else {
-            format_timestamp(&Local::now().naive_local())
+            format_timestamp(&jiff::ZonedDateTime::now().datetime())
         }
     }
 

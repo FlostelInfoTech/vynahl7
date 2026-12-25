@@ -14,7 +14,7 @@ description = "HL7 v2.x batch file building, lenient intake parsing, and file-dr
 
 [features]
 default = []
-ftp = ["dep:suppaftp", "dep:jiff"]
+ftp = ["dep:suppaftp"]
 sftp = ["dep:russh", "dep:russh-sftp"]
 testing = []
 
@@ -22,9 +22,8 @@ testing = []
 vyna-hl7-core.workspace = true
 vyna-hl7-parser.workspace = true
 thiserror.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 tokio.workspace = true
-jiff = { workspace = true, optional = true }
 suppaftp = { workspace = true, optional = true }
 russh = { workspace = true, optional = true }
 russh-sftp = { workspace = true, optional = true }

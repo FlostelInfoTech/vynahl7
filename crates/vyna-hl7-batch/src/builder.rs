@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use vyna_hl7_core::Message;
 use vyna_hl7_core::batch::{Batch, BatchHeader, BatchTrailer, File, FileHeader, FileTrailer};
 
@@ -12,9 +12,9 @@ static CONTROL_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// process-wide sequence (monotonic, never wraps in practice).
 fn generate_control_id(prefix: char) -> String {
     let seq = CONTROL_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let now = chrono::Local::now().naive_local();
+    let now = jiff::ZonedDateTime::now().datetime();
     let pid = std::process::id();
-    format!("{}{}-{pid}-{seq}", prefix, now.format("%Y%m%d%H%M%S"))
+    format!("{}{}-{pid}-{seq}", prefix, now.strftime("%Y%m%d%H%M%S"))
 }
 
 /// Wrap messages in `FHS`/`BHS`/`BTS`/`FTS` envelopes.
@@ -44,7 +44,7 @@ pub struct BatchFileBuilder {
     sending_facility: Option<String>,
     receiving_application: Option<String>,
     receiving_facility: Option<String>,
-    datetime: Option<NaiveDateTime>,
+    datetime: Option<DateTime>,
     file_control_id: Option<String>,
     batch_control_id: Option<String>,
     file_name: Option<String>,
@@ -84,7 +84,7 @@ impl BatchFileBuilder {
     }
 
     /// FHS-7 / BHS-7. Defaults to the current local time.
-    pub fn datetime(mut self, value: NaiveDateTime) -> Self {
+    pub fn datetime(mut self, value: DateTime) -> Self {
         self.datetime = Some(value);
         self
     }
@@ -132,9 +132,9 @@ impl BatchFileBuilder {
         self
     }
 
-    fn datetime_or_now(&self) -> NaiveDateTime {
+    fn datetime_or_now(&self) -> DateTime {
         self.datetime
-            .unwrap_or_else(|| chrono::Local::now().naive_local())
+            .unwrap_or_else(|| jiff::ZonedDateTime::now().datetime())
     }
 
     fn file_header(&self) -> FileHeader {

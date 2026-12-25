@@ -61,7 +61,7 @@ impl BundleBuilder {
 
     /// Stamp the bundle with the current UTC time.
     pub fn timestamp_now(mut self) -> Self {
-        self.bundle.timestamp = Some(chrono::Utc::now().to_rfc3339());
+        self.bundle.timestamp = Some(jiff::Timestamp::now().to_string());
         self
     }
 

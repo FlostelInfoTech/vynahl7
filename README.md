@@ -704,7 +704,7 @@ message.add_custom_segment(new_zpv);
 - Type-safe segment definitions with compile-time validation
 - Fluent builder API for ergonomic segment creation
 - Custom validation hooks for business rules
-- Support for primitive types, DateTime (chrono), Option<T>, Vec<T> (repeating fields), tuple types (components), and Vec<Tuple> (repeating components)
+- Support for primitive types, dates and times (jiff), Option<T>, Vec<T> (repeating fields), tuple types (components), and Vec<Tuple> (repeating components)
 - Zero overhead for standard HL7 segments
 
 See [vyna-hl7-custom/README.md](crates/vyna-hl7-custom/README.md) for complete documentation and examples.

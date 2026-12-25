@@ -14,14 +14,14 @@ description = "Core data structures and traits for HL7 v2.x message handling"
 
 [dependencies]
 thiserror.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 encoding_rs.workspace = true
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
 [features]
 default = []
-serde = ["dep:serde", "dep:serde_json", "chrono/serde"]
+serde = ["dep:serde", "dep:serde_json", "jiff/serde"]
 
 [dev-dependencies]
 proptest.workspace = true

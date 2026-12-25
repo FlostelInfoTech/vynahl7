@@ -786,11 +786,10 @@ pub(crate) fn rich_base(
 mod timestamp_zone_tests {
     use super::*;
     use crate::Version;
-    use chrono::Utc;
 
     /// `MSH-7` and `EVN-2` are the only two timestamps this library mints
-    /// itself, and they were minted from `chrono::Local` while every other
-    /// timestamp in every message is rendered from a `DateTime<Utc>`.
+    /// itself, and they were minted from local time while every other
+    /// timestamp in every message is rendered in UTC.
     ///
     /// An HL7 timestamp with no offset suffix carries no zone, so a receiver
     /// has nothing on the wire that says which of the two rules applies to
@@ -801,7 +800,7 @@ mod timestamp_zone_tests {
     /// `MSH-7` was wrong by the host's offset.
     ///
     /// ⚠️ **This guard only discriminates on a host whose local time is not
-    /// UTC.** On a UTC machine — which CI is — `Local` and `Utc` agree and
+    /// UTC.** On a UTC machine — which CI is — local time and UTC agree and
     /// the assertion is vacuous. It is kept because every developer machine
     /// and every deployment this product targets IS offset, so the guard
     /// fires exactly where the defect is reachable. A guard that is vacuous
@@ -810,7 +809,7 @@ mod timestamp_zone_tests {
     #[test]
     fn the_timestamps_this_library_mints_itself_are_utc() {
         let builder = rich_base(Version::V2_5, "ADT", "A01");
-        let now = Utc::now().naive_utc();
+        let now = jiff::tz::TimeZone::UTC.to_datetime(jiff::Timestamp::now());
 
         let msh = builder
             .create_msh("APP", "FAC", "RAPP", "RFAC", "CTRL1", "P")
@@ -833,9 +832,9 @@ mod timestamp_zone_tests {
         // Both minted from the same clock a moment ago, so a whole minute of
         // slack is generous and an offset of hours cannot hide inside it.
         for (name, rendered) in [("MSH-7", &msh7), ("EVN-2", &evn2)] {
-            let parsed = chrono::NaiveDateTime::parse_from_str(rendered, "%Y%m%d%H%M%S")
+            let parsed = jiff::civil::DateTime::strptime("%Y%m%d%H%M%S", rendered)
                 .unwrap_or_else(|e| panic!("{name} must be YYYYMMDDHHMMSS, got {rendered}: {e}"));
-            let drift = (parsed - now).num_seconds().abs();
+            let drift = parsed.duration_since(now).as_secs().abs();
             assert!(
                 drift < 60,
                 "{name} must be UTC, like every other timestamp in the message. \
