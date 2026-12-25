@@ -19,7 +19,7 @@ autobenches = false
 [dependencies]
 vyna-hl7-core.workspace = true
 thiserror.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

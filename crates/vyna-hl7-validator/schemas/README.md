@@ -31,7 +31,47 @@ including ADT_A28/A31/A34/A40, MFN, SIU, pharmacy, and laboratory;
 v2.2 skips 20, still lacking SIU, pharmacy, laboratory, VXU, PPR, and
 OMP); the loader falls back to v2.3 for those keys.
 
+The v2.5, v2.6, v2.7 and v2.8 files were compared with the attribute,
+component and message structure tables of the standard in 2026-12
+(<https://www.hl7.eu/HL7v2x/v251/std251/ch03.html> and its siblings for
+v2.6 to v2.8). Data types, usage, repetition, tables and
+lengths agree with them.
+
+The v2.1 to v2.4 files were compared with the HL7 Comprehensive Database
+that HL7 Europe publishes: segments
+(<https://www.hl7.eu/HL7v2x/v23/hl7v23segmPID.htm>), data types
+(`hl7v23typCX.htm`), events with their message structures
+(`hl7v23eventA17.htm`) and tables (`hl7v23tab0001.htm`), the same names
+for each version. For v2.3 and v2.4 the differences were checked against
+the text too (<https://www.hl7.eu/HL7v2x/v23/std23/ch3.htm>); where the
+two differ, the text counts. The chapters of v2.1 and v2.2 are not
+online, so those two rest on the database alone. The v2_3 files serve
+v2.3 and v2.3.1 and allow what either allows. Do not run `scripts/generate_schemas.py` over these files: it
+holds the older values.
+
+From v2.7 on, most fields and components have no maximum length, only a
+conformance length (the length a receiver must be able to keep). Such a
+field has no `max_length` here.
+
+Table 0396 (coding systems) in `src/vocabulary.rs` is the current one of
+HL7 (<https://terminology.hl7.org/CodeSystem-v2-0396.html>), as the
+standard asks for. All other tables are those of the published versions.
+
 ## Deliberate deviations from the standard text
+
+- OBX-2 (Value Type) has `max_length: 3` in every version. The v2.5
+  table says 2, but the codes of its own table 0125 have up to three
+  characters (`CWE`, `XPN`).
+
+- Composite fields of v2.1 to v2.3 have a `max_length` of at least 250,
+  the length of v2.4 and v2.5. The older lengths (60 for a CE) do not
+  hold a code, its text and its system with an alternate.
+
+- v2.1: PID-10, PID-17, OBR-11 and OBR-15 name no table. Their v2.1
+  codes (`C` for Caucasian) mean other things or nothing in later
+  versions, and the registry has one list for all versions.
+
+- v2.1: DG1 may repeat in ADT messages, although the database has it once.
 
 - MSG-3 (Message Structure, MSH-9-3) and CX-5 (Identifier Type Code,
   e.g. PID-3-5) are `required: false` everywhere, although the v2.6+

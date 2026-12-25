@@ -1,6 +1,6 @@
 # Software Design Specification — VynaHL7
 
-Companion to the [requirements](requirements.md). Covers the 0.12.0
+Companion to the [requirements](requirements.md). Covers the 0.13.0
 workspace: 23 crates, Rust edition 2024, `rust-version` 1.99.
 
 ## 1. Crate catalog and dependency direction
@@ -89,8 +89,10 @@ including MSH-12 drift):
    selected by MSH-9; honest fallback to structure-only validation
    when no schema exists.
 2. **Datatype** — format checks per the schema's declared types.
-3. **Vocabulary** — HL7-defined tables from the registry; user-defined
-   tables stay unregistered under the `USER_TABLES` allowlist, and a
+3. **Vocabulary** — tables from the registry. HL7's own are enforced;
+   for a user-defined one (`Hl7Table::user_defined`, as HL7 types it) HL7
+   only suggests values, so another code is a warning. User-defined
+   tables without values stay unregistered under the `USER_TABLES` allowlist, and a
    coverage test fails if any schema-referenced table is neither
    registered nor allowlisted. Empty means absent at every level.
 4. **Rules engine** — declarative/cross-field business rules with
@@ -107,6 +109,11 @@ Fluent per-trigger builders (`AdtBuilder::a01`, `BarP01Builder`,
 
 - Composite inputs go through `Field::from_delimited` (structure);
   literal values through `Field::from_value` (delimiters escaped).
+- Applications, facilities and the identifiers, locations and phone
+  numbers of the rich builders split at `^` only: `LAB^1.2.3^ISO` has
+  three components, and the `&` of `R&D` is text.
+- Segments come in the order of the message structure, and one without
+  data is left out.
 - OBX-5 takes the shape of OBX-2: coded/composite types split,
   `ST`/`TX`/`FT` stay literal.
 - Free-text fields (NTE, descriptions) and the parts of a person's name
@@ -150,7 +157,10 @@ the shorter header. MSH-9 structure stays per-builder opt-in via
   ServiceRequest, Specimen; 4 reverse: Patient, Observation, Encounter,
   Practitioner) with Bundle assembly. A value that has no FHIR type of
   its own becomes text (`valueString`) or an error; it is never dropped
-  or cut. A status is `final` only if the sender said so.
+  or cut. A status is `final` only if the sender said so. Addresses of
+  coding systems and assigning authorities come from
+  `converters::coding_systems` (HL7's registry) and
+  `converters::identifiers`; both take the addresses of a site.
 - **XML**: direct ER7 ↔ XML transcoding functions.
 - **convert**: schema-driven cross-version conversion reporting a
   `ConversionReport`.
@@ -183,8 +193,12 @@ the shorter header. MSH-9 structure stays per-builder opt-in via
 - 2026-10: `from_delimited`/`from_value` split. Rationale: one
   constructor cannot serve structure and literal text; wire corruption
   from conflating them was found and fixed.
-- 2026-10: User-defined tables stay unregistered (`USER_TABLES`) with a
-  coverage test, rather than enforcing example values. Registered
-  HL7-defined tables (e.g. 0088, 0292) are enforced as specified.
+- 2026-12: A code outside a user-defined table warns, also in strict
+  mode (`ValidationContext::user_table_value`). Rationale: HL7 lets a
+  site add its own, and refusing `ICU` as a hospital service refused
+  HL7's own examples. Tables without values stay unregistered
+  (`USER_TABLES`) with a coverage test. Registered
+  HL7-defined tables are enforced as specified; 0292 (vaccines) only for
+  a code that names no other coding system.
 - Pre-fork: see [RFCs](rfcs/) (e.g. 0001 Z-segment framework) for
   earlier design records.

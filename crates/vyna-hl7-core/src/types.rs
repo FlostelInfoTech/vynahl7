@@ -4,7 +4,7 @@
 //! These types provide semantic meaning to field values.
 
 use crate::error::Error;
-use chrono::{NaiveDate, NaiveDateTime};
+use jiff::civil::{Date, DateTime, Time};
 use std::str::FromStr;
 
 /// HL7 data type enum
@@ -236,7 +236,7 @@ impl FromStr for DataType {
 }
 
 /// Parse HL7 date (DT) format: YYYYMMDD or YYYY or YYYYMM
-pub fn parse_date(s: &str) -> Option<NaiveDate> {
+pub fn parse_date(s: &str) -> Option<Date> {
     // Bare digits only: a sign is never part of a date ("+024" must
     // not parse as year 24), mirroring parse_timestamp.
     if !s.bytes().all(|b| b.is_ascii_digit()) {
@@ -245,35 +245,35 @@ pub fn parse_date(s: &str) -> Option<NaiveDate> {
     match s.len() {
         4 => {
             // YYYY
-            let year = s.parse::<i32>().ok()?;
-            NaiveDate::from_ymd_opt(year, 1, 1)
+            let year = s.parse::<i16>().ok()?;
+            Date::new(year, 1, 1).ok()
         }
         6 => {
             // YYYYMM (.get: non-ASCII input yields None, never panics)
-            let year = s.get(0..4)?.parse::<i32>().ok()?;
-            let month = s.get(4..6)?.parse::<u32>().ok()?;
-            NaiveDate::from_ymd_opt(year, month, 1)
+            let year = s.get(0..4)?.parse::<i16>().ok()?;
+            let month = s.get(4..6)?.parse::<i8>().ok()?;
+            Date::new(year, month, 1).ok()
         }
         8 => {
             // YYYYMMDD (.get: non-ASCII input yields None, never panics)
-            let year = s.get(0..4)?.parse::<i32>().ok()?;
-            let month = s.get(4..6)?.parse::<u32>().ok()?;
-            let day = s.get(6..8)?.parse::<u32>().ok()?;
-            NaiveDate::from_ymd_opt(year, month, day)
+            let year = s.get(0..4)?.parse::<i16>().ok()?;
+            let month = s.get(4..6)?.parse::<i8>().ok()?;
+            let day = s.get(6..8)?.parse::<i8>().ok()?;
+            Date::new(year, month, day).ok()
         }
         _ => None,
     }
 }
 
-/// Parse HL7 timestamp (TS/DTM) into a naive local datetime.
+/// Parse HL7 timestamp (TS/DTM) into a civil datetime (no zone).
 ///
 /// Accepted grammar: 8, 10, 12, or 14 digits (`YYYYMMDD[HH[MM[SS]]]`)
 /// with an optional fractional-seconds suffix (`.S...`, folded into
 /// nanoseconds). Values carrying a UTC offset (`+/-ZZZZ`) are refused
-/// (`None`): a `NaiveDateTime` cannot represent an offset, and silently
+/// (`None`): a civil `DateTime` cannot represent an offset, and silently
 /// dropping one shifts the instant by hours. For offset-carrying
 /// values, use [`Hl7DateTime`](crate::datetime::Hl7DateTime) instead.
-pub fn parse_timestamp(s: &str) -> Option<NaiveDateTime> {
+pub fn parse_timestamp(s: &str) -> Option<DateTime> {
     // A sign character can only start an offset suffix, which this
     // return type cannot represent.
     if s.contains(['+', '-']) {
@@ -296,7 +296,7 @@ pub fn parse_timestamp(s: &str) -> Option<NaiveDateTime> {
             }
             // ASCII-only, so byte slicing is a char boundary.
             let head = &frac[..frac.len().min(9)];
-            let mut nanos = head.parse::<u32>().ok()?;
+            let mut nanos = head.parse::<i32>().ok()?;
             for _ in head.len()..9 {
                 nanos *= 10;
             }
@@ -304,41 +304,44 @@ pub fn parse_timestamp(s: &str) -> Option<NaiveDateTime> {
         }
     };
 
-    let year = digits.get(0..4)?.parse::<i32>().ok()?;
-    let month = digits.get(4..6)?.parse::<u32>().ok()?;
-    let day = digits.get(6..8)?.parse::<u32>().ok()?;
+    let year = digits.get(0..4)?.parse::<i16>().ok()?;
+    let month = digits.get(4..6)?.parse::<i8>().ok()?;
+    let day = digits.get(6..8)?.parse::<i8>().ok()?;
 
     let (hour, minute, second) = match digits.len() {
         14 => (
-            digits.get(8..10)?.parse::<u32>().ok()?,
-            digits.get(10..12)?.parse::<u32>().ok()?,
-            digits.get(12..14)?.parse::<u32>().ok()?,
+            digits.get(8..10)?.parse::<i8>().ok()?,
+            digits.get(10..12)?.parse::<i8>().ok()?,
+            digits.get(12..14)?.parse::<i8>().ok()?,
         ),
         12 => (
-            digits.get(8..10)?.parse::<u32>().ok()?,
-            digits.get(10..12)?.parse::<u32>().ok()?,
+            digits.get(8..10)?.parse::<i8>().ok()?,
+            digits.get(10..12)?.parse::<i8>().ok()?,
             0,
         ),
-        10 => (digits.get(8..10)?.parse::<u32>().ok()?, 0, 0),
+        10 => (digits.get(8..10)?.parse::<i8>().ok()?, 0, 0),
         _ => (0, 0, 0),
     };
 
-    NaiveDate::from_ymd_opt(year, month, day)?.and_hms_nano_opt(hour, minute, second, nanos)
+    let date = Date::new(year, month, day).ok()?;
+    let time = Time::new(hour, minute, second, nanos).ok()?;
+    Some(date.to_datetime(time))
 }
 
 /// Format a date to HL7 DT format (YYYYMMDD)
-pub fn format_date(date: &NaiveDate) -> String {
-    date.format("%Y%m%d").to_string()
+pub fn format_date(date: &Date) -> String {
+    date.strftime("%Y%m%d").to_string()
 }
 
 /// Format a timestamp to HL7 TS format (YYYYMMDDHHMMSS)
-pub fn format_timestamp(dt: &NaiveDateTime) -> String {
-    dt.format("%Y%m%d%H%M%S").to_string()
+pub fn format_timestamp(dt: &DateTime) -> String {
+    dt.strftime("%Y%m%d%H%M%S").to_string()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::civil::date;
 
     #[test]
     fn test_data_type_string() {
@@ -355,33 +358,30 @@ mod tests {
 
     #[test]
     fn test_parse_date() {
-        assert_eq!(parse_date("20240315"), NaiveDate::from_ymd_opt(2024, 3, 15));
-        assert_eq!(parse_date("202403"), NaiveDate::from_ymd_opt(2024, 3, 1));
-        assert_eq!(parse_date("2024"), NaiveDate::from_ymd_opt(2024, 1, 1));
+        assert_eq!(parse_date("20240315"), Some(date(2024, 3, 15)));
+        assert_eq!(parse_date("202403"), Some(date(2024, 3, 1)));
+        assert_eq!(parse_date("2024"), Some(date(2024, 1, 1)));
         assert_eq!(parse_date("invalid"), None);
     }
 
     #[test]
     fn test_parse_timestamp() {
         let ts = parse_timestamp("20240315143000").unwrap();
-        assert_eq!(ts.format("%Y%m%d%H%M%S").to_string(), "20240315143000");
+        assert_eq!(ts.strftime("%Y%m%d%H%M%S").to_string(), "20240315143000");
 
         let ts2 = parse_timestamp("20240315").unwrap();
-        assert_eq!(ts2.format("%Y%m%d").to_string(), "20240315");
+        assert_eq!(ts2.strftime("%Y%m%d").to_string(), "20240315");
     }
 
     #[test]
     fn test_format_date() {
-        let date = NaiveDate::from_ymd_opt(2024, 3, 15).unwrap();
+        let date = date(2024, 3, 15);
         assert_eq!(format_date(&date), "20240315");
     }
 
     #[test]
     fn test_format_timestamp() {
-        let dt = NaiveDate::from_ymd_opt(2024, 3, 15)
-            .unwrap()
-            .and_hms_opt(14, 30, 45)
-            .unwrap();
+        let dt = date(2024, 3, 15).at(14, 30, 45, 0);
         assert_eq!(format_timestamp(&dt), "20240315143045");
     }
 
@@ -392,7 +392,7 @@ mod tests {
         assert_eq!(parse_date("+024"), None);
         assert_eq!(parse_date("-024"), None);
         assert_eq!(parse_date("+20240315"), None);
-        assert_eq!(parse_date("20240315"), NaiveDate::from_ymd_opt(2024, 3, 15));
+        assert_eq!(parse_date("20240315"), Some(date(2024, 3, 15)));
     }
 
     #[test]
@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn test_parse_timestamp_rejects_offsets() {
-        // A NaiveDateTime cannot hold a UTC offset; silently dropping
+        // A DateTime cannot hold a UTC offset; silently dropping
         // +0800 shifts the instant by 8h, so offset values are refused.
         assert_eq!(parse_timestamp("20240101120000+0800"), None);
         assert_eq!(parse_timestamp("20240101120000.123-0530"), None);
@@ -422,7 +422,7 @@ mod tests {
     fn test_parse_timestamp_fraction_and_trailing_junk() {
         let ts = parse_timestamp("20240101120000.5").unwrap();
         assert_eq!(
-            ts.format("%Y%m%d%H%M%S%.3f").to_string(),
+            ts.strftime("%Y%m%d%H%M%S%.3f").to_string(),
             "20240101120000.500"
         );
         // Digit runs must be exactly 8/10/12/14; trailing junk fails.

@@ -17,13 +17,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!();
 
     // Test 2: Invalid gender code
-    println!("Test 2: Invalid gender code (should be M/F/O/U)");
+    println!("Test 2: Unknown gender code (user-defined table: a warning)");
     let invalid_gender = create_message_with_invalid_gender();
     validate_with_schema(&invalid_gender, schema.clone())?;
     println!();
 
     // Test 3: Invalid patient class
-    println!("Test 3: Invalid patient class (should be I/O/E/etc)");
+    println!("Test 3: Unknown patient class (user-defined table: a warning)");
     let invalid_class = create_message_with_invalid_class();
     validate_with_schema(&invalid_class, schema.clone())?;
     println!();
@@ -137,7 +137,7 @@ fn create_valid_message() -> Message {
     msh.add_field(Field::from_value("RecFac"));
     msh.add_field(Field::from_value("20240315143000"));
     msh.add_field(Field::from_value(""));
-    msh.add_field(Field::from_value("ADT^A01"));
+    msh.add_field(Field::from_delimited("ADT^A01"));
     msh.add_field(Field::from_value("MSG12345"));
     msh.add_field(Field::from_value("P")); // Valid: Production
     msh.add_field(Field::from_value("2.5"));
@@ -149,7 +149,7 @@ fn create_valid_message() -> Message {
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("12345"));
     pid.add_field(Field::from_value(""));
-    pid.add_field(Field::from_value("DOE^JOHN"));
+    pid.add_field(Field::from_delimited("DOE^JOHN"));
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("19800101"));
     pid.add_field(Field::from_value("M")); // Valid: Male
@@ -176,7 +176,7 @@ fn create_message_with_invalid_gender() -> Message {
     msh.add_field(Field::from_value("RecFac"));
     msh.add_field(Field::from_value("20240315143000"));
     msh.add_field(Field::from_value(""));
-    msh.add_field(Field::from_value("ADT^A01"));
+    msh.add_field(Field::from_delimited("ADT^A01"));
     msh.add_field(Field::from_value("MSG12345"));
     msh.add_field(Field::from_value("P"));
     msh.add_field(Field::from_value("2.5"));
@@ -187,10 +187,10 @@ fn create_message_with_invalid_gender() -> Message {
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("12345"));
     pid.add_field(Field::from_value(""));
-    pid.add_field(Field::from_value("DOE^JOHN"));
+    pid.add_field(Field::from_delimited("DOE^JOHN"));
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("19800101"));
-    pid.add_field(Field::from_value("X")); // INVALID: Not in table 0001
+    pid.add_field(Field::from_value("X")); // Warning: not in table 0001, user-defined
     msg.add_segment(pid);
 
     let mut pv1 = Segment::new("PV1");
@@ -213,7 +213,7 @@ fn create_message_with_invalid_class() -> Message {
     msh.add_field(Field::from_value("RecFac"));
     msh.add_field(Field::from_value("20240315143000"));
     msh.add_field(Field::from_value(""));
-    msh.add_field(Field::from_value("ADT^A01"));
+    msh.add_field(Field::from_delimited("ADT^A01"));
     msh.add_field(Field::from_value("MSG12345"));
     msh.add_field(Field::from_value("P"));
     msh.add_field(Field::from_value("2.5"));
@@ -224,7 +224,7 @@ fn create_message_with_invalid_class() -> Message {
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("12345"));
     pid.add_field(Field::from_value(""));
-    pid.add_field(Field::from_value("DOE^JOHN"));
+    pid.add_field(Field::from_delimited("DOE^JOHN"));
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("19800101"));
     pid.add_field(Field::from_value("M"));
@@ -232,7 +232,7 @@ fn create_message_with_invalid_class() -> Message {
 
     let mut pv1 = Segment::new("PV1");
     pv1.add_field(Field::from_value("1"));
-    pv1.add_field(Field::from_value("Z")); // INVALID: Not in table 0004
+    pv1.add_field(Field::from_value("Z")); // Warning: not in table 0004, user-defined
     msg.add_segment(pv1);
 
     msg
@@ -250,7 +250,7 @@ fn create_message_with_invalid_processing() -> Message {
     msh.add_field(Field::from_value("RecFac"));
     msh.add_field(Field::from_value("20240315143000"));
     msh.add_field(Field::from_value(""));
-    msh.add_field(Field::from_value("ADT^A01"));
+    msh.add_field(Field::from_delimited("ADT^A01"));
     msh.add_field(Field::from_value("MSG12345"));
     msh.add_field(Field::from_value("X")); // INVALID: Not in table 0103
     msh.add_field(Field::from_value("2.5"));
@@ -261,7 +261,7 @@ fn create_message_with_invalid_processing() -> Message {
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("12345"));
     pid.add_field(Field::from_value(""));
-    pid.add_field(Field::from_value("DOE^JOHN"));
+    pid.add_field(Field::from_delimited("DOE^JOHN"));
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("19800101"));
     pid.add_field(Field::from_value("M"));
@@ -282,6 +282,9 @@ fn validate_with_schema(
     let validator = Validator::with_schema(Version::V2_5, schema);
     let result = validator.validate(message);
 
+    for warning in &result.warnings {
+        println!("  ! [{}] {}", warning.location, warning.message);
+    }
     if result.is_valid() {
         println!("  ✓ Message is valid!");
     } else {

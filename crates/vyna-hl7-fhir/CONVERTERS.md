@@ -36,11 +36,11 @@ VynaHL7-FHIR provides 9 production-ready converters for transforming HL7 v2.x me
 | PID-3 | Patient.identifier | Multiple identifiers supported with repetitions |
 | PID-5 | Patient.name | Supports multiple names with all components |
 | PID-7 | Patient.birthDate | Converted from YYYYMMDD to YYYY-MM-DD |
-| PID-8 | Patient.gender | M→male, F→female, O→other, U/A→unknown, anything else→unknown (lossy default) |
+| PID-8 | Patient.gender | M→male, F→female, O/A/N→other, U→unknown, anything else→unknown (lossy default) |
 | PID-11 | Patient.address | Multiple addresses with full components |
 | PID-13 | Patient.telecom | Home phone |
 | PID-14 | Patient.telecom | Work phone |
-| PID-16 | Patient.maritalStatus | HL7 v3 MaritalStatus code system |
+| PID-16 | Patient.maritalStatus | Table 0002 as mapped by HL7: A (separated)→L, E (legally separated)→L, N (annulled)→A, U→UNK, …; a code HL7 does not map keeps its own system |
 | PID-24 | Patient.multipleBirthBoolean | Y/N indicator |
 | PID-29 | Patient.deceasedDateTime | Death date/time |
 | PID-30 | Patient.deceasedBoolean | Death indicator |
@@ -70,7 +70,7 @@ let patient = PatientConverter::convert(&message)?;
 | OBX-2 | — | Determines which value[x] field to populate |
 | OBX-3 | Observation.code | LOINC/SNOMED codes |
 | OBX-5 | Observation.value[x] | Type varies based on OBX-2 |
-| OBX-6 | Observation.valueQuantity.unit | For numeric values |
+| OBX-6 | Observation.valueQuantity.unit | For numeric values. `system` and `code` are set only when OBX-6-3 names a known system (`mg/dL^^UCUM`) |
 | OBX-7 | Observation.referenceRange | Normal range |
 | OBX-8 | Observation.interpretation | N, H, L, etc. |
 | OBX-11 | Observation.status | F→final, P→preliminary, etc.; unmapped codes→final (lossy default) |
@@ -204,9 +204,10 @@ let practitioners = PractitionerConverter::extract_all_practitioners(&message)?;
 
 | HL7 Field | FHIR Element | Notes |
 |-----------|--------------|-------|
-| AL1-2 | AllergyIntolerance.category | DA→medication, FA→food, MA/EA→environment |
+| AL1-2 | AllergyIntolerance.category | See below; `type` is `allergy` |
 | AL1-3 | AllergyIntolerance.code | Allergen code/description |
-| AL1-4 | AllergyIntolerance.criticality | MI/MO→low, SV→high |
+| AL1-4 | AllergyIntolerance.criticality | SV→high, MI→low; MO and U have none |
+| AL1-5 | AllergyIntolerance.reaction | `manifestation`, with `severity` from AL1-4 (SV→severe, MO→moderate, MI→mild) |
 
 #### Allergen Type Mapping
 
@@ -214,8 +215,9 @@ let practitioners = PractitionerConverter::extract_all_practitioners(&message)?;
 |----------|---------------|
 | DA | medication |
 | FA | food |
-| MA | environment |
-| EA | environment |
+| AA | biologic |
+| PA, LA, EA | environment |
+| MA, MC | none |
 
 ---
 
@@ -231,7 +233,7 @@ let practitioners = PractitionerConverter::extract_all_practitioners(&message)?;
 | RXA-3 | MedicationAdministration.effectiveDateTime | Date/time of administration |
 | RXA-5 | MedicationAdministration.medicationCodeableConcept | Administered code |
 | RXA-6 | MedicationAdministration.dosage.dose.value | Administered amount |
-| RXA-7 | MedicationAdministration.dosage.dose.unit | Administered units |
+| RXA-7 | MedicationAdministration.dosage.dose.unit | Administered units; `system` and `code` as for OBX-6 |
 | RXA-20 | MedicationAdministration.status | CP→completed, PA→stopped |
 
 ---

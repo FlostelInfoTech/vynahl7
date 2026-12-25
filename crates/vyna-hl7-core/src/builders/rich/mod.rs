@@ -7,8 +7,8 @@
 //! referral (REF/RRI), billing (BAR/DFT), laboratory (OMG/OMI/OML),
 //! pharmacy (OMP/RDE/RDS/RAS/VXU), and document (MDM) families.
 //!
-//! Ported from the retired in-repo `rs7` workspace so existing senders
-//! keep byte-identical wire output; the per-trigger builders remain the
+//! Ported from the retired in-repo `rs7` workspace, and corrected since
+//! where its output was not what the standard says (see the changelog); the per-trigger builders remain the
 //! recommended entry point for new integrations with simple needs.
 
 pub mod adt;
@@ -21,11 +21,51 @@ pub mod pharmacy;
 pub mod referral;
 pub mod siu;
 
+use super::components_field;
 use crate::{
     Version,
     field::{Component, Field, Repetition},
     segment::Segment,
 };
+
+/// A TQ, the timing of an order before v2.5 brought the TQ1 segment:
+/// interval (TQ-2), start (TQ-4), priority (TQ-6) and text (TQ-8).
+fn tq_field(interval: &str, start: &str, priority: &str, text: &str) -> Field {
+    let parts = ["", interval, "", start, "", priority, "", text];
+    let used = parts.iter().rposition(|part| !part.is_empty());
+    let mut rep = Repetition::new();
+    for part in &parts[..used.map_or(1, |last| last + 1)] {
+        rep.add_component(Component::from_value(*part));
+    }
+    let mut field = Field::new();
+    field.add_repetition(rep);
+    field
+}
+
+/// A coded element (CE, CWE): `code^text^system`, or `^text` without a code.
+///
+/// Component 1 is the identifier (v2.5.1 section 2.A.3). A name there would
+/// be a code that is in no table, and a receiver that reads the text in
+/// component 2 would find nothing. A coding system without a code says
+/// nothing, so it is left out.
+fn coded_repetition(code: &str, text: &str, system: Option<&str>) -> Repetition {
+    let mut rep = Repetition::new();
+    rep.add_component(Component::from_value(code));
+    if !code.is_empty() || !text.is_empty() {
+        rep.add_component(Component::from_value(text));
+    }
+    if let Some(system) = system.filter(|_| !code.is_empty()) {
+        rep.add_component(Component::from_value(system));
+    }
+    rep
+}
+
+/// [`coded_repetition`] as a field.
+fn coded_field(code: &str, text: &str, system: Option<&str>) -> Field {
+    let mut field = Field::new();
+    field.add_repetition(coded_repetition(code, text, system));
+    field
+}
 
 /// Structured patient identifier for PID-3 / MRG-1 (CX data type).
 #[derive(Debug, Clone, Default)]
@@ -43,17 +83,13 @@ pub struct PatientIdentifier {
 
 /// A coded element (CE / CWE) for the demographic PID fields.
 ///
-/// Follows the shape already used for OBR-4 in `orm.rs`: when a code is
-/// known it renders `code^text^system`; when it is not, the human-readable
-/// text goes in component 1 on its own. Emitting free text in component 1
-/// is the house convention — putting it in component 2 would be defensible
-/// HL7 but would diverge from every other coded field this library emits,
-/// and partners that read component 1 would see nothing.
+/// Renders `code^text^system` when a code is known, and `^text` when it is
+/// not: component 1 is for a code only.
 #[derive(Debug, Clone, Default)]
 pub struct CodedValue {
     /// CE-1. `None` when we hold only free text.
     pub code: Option<String>,
-    /// CE-2 when coded, CE-1 when not.
+    /// CE-2.
     pub text: String,
     /// CE-3, the coding system (e.g. `ISO639-1`, `HL70002`).
     pub system: Option<String>,
@@ -88,18 +124,8 @@ impl CodedValue {
     /// `to_field` wraps exactly this in a single-repetition Field, so a repeated
     /// field and a single one build their components from the same code.
     fn to_repetition(&self) -> Repetition {
-        let mut rep = Repetition::new();
-        match &self.code {
-            Some(code) => {
-                rep.add_component(Component::from_value(code));
-                rep.add_component(Component::from_value(&self.text));
-                if let Some(system) = &self.system {
-                    rep.add_component(Component::from_value(system));
-                }
-            }
-            None => rep.add_component(Component::from_value(&self.text)),
-        }
-        rep
+        let code = self.code.as_deref().unwrap_or("");
+        coded_repetition(code, &self.text, self.system.as_deref())
     }
 
     fn to_field(&self) -> Field {
@@ -188,7 +214,7 @@ impl VisitInfo {
         pv1.add_field(opt_composite(&self.assigned_location)); // PV1-3
         pv1.add_field(plain(&self.admission_type)); // PV1-4
         pv1.add_field(Field::from_value("")); // PV1-5: Preadmit Number
-        pv1.add_field(plain(&self.prior_patient_location)); // PV1-6
+        pv1.add_field(opt_composite(&self.prior_patient_location)); // PV1-6
         pv1.add_field(opt_composite(&self.attending_doctor)); // PV1-7
         pv1.add_field(opt_composite(&self.referring_doctor)); // PV1-8
         pv1.add_field(opt_composite(&self.consulting_doctor)); // PV1-9
@@ -201,14 +227,14 @@ impl VisitInfo {
         pv1.add_field(Field::from_value("")); // PV1-16: VIP Indicator
         pv1.add_field(opt_composite(&self.admitting_doctor)); // PV1-17
         pv1.add_field(plain(&self.patient_type)); // PV1-18
-        pv1.add_field(plain(&self.visit_number)); // PV1-19
-        pv1.add_field(plain(&self.financial_class)); // PV1-20
+        pv1.add_field(opt_composite(&self.visit_number)); // PV1-19
+        pv1.add_field(opt_composite(&self.financial_class)); // PV1-20
         // PV1-21 .. PV1-35 — no source.
         for _ in 21..=35 {
             pv1.add_field(Field::from_value(""));
         }
         pv1.add_field(plain(&self.discharge_disposition)); // PV1-36
-        pv1.add_field(plain(&self.discharged_to_location)); // PV1-37
+        pv1.add_field(opt_composite(&self.discharged_to_location)); // PV1-37
         pv1.add_field(Field::from_value("")); // PV1-38: Diet Type
         pv1.add_field(plain(&self.servicing_facility)); // PV1-39
         pv1.add_field(Field::from_value("")); // PV1-40: Bed Status
@@ -320,8 +346,8 @@ impl DocumentHeader {
         txa.add_field(opt_composite(&self.originator)); // TXA-9
         txa.add_field(opt_composite(&self.assigned_authenticator)); // TXA-10
         txa.add_field(opt_composite(&self.transcriptionist)); // TXA-11
-        txa.add_field(plain(&self.unique_document_number)); // TXA-12
-        txa.add_field(plain(&self.parent_document_number)); // TXA-13
+        txa.add_field(opt_composite(&self.unique_document_number)); // TXA-12
+        txa.add_field(opt_composite(&self.parent_document_number)); // TXA-13
         txa.add_field(Field::from_value("")); // TXA-14: Placer Order Number
         txa.add_field(Field::from_value("")); // TXA-15: Filler Order Number
         txa.add_field(plain(&self.document_file_name)); // TXA-16
@@ -404,19 +430,8 @@ impl PatientAllergy {
             self.allergen_type.as_deref().unwrap_or(""),
         ));
         // AL1-3: Allergen Code / Mnemonic / Description (CE).
-        let mut field = Field::new();
-        let mut rep = Repetition::new();
-        match &self.allergen_code {
-            Some(code) => {
-                rep.add_component(Component::from_value(code));
-                rep.add_component(Component::from_value(&self.allergen_name));
-            }
-            // No code: the name goes in component 1 on its own, matching
-            // how every other coded field in this library degrades.
-            None => rep.add_component(Component::from_value(&self.allergen_name)),
-        }
-        field.add_repetition(rep);
-        al1.add_field(field);
+        let code = self.allergen_code.as_deref().unwrap_or("");
+        al1.add_field(coded_field(code, &self.allergen_name, None));
         // AL1-4: Allergy Severity Code.
         al1.add_field(Field::from_value(self.severity.as_deref().unwrap_or("")));
         // AL1-5: Allergy Reaction Code.
@@ -467,9 +482,7 @@ impl NextOfKin {
         field.add_repetition(rep);
         nk1.add_field(field);
         // NK1-3: Relationship.
-        nk1.add_field(Field::from_value(
-            self.relationship.as_deref().unwrap_or(""),
-        ));
+        nk1.add_field(components_field(self.relationship.as_deref().unwrap_or("")));
         // NK1-4: Address (XAD).
         match &self.address {
             Some(addr) => {
@@ -487,14 +500,12 @@ impl NextOfKin {
             None => nk1.add_field(Field::from_value("")),
         }
         // NK1-5: Phone Number. NK1-6: Business Phone.
-        nk1.add_field(Field::from_value(self.phone.as_deref().unwrap_or("")));
-        nk1.add_field(Field::from_value(
+        nk1.add_field(components_field(self.phone.as_deref().unwrap_or("")));
+        nk1.add_field(components_field(
             self.phone_business.as_deref().unwrap_or(""),
         ));
         // NK1-7: Contact Role.
-        nk1.add_field(Field::from_value(
-            self.contact_role.as_deref().unwrap_or(""),
-        ));
+        nk1.add_field(components_field(self.contact_role.as_deref().unwrap_or("")));
         // NK1-8 .. NK1-19 — no source.
         for _ in 0..12 {
             nk1.add_field(Field::from_value(""));
@@ -603,7 +614,7 @@ impl PatientDemographics {
             }
             pid.add_field(field);
         } else if let Some(id) = &self.patient_id_flat {
-            pid.add_field(Field::from_value(id));
+            pid.add_field(Field::from_delimited(id));
         } else {
             pid.add_field(Field::from_value(""));
         }
@@ -677,9 +688,9 @@ impl PatientDemographics {
         // PID-12: County Code — empty.
         pid.add_field(Field::from_value(""));
         // PID-13: Phone — Home.
-        pid.add_field(Field::from_value(self.phone_home.as_deref().unwrap_or("")));
+        pid.add_field(components_field(self.phone_home.as_deref().unwrap_or("")));
         // PID-14: Phone — Business.
-        pid.add_field(Field::from_value(
+        pid.add_field(components_field(
             self.phone_business.as_deref().unwrap_or(""),
         ));
         // PID-15: Primary Language.
@@ -786,11 +797,10 @@ pub(crate) fn rich_base(
 mod timestamp_zone_tests {
     use super::*;
     use crate::Version;
-    use chrono::Utc;
 
     /// `MSH-7` and `EVN-2` are the only two timestamps this library mints
-    /// itself, and they were minted from `chrono::Local` while every other
-    /// timestamp in every message is rendered from a `DateTime<Utc>`.
+    /// itself, and they were minted from local time while every other
+    /// timestamp in every message is rendered in UTC.
     ///
     /// An HL7 timestamp with no offset suffix carries no zone, so a receiver
     /// has nothing on the wire that says which of the two rules applies to
@@ -801,7 +811,7 @@ mod timestamp_zone_tests {
     /// `MSH-7` was wrong by the host's offset.
     ///
     /// ⚠️ **This guard only discriminates on a host whose local time is not
-    /// UTC.** On a UTC machine — which CI is — `Local` and `Utc` agree and
+    /// UTC.** On a UTC machine — which CI is — local time and UTC agree and
     /// the assertion is vacuous. It is kept because every developer machine
     /// and every deployment this product targets IS offset, so the guard
     /// fires exactly where the defect is reachable. A guard that is vacuous
@@ -810,7 +820,7 @@ mod timestamp_zone_tests {
     #[test]
     fn the_timestamps_this_library_mints_itself_are_utc() {
         let builder = rich_base(Version::V2_5, "ADT", "A01");
-        let now = Utc::now().naive_utc();
+        let now = jiff::tz::TimeZone::UTC.to_datetime(jiff::Timestamp::now());
 
         let msh = builder
             .create_msh("APP", "FAC", "RAPP", "RFAC", "CTRL1", "P")
@@ -833,9 +843,9 @@ mod timestamp_zone_tests {
         // Both minted from the same clock a moment ago, so a whole minute of
         // slack is generous and an offset of hours cannot hide inside it.
         for (name, rendered) in [("MSH-7", &msh7), ("EVN-2", &evn2)] {
-            let parsed = chrono::NaiveDateTime::parse_from_str(rendered, "%Y%m%d%H%M%S")
+            let parsed = jiff::civil::DateTime::strptime("%Y%m%d%H%M%S", rendered)
                 .unwrap_or_else(|e| panic!("{name} must be YYYYMMDDHHMMSS, got {rendered}: {e}"));
-            let drift = (parsed - now).num_seconds().abs();
+            let drift = parsed.duration_since(now).as_secs().abs();
             assert!(
                 drift < 60,
                 "{name} must be UTC, like every other timestamp in the message. \

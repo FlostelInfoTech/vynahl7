@@ -174,14 +174,20 @@
             "1": {
               "name": "Message Code",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "table_id": "0076"
             },
             "2": {
               "name": "Trigger Event",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "table_id": "0003"
+            },
+            "3": {
+              "name": "Message Structure",
+              "data_type": "ID",
+              "required": false,
+              "table_id": "0354"
             }
           }
         },
@@ -202,7 +208,7 @@
             "1": {
               "name": "Processing ID",
               "data_type": "ST",
-              "required": true,
+              "required": false,
               "table_id": "0103"
             },
             "2": {
@@ -262,7 +268,7 @@
           "name": "Character Set",
           "data_type": "ID",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 16,
           "table_id": "0211"
         },
@@ -308,6 +314,14 @@
               "table_id": "0396"
             }
           }
+        },
+        "20": {
+          "name": "Alternate Character Set Handling Scheme",
+          "data_type": "ID",
+          "required": false,
+          "repeating": false,
+          "max_length": 20,
+          "table_id": "0356"
         }
       }
     },
@@ -408,7 +422,6 @@
           "data_type": "CM_ELD",
           "required": true,
           "repeating": true,
-          "table_id": "0060",
           "components": {
             "1": {
               "name": "Segment Id",

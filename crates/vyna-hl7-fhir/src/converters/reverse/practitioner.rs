@@ -3,6 +3,8 @@
 //! Converts FHIR Practitioner resources back to HL7 v2.x XCN (Extended Composite ID
 //! Number and Name for Persons) data type, used in fields like PV1-7, PV1-8, OBR-16, etc.
 
+use crate::converters::codes;
+use crate::converters::identifiers::to_hd;
 use crate::error::ConversionResult;
 use crate::resources::practitioner::Practitioner;
 
@@ -49,15 +51,8 @@ impl PractitionerReverseConverter {
             }
 
             // Component 9: Assigning Authority
-            if let Some(ref system) = first_id.system {
-                // Only urn:oid: systems round-trip cleanly: anything
-                // else is kept verbatim and gains the prefix back.
-                // Truncating to the last path segment would merge
-                // distinct systems sharing a tail (like patient and
-                // encounter identifiers, which keep the system whole).
-                let authority = system.strip_prefix("urn:oid:").unwrap_or(system);
-                components[8] = authority.to_string();
-            }
+            // Subcomponents: name, universal ID, its type
+            components[8] = to_hd(first_id).join("&").trim_end_matches('&').to_string();
 
             // Component 13: Identifier Type Code
             if let Some(ref type_) = first_id.type_
@@ -106,18 +101,10 @@ impl PractitionerReverseConverter {
                 components[5] = prefix.join(" ");
             }
 
-            // Component 10: Name Type Code. Every use without a
-            // table 0200 letter maps to "U" (Unspecified): it
-            // re-forwards to "usual", while "L" would corrupt the
-            // round-trip to "official".
+            // Component 10: Name Type Code, "U" (unknown) for a use that
+            // FHIR does not have.
             if let Some(ref use_) = first_name.use_ {
-                components[9] = match use_.as_str() {
-                    "official" => "L".to_string(),
-                    "maiden" => "M".to_string(),
-                    "nickname" => "N".to_string(),
-                    "temp" => "T".to_string(),
-                    _ => "U".to_string(),
-                };
+                components[9] = codes::name_type(use_).unwrap_or("U").to_string();
             }
         }
 
@@ -156,16 +143,13 @@ impl PractitionerReverseConverter {
                 components.push((0, value.clone()));
             }
 
-            // Component 9: Assigning Authority (0-indexed: 8).
-            // Only urn:oid: systems round-trip cleanly: anything
-            // else is kept verbatim and gains the prefix back (never
-            // truncated to the last path segment, which would merge
-            // distinct systems sharing a tail).
-            if let Some(ref system) = first_id.system {
-                let authority = system.strip_prefix("urn:oid:").unwrap_or(system);
-                if !authority.is_empty() {
-                    components.push((8, authority.to_string()));
-                }
+            // Component 9: Assigning Authority (0-indexed: 8). A tuple has
+            // no place for subcomponents, so it is the universal ID, which
+            // the forward converter knows by its form, or else the name.
+            let [name, id, _] = to_hd(first_id);
+            let authority = if id.is_empty() { name } else { id };
+            if !authority.is_empty() {
+                components.push((8, authority));
             }
 
             // Component 13: Identifier Type Code (0-indexed: 12)
@@ -215,18 +199,10 @@ impl PractitionerReverseConverter {
                 components.push((5, prefix.join(" ")));
             }
 
-            // Component 10: Name Type Code (0-indexed: 9).
-            // Every use without a table 0200 letter maps to "U"
-            // (Unspecified): it re-forwards to "usual", while "L"
-            // would corrupt the round-trip to "official".
+            // Component 10: Name Type Code (0-indexed: 9), "U" (unknown)
+            // for a use that FHIR does not have.
             if let Some(ref use_) = first_name.use_ {
-                let type_code = match use_.as_str() {
-                    "official" => "L",
-                    "maiden" => "M",
-                    "nickname" => "N",
-                    "temp" => "T",
-                    _ => "U",
-                };
+                let type_code = codes::name_type(use_).unwrap_or("U");
                 components.push((9, type_code.to_string()));
             }
         }
@@ -333,7 +309,7 @@ mod tests {
 
     #[test]
     fn test_name_use_maiden_and_temp_map_to_xcn10() {
-        for (use_, expected) in [("maiden", "M"), ("temp", "T")] {
+        for (use_, expected) in [("maiden", "M"), ("temp", "TEMP")] {
             let mut practitioner = Practitioner::new();
             practitioner.name = Some(vec![HumanName {
                 use_: Some(use_.to_string()),
@@ -350,47 +326,6 @@ mod tests {
             assert!(
                 components.contains(&(9, expected.to_string())),
                 "components {use_}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_usual_and_unknown_map_to_unspecified() {
-        use crate::converters::practitioner::PractitionerConverter;
-        use vyna_hl7_parser::parse_message;
-
-        for use_ in ["usual", "unknown"] {
-            let mut practitioner = Practitioner::new();
-            practitioner.name = Some(vec![HumanName {
-                use_: Some(use_.to_string()),
-                text: None,
-                family: Some("Smith".to_string()),
-                given: Some(vec!["John".to_string()]),
-                prefix: None,
-                suffix: None,
-            }]);
-            // HL7 table 0200 "U" (Unspecified), not "L" (official).
-            let xcn = PractitionerReverseConverter::convert_to_xcn(&practitioner).unwrap();
-            assert_eq!(xcn.split('^').nth(9), Some("U"), "xcn {use_}");
-            let components =
-                PractitionerReverseConverter::convert_to_components(&practitioner).unwrap();
-            assert!(
-                components.contains(&(9, "U".to_string())),
-                "components {use_}"
-            );
-            // Re-forwarding stays "usual": the forward converter
-            // maps every non-L/M/N/T code (including U) to usual.
-            let hl7 = format!(
-                "MSH|^~\\&|SendApp|SendFac|RecApp|RecFac|20240315||ADT^A01|12345|P|2.5\r\
-                 PID|1||MRN123|||DOE^JOHN||19800101|M\r\
-                 PV1|1|I|ER^101^1||||{xcn}"
-            );
-            let message = parse_message(&hl7).unwrap();
-            let back = PractitionerConverter::convert_attending_doctor(&message).unwrap();
-            assert_eq!(
-                back.name.as_ref().unwrap()[0].use_.as_deref(),
-                Some("usual"),
-                "round-trip {use_}"
             );
         }
     }
@@ -442,14 +377,17 @@ mod tests {
     }
 
     #[test]
-    fn test_unmapped_name_use_round_trips_to_usual() {
+    fn test_name_use_round_trips() {
         use crate::converters::practitioner::PractitionerConverter;
         use vyna_hl7_parser::parse_message;
 
-        // anonymous/old have no HL7 table 0200 letter: "U"
-        // (Unspecified) re-forwards to "usual", while "L" would
-        // corrupt the round-trip to "official".
-        for use_ in ["anonymous", "old"] {
+        for (use_, code, back) in [
+            ("usual", "D", Some("usual")),
+            ("anonymous", "MSK", Some("anonymous")),
+            ("old", "BAD", Some("old")),
+            // No use of FHIR: "U" (unknown), never "L" (official).
+            ("other", "U", None),
+        ] {
             let mut practitioner = Practitioner::new();
             practitioner.name = Some(vec![HumanName {
                 use_: Some(use_.to_string()),
@@ -460,25 +398,18 @@ mod tests {
                 suffix: None,
             }]);
             let xcn = PractitionerReverseConverter::convert_to_xcn(&practitioner).unwrap();
-            assert_eq!(xcn.split('^').nth(9), Some("U"), "xcn {use_}");
+            assert_eq!(xcn.split('^').nth(9), Some(code), "xcn {use_}");
             let components =
                 PractitionerReverseConverter::convert_to_components(&practitioner).unwrap();
-            assert!(
-                components.contains(&(9, "U".to_string())),
-                "components {use_}"
-            );
+            assert!(components.contains(&(9, code.to_string())), "{use_}");
             let hl7 = format!(
                 "MSH|^~\\&|SendApp|SendFac|RecApp|RecFac|20240315||ADT^A01|12345|P|2.5\r\
                  PID|1||MRN123|||DOE^JOHN||19800101|M\r\
                  PV1|1|I|ER^101^1||||{xcn}"
             );
             let message = parse_message(&hl7).unwrap();
-            let back = PractitionerConverter::convert_attending_doctor(&message).unwrap();
-            assert_eq!(
-                back.name.as_ref().unwrap()[0].use_.as_deref(),
-                Some("usual"),
-                "round-trip {use_}"
-            );
+            let read = PractitionerConverter::convert_attending_doctor(&message).unwrap();
+            assert_eq!(read.name.as_ref().unwrap()[0].use_.as_deref(), back);
         }
     }
 
@@ -504,13 +435,19 @@ mod tests {
         let b = with_system("http://b-clinic.org/mrn");
         let xcn_a = PractitionerReverseConverter::convert_to_xcn(&a).unwrap();
         let xcn_b = PractitionerReverseConverter::convert_to_xcn(&b).unwrap();
-        assert_eq!(xcn_a.split('^').nth(8), Some("http://a-hospital.org/mrn"));
-        assert_eq!(xcn_b.split('^').nth(8), Some("http://b-clinic.org/mrn"));
+        assert_eq!(
+            xcn_a.split('^').nth(8),
+            Some("&http://a-hospital.org/mrn&URI")
+        );
+        assert_eq!(
+            xcn_b.split('^').nth(8),
+            Some("&http://b-clinic.org/mrn&URI")
+        );
         let comps_a = PractitionerReverseConverter::convert_to_components(&a).unwrap();
         assert!(comps_a.contains(&(8, "http://a-hospital.org/mrn".to_string())));
         let comps_b = PractitionerReverseConverter::convert_to_components(&b).unwrap();
         assert!(comps_b.contains(&(8, "http://b-clinic.org/mrn".to_string())));
-        // Re-forward keeps them distinct too (modulo the oid prefix).
+        // Re-forward keeps them distinct.
         for (xcn, system) in [
             (&xcn_a, "http://a-hospital.org/mrn"),
             (&xcn_b, "http://b-clinic.org/mrn"),
@@ -524,7 +461,7 @@ mod tests {
             let back = PractitionerConverter::convert_attending_doctor(&message).unwrap();
             assert_eq!(
                 back.identifier.as_ref().unwrap()[0].system,
-                Some(format!("urn:oid:{system}"))
+                Some(system.to_string())
             );
         }
     }

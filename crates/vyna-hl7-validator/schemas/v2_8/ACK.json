@@ -28,21 +28,18 @@
           "data_type": "HD",
           "required": false,
           "repeating": false,
-          "max_length": 227,
           "table_id": "0361",
           "components": {
             "1": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0300"
             },
             "2": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Universal ID Type",
@@ -58,21 +55,18 @@
           "data_type": "HD",
           "required": false,
           "repeating": false,
-          "max_length": 227,
           "table_id": "0362",
           "components": {
             "1": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0300"
             },
             "2": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Universal ID Type",
@@ -88,21 +82,18 @@
           "data_type": "HD",
           "required": false,
           "repeating": false,
-          "max_length": 227,
           "table_id": "0361",
           "components": {
             "1": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0300"
             },
             "2": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Universal ID Type",
@@ -118,21 +109,18 @@
           "data_type": "HD",
           "required": false,
           "repeating": false,
-          "max_length": 227,
           "table_id": "0362",
           "components": {
             "1": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0300"
             },
             "2": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Universal ID Type",
@@ -147,22 +135,19 @@
           "name": "Date/Time Of Message",
           "data_type": "DTM",
           "required": true,
-          "repeating": false,
-          "max_length": 26
+          "repeating": false
         },
         "8": {
           "name": "Security",
           "data_type": "ST",
           "required": false,
-          "repeating": false,
-          "max_length": 40
+          "repeating": false
         },
         "9": {
           "name": "Message Type",
           "data_type": "MSG",
           "required": true,
           "repeating": false,
-          "max_length": 15,
           "components": {
             "1": {
               "name": "Message Code",
@@ -192,14 +177,13 @@
           "data_type": "ST",
           "required": true,
           "repeating": false,
-          "max_length": 20
+          "max_length": 199
         },
         "11": {
           "name": "Processing ID",
           "data_type": "PT",
           "required": true,
           "repeating": false,
-          "max_length": 3,
           "components": {
             "1": {
               "name": "Processing ID",
@@ -222,7 +206,6 @@
           "data_type": "VID",
           "required": true,
           "repeating": false,
-          "max_length": 60,
           "components": {
             "1": {
               "name": "Version ID",
@@ -247,15 +230,13 @@
           "name": "Sequence Number",
           "data_type": "NM",
           "required": false,
-          "repeating": false,
-          "max_length": 15
+          "repeating": false
         },
         "14": {
           "name": "Continuation Pointer",
           "data_type": "ST",
           "required": false,
-          "repeating": false,
-          "max_length": 180
+          "repeating": false
         },
         "15": {
           "name": "Accept Acknowledgment Type",
@@ -294,19 +275,16 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -318,14 +296,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -337,20 +313,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",
@@ -432,26 +405,22 @@
           "data_type": "EI",
           "required": false,
           "repeating": true,
-          "max_length": 427,
           "components": {
             "1": {
               "name": "Entity Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "2": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0363"
             },
             "3": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "4": {
               "name": "Universal ID Type",
@@ -467,13 +436,11 @@
           "data_type": "XON",
           "required": false,
           "repeating": false,
-          "max_length": 567,
           "components": {
             "1": {
               "name": "Organization Name",
               "data_type": "ST",
-              "required": false,
-              "max_length": 50
+              "required": false
             },
             "2": {
               "name": "Organization Name Type Code",
@@ -503,7 +470,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "7": {
@@ -516,8 +482,7 @@
             "8": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "9": {
               "name": "Name Representation Code",
@@ -528,8 +493,7 @@
             "10": {
               "name": "Organization Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             }
           }
         },
@@ -538,13 +502,11 @@
           "data_type": "XON",
           "required": false,
           "repeating": false,
-          "max_length": 567,
           "components": {
             "1": {
               "name": "Organization Name",
               "data_type": "ST",
-              "required": false,
-              "max_length": 50
+              "required": false
             },
             "2": {
               "name": "Organization Name Type Code",
@@ -574,7 +536,6 @@
               "name": "Assigning Authority",
               "data_type": "HD",
               "required": false,
-              "max_length": 227,
               "table_id": "0363"
             },
             "7": {
@@ -587,8 +548,7 @@
             "8": {
               "name": "Assigning Facility",
               "data_type": "HD",
-              "required": false,
-              "max_length": 227
+              "required": false
             },
             "9": {
               "name": "Name Representation Code",
@@ -599,8 +559,7 @@
             "10": {
               "name": "Organization Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             }
           }
         },
@@ -609,20 +568,17 @@
           "data_type": "HD",
           "required": false,
           "repeating": false,
-          "max_length": 227,
           "components": {
             "1": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0300"
             },
             "2": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Universal ID Type",
@@ -638,20 +594,17 @@
           "data_type": "HD",
           "required": false,
           "repeating": false,
-          "max_length": 227,
           "components": {
             "1": {
               "name": "Namespace ID",
               "data_type": "IS",
               "required": false,
-              "max_length": 20,
               "table_id": "0300"
             },
             "2": {
               "name": "Universal ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Universal ID Type",
@@ -936,7 +889,7 @@
           "data_type": "ST",
           "required": true,
           "repeating": false,
-          "max_length": 20
+          "max_length": 199
         },
         "3": {
           "name": "Text Message",
@@ -949,8 +902,7 @@
           "name": "Expected Sequence Number",
           "data_type": "NM",
           "required": false,
-          "repeating": false,
-          "max_length": 15
+          "repeating": false
         },
         "5": {
           "name": "Delayed Acknowledgment Type",
@@ -1087,20 +1039,17 @@
           "data_type": "CWE",
           "required": true,
           "repeating": false,
-          "max_length": 705,
           "table_id": "0357",
           "components": {
             "1": {
               "name": "Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "2": {
               "name": "Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "3": {
               "name": "Name of Coding System",
@@ -1112,14 +1061,12 @@
             "4": {
               "name": "Alternate Identifier",
               "data_type": "ST",
-              "required": false,
-              "max_length": 20
+              "required": false
             },
             "5": {
               "name": "Alternate Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "6": {
               "name": "Name of Alternate Coding System",
@@ -1131,20 +1078,17 @@
             "7": {
               "name": "Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "8": {
               "name": "Alternate Coding System Version ID",
               "data_type": "ST",
-              "required": false,
-              "max_length": 10
+              "required": false
             },
             "9": {
               "name": "Original Text",
               "data_type": "ST",
-              "required": false,
-              "max_length": 199
+              "required": false
             },
             "10": {
               "name": "Second Alternate Identifier",

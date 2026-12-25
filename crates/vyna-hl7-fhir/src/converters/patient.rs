@@ -2,12 +2,14 @@
 //!
 //! Based on HL7 v2-to-FHIR mapping: <https://build.fhir.org/ig/HL7/v2-to-fhir/ConceptMap-segment-pid-to-patient.html>
 
+use super::codes;
+use super::identifiers::authority_at;
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::patient::Patient;
-use chrono::{NaiveDate, NaiveTime};
+use crate::terser::Terser;
+use jiff::civil::{Date, Time};
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming PID segments to FHIR Patient resources
 pub struct PatientConverter;
@@ -39,6 +41,13 @@ impl PatientConverter {
         // PID-3: Patient Identifier List -> Patient.identifier
         patient.identifier = Self::convert_identifiers(&terser)?;
 
+        // The id the other resources of the message refer to.
+        if let Ok(Some(id)) = terser.get("PID-3")
+            && !id.is_empty()
+        {
+            patient.id = Some(super::fhir_id(id));
+        }
+
         // PID-5: Patient Name -> Patient.name
         patient.name = Self::convert_names(&terser)?;
 
@@ -67,7 +76,10 @@ impl PatientConverter {
         if let Ok(Some(marital)) = terser.get("PID-16")
             && !marital.is_empty()
         {
-            patient.marital_status = Some(Self::convert_marital_status(marital));
+            patient.marital_status = Some(codes::marital_status(&terser, "PID-16", marital));
+        } else {
+            // A text without a code (`^Married`).
+            patient.marital_status = codes::concept_at(&terser, "PID-16", None);
         }
 
         // PID-24: Multiple Birth Indicator -> Patient.multipleBirth
@@ -102,7 +114,9 @@ impl PatientConverter {
             .ok()
             .flatten()
             .filter(|s| !s.is_empty())
-            .and_then(|d| Self::convert_datetime(d, "PID-29").ok());
+            .and_then(|d| {
+                Self::convert_datetime(&super::in_message_zone(&terser, d), "PID-29").ok()
+            });
         if let Some(deceased) = death_date {
             patient.deceased_date_time = Some(deceased);
         } else if let Ok(Some(death_ind)) = terser.get("PID-30") {
@@ -173,9 +187,12 @@ impl PatientConverter {
                 assigner: None,
             };
 
-            if !authority.is_empty() {
-                identifier.system = Some(format!("urn:oid:{}", authority));
-            }
+            let authority_path = if cur == 0 {
+                "PID-3-4".to_string()
+            } else {
+                format!("PID-3({})-4", cur + 1)
+            };
+            (identifier.system, identifier.assigner) = authority_at(terser, &authority_path);
 
             if !id_type.is_empty() {
                 identifier.type_ = Some(CodeableConcept {
@@ -310,15 +327,7 @@ impl PatientConverter {
                 name.prefix = Some(vec![prefix.to_string()]);
             }
 
-            if let Some(name_type) = name_type {
-                name.use_ = Some(match name_type {
-                    "L" => "official".to_string(),
-                    "M" => "maiden".to_string(),
-                    "N" => "nickname".to_string(),
-                    "T" => "temp".to_string(),
-                    _ => "usual".to_string(),
-                });
-            }
+            name.use_ = name_type.and_then(codes::name_use);
 
             names.push(name);
         }
@@ -369,10 +378,6 @@ impl PatientConverter {
             // PID-11-6: Country (component 6, 1-based indexing)
             let country = comp(6);
             // PID-11-7: Address Type (component 7, 1-based indexing).
-            // Kept as an Option to preserve the match below, which maps
-            // any unrecognized code to "home". Present-but-empty is
-            // filtered so it leaves `use_` unset instead of
-            // fabricating "home".
             let addr_type = if cur == 0 {
                 terser
                     .get("PID-11-7")
@@ -434,12 +439,7 @@ impl PatientConverter {
             }
 
             if let Some(addr_type) = addr_type {
-                address.use_ = Some(match addr_type {
-                    "H" => "home".to_string(),
-                    "O" => "work".to_string(),
-                    "B" => "billing".to_string(),
-                    _ => "home".to_string(),
-                });
+                (address.use_, address.type_) = codes::address_use_and_type(addr_type);
             }
 
             addresses.push(address);
@@ -500,14 +500,14 @@ impl PatientConverter {
                     continue;
                 }
 
-                // XTN-2 selects the use (mirroring the reverse
-                // converter's table 0201 codes); anything else keeps
-                // the field-derived use.
+                // XTN-2 selects the use, and a cell phone in XTN-3;
+                // anything else keeps the use of the field.
+                let equipment_code = equipment.to_ascii_lowercase();
                 let resolved_use = match use_code.to_ascii_lowercase().as_str() {
+                    _ if equipment_code == "cp" => "mobile",
+                    "prs" => "mobile",
                     "prn" => "home",
                     "wpn" => "work",
-                    "orn" => "mobile",
-                    "vhn" => "temp",
                     _ => use_,
                 };
                 if !number.is_empty() {
@@ -544,8 +544,8 @@ impl PatientConverter {
             "internet" | "x.400" => "email",
             "fx" => "fax",
             "bp" => "pager",
-            "cp" => "sms",
-            "ph" => "phone",
+            "cp" | "ph" => "phone",
+            "md" | "sat" | "tdd" | "tty" => "other",
             _ => {
                 if number.contains('@') {
                     "email"
@@ -561,24 +561,10 @@ impl PatientConverter {
         Ok(match sex {
             "M" => "male",
             "F" => "female",
-            "O" => "other",
-            "U" | "A" => "unknown",
+            "O" | "A" | "N" => "other", // Ambiguous, not applicable
             _ => "unknown",
         }
         .to_string())
-    }
-
-    /// Convert HL7 v2 marital status to FHIR CodeableConcept
-    fn convert_marital_status(code: &str) -> CodeableConcept {
-        CodeableConcept {
-            coding: Some(vec![Coding {
-                system: Some("http://terminology.hl7.org/CodeSystem/v3-MaritalStatus".to_string()),
-                version: None,
-                code: Some(code.to_string()),
-                display: None,
-            }]),
-            text: None,
-        }
     }
 
     /// Convert HL7 v2 date format (YYYYMMDD) to FHIR date format (YYYY-MM-DD)
@@ -644,7 +630,7 @@ impl PatientConverter {
         } else if bytes.len() >= 12 && bytes[..12].iter().all(|b| b.is_ascii_digit()) {
             if valid_hl7_date(&stem[0..8]) && valid_hl7_hour_min(&stem[8..12]) {
                 Ok(format!(
-                    "{}-{}-{}T{}:{}{}",
+                    "{}-{}-{}T{}:{}:00{}",
                     &stem[0..4],
                     &stem[4..6],
                     &stem[6..8],
@@ -682,6 +668,11 @@ impl PatientConverter {
     }
 }
 
+/// The value of two ASCII digits, as `jiff` takes months, days and hours.
+fn two_digits(digits: &[u8]) -> i8 {
+    digit_value(digits) as i8
+}
+
 /// Validate an HL7 date (`YYYYMMDD`) as a real calendar date.
 ///
 /// Shared by the converters in this module so digit-prefix checks alone
@@ -690,12 +681,12 @@ pub(crate) fn valid_hl7_date(ymd: &str) -> bool {
     let digits = ymd.as_bytes();
     digits.len() == 8
         && digits.iter().all(|b| b.is_ascii_digit())
-        && NaiveDate::from_ymd_opt(
-            digit_value(&digits[0..4]) as i32,
-            digit_value(&digits[4..6]),
-            digit_value(&digits[6..8]),
+        && Date::new(
+            digit_value(&digits[0..4]) as i16,
+            two_digits(&digits[4..6]),
+            two_digits(&digits[6..8]),
         )
-        .is_some()
+        .is_ok()
 }
 
 /// Validate an HL7 time (`HHMMSS`) as a real time of day.
@@ -703,12 +694,13 @@ pub(crate) fn valid_hl7_time(hms: &str) -> bool {
     let digits = hms.as_bytes();
     digits.len() == 6
         && digits.iter().all(|b| b.is_ascii_digit())
-        && NaiveTime::from_hms_opt(
-            digit_value(&digits[0..2]),
-            digit_value(&digits[2..4]),
-            digit_value(&digits[4..6]),
+        && Time::new(
+            two_digits(&digits[0..2]),
+            two_digits(&digits[2..4]),
+            two_digits(&digits[4..6]),
+            0,
         )
-        .is_some()
+        .is_ok()
 }
 
 /// Validate an HL7 year-month (`YYYYMM`): six digits with month 01-12.
@@ -724,8 +716,7 @@ pub(crate) fn valid_hl7_hour_min(hhmm: &str) -> bool {
     let digits = hhmm.as_bytes();
     digits.len() == 4
         && digits.iter().all(|b| b.is_ascii_digit())
-        && NaiveTime::from_hms_opt(digit_value(&digits[0..2]), digit_value(&digits[2..4]), 0)
-            .is_some()
+        && Time::new(two_digits(&digits[0..2]), two_digits(&digits[2..4]), 0, 0).is_ok()
 }
 
 /// Split an HL7 datetime into its digit stem and an optional zone.
@@ -837,7 +828,7 @@ mod tests {
     fn test_identifiers_read_every_repetition_with_authority_and_type() {
         // PID-3 is CX: component 1 = ID, 4 = assigning authority, 5 = type.
         let hl7 = "MSH|^~\\&|SendApp|SendFac|RecApp|RecFac|20240315||ADT^A01|12345|P|2.5\r\
-                   PID|1||12345^^^HOSP^MR~67890^^^CLINIC^SS|||DOE^JOHN||19800101|M";
+                   PID|1||12345^^^HOSP^MR~67890^^^CLINIC&1.2.840.99.3&ISO^SS|||DOE^JOHN||19800101|M";
 
         let message = parse_message(hl7).unwrap();
         let patient = PatientConverter::convert(&message).unwrap();
@@ -845,11 +836,17 @@ mod tests {
 
         assert_eq!(ids.len(), 2);
         assert_eq!(ids[0].value.as_deref(), Some("12345"));
-        assert_eq!(ids[0].system.as_deref(), Some("urn:oid:HOSP"));
+        assert_eq!(ids[0].system, None);
+        assert_eq!(assigner(&ids[0]), Some("HOSP"));
         assert_eq!(type_code(&ids[0]).as_deref(), Some("MR"));
         assert_eq!(ids[1].value.as_deref(), Some("67890"));
-        assert_eq!(ids[1].system.as_deref(), Some("urn:oid:CLINIC"));
+        assert_eq!(ids[1].system.as_deref(), Some("urn:oid:1.2.840.99.3"));
+        assert_eq!(assigner(&ids[1]), Some("CLINIC"));
         assert_eq!(type_code(&ids[1]).as_deref(), Some("SS"));
+
+        fn assigner(id: &Identifier) -> Option<&str> {
+            id.assigner.as_ref()?.display.as_deref()
+        }
 
         fn type_code(id: &Identifier) -> Option<String> {
             id.type_
@@ -1105,7 +1102,7 @@ mod tests {
     fn test_convert_datetime_preserves_minutes_and_zone() {
         assert_eq!(
             PatientConverter::convert_datetime("202403151000", "PID-29").unwrap(),
-            "2024-03-15T10:00"
+            "2024-03-15T10:00:00"
         );
         assert_eq!(
             PatientConverter::convert_datetime("20240315100000+0500", "PID-29").unwrap(),
@@ -1113,7 +1110,7 @@ mod tests {
         );
         assert_eq!(
             PatientConverter::convert_datetime("202403151000-0500", "PID-29").unwrap(),
-            "2024-03-15T10:00-05:00"
+            "2024-03-15T10:00:00-05:00"
         );
         // A date carries no zone: the stem converts without it.
         assert_eq!(
@@ -1213,7 +1210,7 @@ mod tests {
     fn test_telecom_reads_xtn_use_and_equipment_codes() {
         // XTN-2 (table 0201) selects the use, XTN-3 (table 0202)
         // the system, instead of the old PID-13/14 folding.
-        let hl7 = pid_with_telecom("555-9999^ORN^PH", "555-1111^WPN^FX");
+        let hl7 = pid_with_telecom("555-9999^PRN^CP", "555-1111^WPN^FX");
         let message = parse_message(&hl7).unwrap();
         let patient = PatientConverter::convert(&message).unwrap();
         let telecoms = patient.telecom.as_ref().unwrap();
@@ -1232,8 +1229,8 @@ mod tests {
         assert_eq!(telecoms[0].system.as_deref(), Some("email"));
         assert_eq!(telecoms[0].use_.as_deref(), Some("home"));
 
-        // Unknown codes fall back to the old folding (no regression).
-        let hl7 = pid_with_telecom("555-1234^ASN^MD", "");
+        // Codes without a FHIR use keep that of the field.
+        let hl7 = pid_with_telecom("555-1234^ASN^ZZ", "");
         let message = parse_message(&hl7).unwrap();
         let patient = PatientConverter::convert(&message).unwrap();
         let telecoms = patient.telecom.as_ref().unwrap();

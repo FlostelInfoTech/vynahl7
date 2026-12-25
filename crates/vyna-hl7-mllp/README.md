@@ -20,13 +20,13 @@ MLLP (Minimal Lower Layer Protocol) support for HL7 v2.x message transmission ov
 
 ```toml
 [dependencies]
-vyna-hl7-mllp = "0.9"
+vyna-hl7-mllp = "0.13"
 
 # For TLS support
-vyna-hl7-mllp = { version = "0.9", features = ["tls"] }
+vyna-hl7-mllp = { version = "0.13", features = ["tls"] }
 
 # For testing
-vyna-hl7-mllp = { version = "0.9", features = ["testing"] }
+vyna-hl7-mllp = { version = "0.13", features = ["testing"] }
 ```
 
 ## Quick Start - Client
@@ -74,7 +74,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Accept connections indefinitely
     loop {
-        let mut conn = server.accept().await?;
+        // One failed connection must not stop the server.
+        let mut conn = match server.accept().await {
+            Ok(conn) => conn,
+            Err(e) => {
+                eprintln!("accept failed: {e}");
+                continue;
+            }
+        };
 
         tokio::spawn(async move {
             while let Ok(message) = conn.receive_message().await {
@@ -125,7 +132,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Secure MLLP server listening on port 2576");
 
     loop {
-        let mut conn = server.accept().await?;
+        // One failed connection must not stop the server.
+        let mut conn = match server.accept().await {
+            Ok(conn) => conn,
+            Err(e) => {
+                eprintln!("accept failed: {e}");
+                continue;
+            }
+        };
         // ... receive_message / send_message as in the plain server
     }
 }

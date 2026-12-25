@@ -11,6 +11,7 @@ pub struct DftP03Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     patient_id: Option<String>,
     patient_name: Option<(String, String)>,
     transaction_code: Option<String>,
@@ -28,6 +29,7 @@ impl DftP03Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             patient_id: None,
             patient_name: None,
             transaction_code: None,
@@ -35,6 +37,19 @@ impl DftP03Builder {
             transaction_date: None,
             transaction_type: None,
         }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.control_id = Some(id.to_string());
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -98,7 +113,7 @@ impl DftP03Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -109,7 +124,9 @@ impl DftP03Builder {
         let mut pid = Segment::new("PID");
         pid.add_field(Field::from_value("1"));
         pid.add_field(Field::from_value(""));
-        pid.add_field(Field::from_value(self.patient_id.as_deref().unwrap_or("")));
+        pid.add_field(Field::from_delimited(
+            self.patient_id.as_deref().unwrap_or(""),
+        ));
         pid.add_field(Field::from_value(""));
 
         if let Some((family, given)) = &self.patient_name {
@@ -159,6 +176,19 @@ impl DftP11Builder {
         let mut base = DftP03Builder::new(version);
         base.base = MessageBuilder::new(version, "DFT", "P11");
         Self { base }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.base = self.base.control_id(id);
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {

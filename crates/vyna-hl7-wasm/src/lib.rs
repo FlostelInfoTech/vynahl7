@@ -75,15 +75,15 @@ extern "C" {
 /// Current UTC time as HL7 DTM (`YYYYMMDDHHMMSS`) for MSH-7.
 #[cfg(target_arch = "wasm32")]
 fn current_msh_timestamp() -> String {
-    chrono::DateTime::from_timestamp_millis(js_date_now() as i64)
-        .map(|dt| dt.format("%Y%m%d%H%M%S").to_string())
+    jiff::Timestamp::from_millisecond(js_date_now() as i64)
+        .map(|dt| dt.strftime("%Y%m%d%H%M%S").to_string())
         .unwrap_or_default()
 }
 
 /// Current UTC time as HL7 DTM (`YYYYMMDDHHMMSS`) for MSH-7.
 #[cfg(not(target_arch = "wasm32"))]
 fn current_msh_timestamp() -> String {
-    chrono::Utc::now().format("%Y%m%d%H%M%S").to_string()
+    jiff::Timestamp::now().strftime("%Y%m%d%H%M%S").to_string()
 }
 
 /// Message control ID for MSH-10. The wasm32 variant mirrors core's
@@ -482,8 +482,8 @@ mod tests {
     #[wasm_bindgen_test]
     fn test_create_message_uses_wasm_safe_clock() {
         // Pre-fix this trapped ("time not implemented on this platform"):
-        // `generate_control_id` and `chrono::Utc::now` both need
-        // `SystemTime`, which wasm32-unknown-unknown lacks.
+        // `generate_control_id` needs `SystemTime`, which
+        // wasm32-unknown-unknown lacks.
         let msg = create_message("2.5", "ADT^A01", "App", "Fac").unwrap();
         let terser = Terser::new(msg.inner());
         let ts = terser.get("MSH-7").unwrap().unwrap();

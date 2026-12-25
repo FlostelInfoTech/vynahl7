@@ -1,11 +1,11 @@
 //! AllergyIntolerance converter - AL1 segment to FHIR AllergyIntolerance resource
 
-use super::coding_systems::convert_coding_system;
+use super::codes;
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::allergy_intolerance::*;
 use crate::resources::common::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming AL1 segments to FHIR AllergyIntolerance resources
 pub struct AllergyIntoleranceConverter;
@@ -56,7 +56,13 @@ impl AllergyIntoleranceConverter {
         if let Ok(Some(allergen_type)) = terser.get(&type_path)
             && !allergen_type.is_empty()
         {
-            allergy.category = Some(vec![Self::convert_allergen_type(allergen_type)]);
+            allergy.category = Self::convert_allergen_type(allergen_type).map(|c| vec![c]);
+            // MC is a contraindication, a code of the site can be anything.
+            allergy.type_ = matches!(
+                allergen_type,
+                "DA" | "FA" | "MA" | "EA" | "AA" | "PA" | "LA"
+            )
+            .then(|| "allergy".to_string());
         }
 
         // AL1-3: Allergen Code/Mnemonic/Description
@@ -65,48 +71,13 @@ impl AllergyIntoleranceConverter {
         } else {
             format!("AL1({})-3", al1_index + 1)
         };
-        // Empty is absent (same rule as the allergen type above),
-        // but a text-only CWE (empty component 1, valued component 2)
-        // keeps its text instead of dropping the code entirely.
-        let code = terser
-            .get(&code_path)
-            .ok()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
-        // AL1-3-2: description text, AL1-3-3: coding system (1-based indexing)
-        let text = terser
-            .get(&format!("{code_path}-2"))
-            .ok()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
-        let system = terser
-            .get(&format!("{code_path}-3"))
-            .ok()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .map(convert_coding_system);
-        match (code, text) {
-            (Some(code), text) => {
-                allergy.code = Some(CodeableConcept {
-                    coding: Some(vec![Coding {
-                        system,
-                        version: None,
-                        code: Some(code.clone()),
-                        display: text.clone(),
-                    }]),
-                    text: text.or(Some(code)),
-                });
-            }
-            (None, Some(text)) => {
-                allergy.code = Some(CodeableConcept {
-                    coding: None,
-                    text: Some(text),
-                });
-            }
-            (None, None) => {}
-        }
+        allergy.code = codes::concept_at(&terser, &code_path, None).map(|mut concept| {
+            // The text people read: that of the code, else the code.
+            let coding = concept.coding.iter().flatten().next();
+            let text = coding.and_then(|c| c.display.clone().or_else(|| c.code.clone()));
+            concept.text = concept.text.or(text);
+            concept
+        });
 
         // AL1-4: Allergy Severity Code
         let severity_path = if al1_index == 0 {
@@ -118,7 +89,36 @@ impl AllergyIntoleranceConverter {
         if let Ok(Some(severity)) = terser.get(&severity_path)
             && !severity.is_empty()
         {
-            allergy.criticality = Some(Self::convert_severity(severity));
+            allergy.criticality = Self::convert_severity(severity);
+        }
+
+        // AL1-5: Allergy Reaction Code -> reaction, with the severity of
+        // AL1-4: `moderate` has no criticality.
+        let segment = format!("AL1({})", al1_index + 1);
+        let mut manifestation = Vec::new();
+        for repetition in 1.. {
+            let Ok(Some(reaction)) = terser.get(&format!("{segment}-5({repetition})")) else {
+                break;
+            };
+            if !reaction.is_empty() {
+                manifestation.push(CodeableConcept {
+                    coding: None,
+                    text: Some(reaction.to_string()),
+                });
+            }
+        }
+        if !manifestation.is_empty() {
+            let severity = terser.get(&severity_path).ok().flatten();
+            allergy.reaction = Some(vec![AllergyIntoleranceReaction {
+                substance: None,
+                manifestation,
+                severity: match severity {
+                    Some("SV") => Some("severe".to_string()),
+                    Some("MO") => Some("moderate".to_string()),
+                    Some("MI") => Some("mild".to_string()),
+                    _ => None,
+                },
+            }]);
         }
 
         // Link to patient. Empty is absent: it must not become a
@@ -127,7 +127,7 @@ impl AllergyIntoleranceConverter {
             && !patient_id.is_empty()
         {
             allergy.patient = Some(Reference {
-                reference: Some(format!("Patient/{}", patient_id)),
+                reference: Some(super::reference_to("Patient", patient_id)),
                 type_: Some("Patient".to_string()),
                 identifier: None,
                 display: None,
@@ -149,21 +149,26 @@ impl AllergyIntoleranceConverter {
         Ok(allergy)
     }
 
-    fn convert_allergen_type(code: &str) -> String {
-        match code {
-            "DA" => "medication".to_string(),
-            "FA" => "food".to_string(),
-            "MA" | "EA" => "environment".to_string(),
-            _ => "environment".to_string(),
-        }
+    /// The category for an allergen type (table 0127), as HL7's v2-to-FHIR
+    /// guide maps it. It has none for MA and MC (miscellaneous).
+    fn convert_allergen_type(code: &str) -> Option<String> {
+        let category = match code {
+            "DA" => "medication",
+            "FA" => "food",
+            "AA" => "biologic",                  // Animal
+            "EA" | "PA" | "LA" => "environment", // Environmental, plant, pollen
+            _ => return None,
+        };
+        Some(category.to_string())
     }
 
-    fn convert_severity(code: &str) -> String {
+    /// The criticality for a severity (table 0128), as HL7's v2-to-FHIR guide
+    /// maps it. It has none for MO (moderate) and U (unknown).
+    fn convert_severity(code: &str) -> Option<String> {
         match code {
-            "MI" => "low".to_string(),
-            "MO" => "low".to_string(),
-            "SV" => "high".to_string(),
-            _ => "unable-to-assess".to_string(),
+            "MI" => Some("low".to_string()),
+            "SV" => Some("high".to_string()),
+            _ => None,
         }
     }
 }
@@ -201,7 +206,8 @@ mod tests {
         assert_eq!(allergies.len(), 2);
         assert_eq!(allergies[0].category, Some(vec!["medication".to_string()]));
         assert_eq!(allergies[1].category, Some(vec!["food".to_string()]));
-        assert_eq!(allergies[1].criticality, Some("low".to_string()));
+        assert_eq!(allergies[0].criticality.as_deref(), Some("high"));
+        assert_eq!(allergies[1].criticality, None);
         let code = |a: &AllergyIntolerance| {
             a.code.as_ref().unwrap().coding.as_ref().unwrap()[0]
                 .code
@@ -283,8 +289,7 @@ mod tests {
     #[test]
     fn test_allergy_system_uses_shared_table() {
         // AL1-3-3 resolves through the shared coding-system table:
-        // known systems become FHIR URIs, unknown ones keep the
-        // `urn:oid:` fallback.
+        // known systems become FHIR URIs, a local name has none.
         let hl7 = "MSH|^~\\&|System|Hospital|EMR|Hospital|20240315||ADT^A01|MSG123|P|2.5\r\
                    PID|1||12345|||DOE^JOHN||19800101|M\r\
                    AL1|1|DA|1191^ASPIRIN^RXNORM|SV";
@@ -302,7 +307,7 @@ mod tests {
         let message = parse_message(hl7).unwrap();
         let allergies = AllergyIntoleranceConverter::convert_all(&message).unwrap();
         let coding = &allergies[0].code.as_ref().unwrap().coding.as_ref().unwrap()[0];
-        assert_eq!(coding.system.as_deref(), Some("urn:oid:LOCAL"));
+        assert_eq!(coding.system, None);
     }
 
     #[test]

@@ -42,7 +42,7 @@
               "name": "Universal ID",
               "data_type": "ST",
               "required": false,
-              "max_length": 199
+              "max_length": 999
             },
             "3": {
               "name": "Universal ID Type",
@@ -72,7 +72,7 @@
               "name": "Universal ID",
               "data_type": "ST",
               "required": false,
-              "max_length": 199
+              "max_length": 999
             },
             "3": {
               "name": "Universal ID Type",
@@ -102,7 +102,7 @@
               "name": "Universal ID",
               "data_type": "ST",
               "required": false,
-              "max_length": 199
+              "max_length": 999
             },
             "3": {
               "name": "Universal ID Type",
@@ -132,7 +132,7 @@
               "name": "Universal ID",
               "data_type": "ST",
               "required": false,
-              "max_length": 199
+              "max_length": 999
             },
             "3": {
               "name": "Universal ID Type",
@@ -191,7 +191,7 @@
           "data_type": "ST",
           "required": true,
           "repeating": false,
-          "max_length": 20
+          "max_length": 199
         },
         "11": {
           "name": "Processing ID",
@@ -203,7 +203,7 @@
             "1": {
               "name": "Processing ID",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 1,
               "table_id": "0103"
             },
@@ -226,7 +226,7 @@
             "1": {
               "name": "Version ID",
               "data_type": "ID",
-              "required": true,
+              "required": false,
               "max_length": 5,
               "table_id": "0104"
             },
@@ -584,7 +584,7 @@
               "name": "Check Digit",
               "data_type": "NM",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -1022,7 +1022,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -1067,13 +1067,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -1094,7 +1094,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -1139,13 +1139,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -1166,7 +1166,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -1211,13 +1211,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -1517,7 +1517,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0005",
           "components": {
             "1": {
@@ -1942,7 +1942,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0296",
           "components": {
             "1": {
@@ -2008,7 +2008,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0002",
           "components": {
             "1": {
@@ -2074,7 +2074,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0006",
           "components": {
             "1": {
@@ -2152,7 +2152,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -2197,13 +2197,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -2254,7 +2254,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -2299,13 +2299,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -2314,7 +2314,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0189",
           "components": {
             "1": {
@@ -2402,7 +2402,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0171",
           "components": {
             "1": {
@@ -2468,7 +2468,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0172",
           "components": {
             "1": {
@@ -2534,7 +2534,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0212",
           "components": {
             "1": {
@@ -2649,7 +2649,7 @@
               "name": "Universal ID",
               "data_type": "ST",
               "required": false,
-              "max_length": 199
+              "max_length": 999
             },
             "3": {
               "name": "Universal ID Type",
@@ -2665,7 +2665,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0446",
           "components": {
             "1": {
@@ -2731,7 +2731,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0447",
           "components": {
             "1": {
@@ -2804,7 +2804,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0429",
           "components": {
             "1": {
@@ -2870,7 +2870,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0171",
           "components": {
             "1": {
@@ -2984,7 +2984,7 @@
               "name": "Check Digit",
               "data_type": "NM",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -3101,7 +3101,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -3167,13 +3167,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -3234,7 +3234,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -3279,13 +3279,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -3294,7 +3294,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0215",
           "components": {
             "1": {
@@ -3399,7 +3399,7 @@
               "name": "Check Digit",
               "data_type": "NM",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -3447,7 +3447,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0435",
           "components": {
             "1": {
@@ -3672,7 +3672,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0063",
           "components": {
             "1": {
@@ -4089,7 +4089,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0131",
           "components": {
             "1": {
@@ -4217,7 +4217,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -4262,13 +4262,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -4301,7 +4301,7 @@
               "name": "Check Digit",
               "data_type": "NM",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -4349,7 +4349,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0002",
           "components": {
             "1": {
@@ -4445,7 +4445,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0171",
           "components": {
             "1": {
@@ -4511,7 +4511,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0296",
           "components": {
             "1": {
@@ -4585,7 +4585,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0215",
           "components": {
             "1": {
@@ -4667,7 +4667,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0006",
           "components": {
             "1": {
@@ -4881,7 +4881,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0189",
           "components": {
             "1": {
@@ -4947,7 +4947,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0222",
           "components": {
             "1": {
@@ -5363,7 +5363,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -5408,13 +5408,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -5431,7 +5431,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0005",
           "components": {
             "1": {
@@ -5651,7 +5651,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -5696,13 +5696,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -5863,7 +5863,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -5929,13 +5929,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -6014,7 +6014,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -6080,13 +6080,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -6165,7 +6165,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -6231,13 +6231,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -6446,7 +6446,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -6512,13 +6512,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -6547,7 +6547,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -6592,13 +6592,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -6771,7 +6771,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0114",
           "components": {
             "1": {
@@ -7078,7 +7078,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -7123,13 +7123,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -7216,7 +7216,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -7282,13 +7282,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         }
@@ -7386,7 +7386,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0129",
           "components": {
             "1": {
@@ -7452,7 +7452,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -7517,7 +7517,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -7706,7 +7706,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -7772,13 +7772,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -7880,7 +7880,7 @@
               "name": "Check Digit",
               "data_type": "NM",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -7973,7 +7973,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0218",
           "components": {
             "1": {
@@ -8093,7 +8093,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0430",
           "components": {
             "1": {
@@ -8159,7 +8159,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0431",
           "components": {
             "1": {
@@ -8225,7 +8225,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0432",
           "components": {
             "1": {
@@ -8291,7 +8291,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0433",
           "components": {
             "1": {
@@ -8357,7 +8357,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0434",
           "components": {
             "1": {
@@ -8439,7 +8439,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0435",
           "components": {
             "1": {
@@ -8629,7 +8629,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -8674,13 +8674,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -8713,7 +8713,7 @@
               "name": "Check Digit",
               "data_type": "NM",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -9129,7 +9129,7 @@
               "name": "Check Digit",
               "data_type": "NM",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -9189,7 +9189,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -9234,13 +9234,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -9273,7 +9273,7 @@
               "name": "Check Digit",
               "data_type": "NM",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -9812,7 +9812,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -9878,13 +9878,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -9923,7 +9923,7 @@
           "data_type": "IS",
           "required": false,
           "repeating": false,
-          "max_length": 8,
+          "max_length": 20,
           "table_id": "0042"
         },
         "36": {
@@ -10386,7 +10386,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -10431,13 +10431,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -10491,7 +10491,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -10536,13 +10536,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -10627,7 +10627,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -10693,13 +10693,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -11180,7 +11180,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -11225,13 +11225,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -11252,7 +11252,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -11297,13 +11297,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -14090,7 +14090,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -14135,13 +14135,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -15150,7 +15150,7 @@
               "name": "Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "3": {
               "name": "Check Digit Scheme",
@@ -15195,13 +15195,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -15242,7 +15242,7 @@
               "name": "Check Digit",
               "data_type": "NM",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -16456,7 +16456,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0127",
           "components": {
             "1": {
@@ -16522,7 +16522,7 @@
           "data_type": "CWE",
           "required": true,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -16587,7 +16587,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0128",
           "components": {
             "1": {
@@ -16682,7 +16682,7 @@
           "data_type": "EI",
           "required": false,
           "repeating": false,
-          "max_length": 22,
+          "max_length": 427,
           "components": {
             "1": {
               "name": "Entity Identifier",
@@ -16717,7 +16717,7 @@
           "data_type": "EI",
           "required": false,
           "repeating": false,
-          "max_length": 22,
+          "max_length": 427,
           "components": {
             "1": {
               "name": "Entity Identifier",
@@ -16803,7 +16803,7 @@
           "data_type": "TQ",
           "required": false,
           "repeating": true,
-          "max_length": 200,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Quantity",
@@ -16907,7 +16907,7 @@
           "data_type": "XCN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 3220,
           "components": {
             "1": {
               "name": "ID Number",
@@ -16976,7 +16976,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -17042,13 +17042,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -17126,7 +17126,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -17192,13 +17192,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -17207,7 +17207,7 @@
           "data_type": "XCN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 3220,
           "components": {
             "1": {
               "name": "ID Number",
@@ -17276,7 +17276,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -17342,13 +17342,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -17815,7 +17815,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -17881,13 +17881,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -17986,7 +17986,7 @@
               "name": "Check Digit",
               "data_type": "NM",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "5": {
               "name": "Check Digit Scheme",
@@ -19270,7 +19270,7 @@
           "data_type": "EI",
           "required": false,
           "repeating": false,
-          "max_length": 22,
+          "max_length": 427,
           "components": {
             "1": {
               "name": "Entity Identifier",
@@ -19305,7 +19305,7 @@
           "data_type": "EI",
           "required": false,
           "repeating": false,
-          "max_length": 22,
+          "max_length": 427,
           "components": {
             "1": {
               "name": "Entity Identifier",
@@ -19340,7 +19340,7 @@
           "data_type": "CWE",
           "required": true,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -19430,7 +19430,7 @@
           "data_type": "CQ",
           "required": false,
           "repeating": false,
-          "max_length": 20,
+          "max_length": 722,
           "components": {
             "1": {
               "name": "Quantity",
@@ -19450,7 +19450,7 @@
           "data_type": "XCN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 3220,
           "components": {
             "1": {
               "name": "ID Number",
@@ -19519,7 +19519,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -19585,13 +19585,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -19608,7 +19608,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -19729,7 +19729,7 @@
           "data_type": "XCN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 3220,
           "components": {
             "1": {
               "name": "ID Number",
@@ -19798,7 +19798,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -19864,13 +19864,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -19879,7 +19879,7 @@
           "data_type": "XTN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 2743,
           "components": {
             "2": {
               "name": "Telecommunication Use Code",
@@ -19985,28 +19985,28 @@
           "data_type": "ST",
           "required": false,
           "repeating": false,
-          "max_length": 60
+          "max_length": 199
         },
         "19": {
           "name": "Placer Field 2",
           "data_type": "ST",
           "required": false,
           "repeating": false,
-          "max_length": 60
+          "max_length": 199
         },
         "20": {
           "name": "Filler Field 1",
           "data_type": "ST",
           "required": false,
           "repeating": false,
-          "max_length": 60
+          "max_length": 199
         },
         "21": {
           "name": "Filler Field 2",
           "data_type": "ST",
           "required": false,
           "repeating": false,
-          "max_length": 60
+          "max_length": 199
         },
         "22": {
           "name": "Results Rpt/Status Chng - Date/Time",
@@ -20077,7 +20077,7 @@
           "data_type": "TQ",
           "required": false,
           "repeating": true,
-          "max_length": 200,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Quantity",
@@ -20154,7 +20154,7 @@
           "data_type": "XCN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 3220,
           "components": {
             "1": {
               "name": "ID Number",
@@ -20223,7 +20223,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -20289,13 +20289,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -20304,7 +20304,7 @@
           "data_type": "EIP",
           "required": false,
           "repeating": false,
-          "max_length": 200,
+          "max_length": 855,
           "components": {
             "1": {
               "name": "Placer Assigned Identifier",
@@ -20333,7 +20333,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -20656,14 +20656,14 @@
           "data_type": "NM",
           "required": false,
           "repeating": false,
-          "max_length": 4
+          "max_length": 16
         },
         "38": {
           "name": "Transport Logistics of Collected Sample",
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -20728,7 +20728,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -20793,7 +20793,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -20874,7 +20874,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -21051,7 +21051,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0411",
           "components": {
             "1": {
@@ -21117,7 +21117,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0411",
           "components": {
             "1": {
@@ -21183,7 +21183,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0476",
           "components": {
             "1": {
@@ -22960,7 +22960,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -23026,13 +23026,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -23223,7 +23223,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 2,
+          "max_length": 3,
           "table_id": "0125"
         },
         "3": {
@@ -23231,7 +23231,7 @@
           "data_type": "CWE",
           "required": true,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -23303,14 +23303,14 @@
           "data_type": "Varies",
           "required": false,
           "repeating": true,
-          "max_length": 65536
+          "max_length": 99999
         },
         "6": {
           "name": "Units",
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -23432,7 +23432,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -23497,7 +23497,7 @@
           "data_type": "XCN",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 3220,
           "components": {
             "1": {
               "name": "ID Number",
@@ -23566,7 +23566,7 @@
               "name": "Identifier Check Digit",
               "data_type": "ST",
               "required": false,
-              "max_length": 1
+              "max_length": 4
             },
             "12": {
               "name": "Check Digit Scheme",
@@ -23632,13 +23632,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -23647,7 +23647,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -23712,7 +23712,7 @@
           "data_type": "EI",
           "required": false,
           "repeating": true,
-          "max_length": 22,
+          "max_length": 427,
           "components": {
             "1": {
               "name": "Entity Identifier",
@@ -23888,7 +23888,7 @@
           "name": "Performing Organization Name",
           "data_type": "XON",
           "required": false,
-          "repeating": true,
+          "repeating": false,
           "components": {
             "1": {
               "name": "Organization Name",
@@ -23946,7 +23946,7 @@
           "name": "Performing Organization Address",
           "data_type": "XAD",
           "required": false,
-          "repeating": true,
+          "repeating": false,
           "components": {
             "1": {
               "name": "Street Address",
@@ -24069,7 +24069,7 @@
           "name": "Performing Organization Medical Director",
           "data_type": "XCN",
           "required": false,
-          "repeating": true,
+          "repeating": false,
           "components": {
             "1": {
               "name": "ID Number",
@@ -24207,7 +24207,7 @@
           "data_type": "EIP",
           "required": false,
           "repeating": false,
-          "max_length": 80,
+          "max_length": 855,
           "components": {
             "1": {
               "name": "Placer Assigned Identifier",
@@ -24228,7 +24228,7 @@
           "data_type": "EIP",
           "required": false,
           "repeating": true,
-          "max_length": 80,
+          "max_length": 855,
           "components": {
             "1": {
               "name": "Placer Assigned Identifier",
@@ -24249,7 +24249,7 @@
           "data_type": "CWE",
           "required": true,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0487",
           "components": {
             "1": {
@@ -24315,7 +24315,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0541",
           "components": {
             "1": {
@@ -24381,7 +24381,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0371",
           "components": {
             "1": {
@@ -24447,7 +24447,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0488",
           "components": {
             "1": {
@@ -24513,7 +24513,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -24578,7 +24578,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0542",
           "components": {
             "1": {
@@ -24644,7 +24644,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0543",
           "components": {
             "1": {
@@ -24710,7 +24710,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0369",
           "components": {
             "1": {
@@ -24810,7 +24810,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0376",
           "components": {
             "1": {
@@ -24876,7 +24876,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0489",
           "components": {
             "1": {
@@ -24942,7 +24942,7 @@
           "data_type": "DR",
           "required": false,
           "repeating": false,
-          "max_length": 26,
+          "max_length": 49,
           "components": {
             "1": {
               "name": "Range Start Date/Time",
@@ -24981,7 +24981,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0490",
           "components": {
             "1": {
@@ -25047,7 +25047,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0491",
           "components": {
             "1": {
@@ -25113,7 +25113,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0492",
           "components": {
             "1": {
@@ -25179,7 +25179,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": true,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0493",
           "components": {
             "1": {
@@ -25245,7 +25245,7 @@
           "data_type": "CQ",
           "required": false,
           "repeating": false,
-          "max_length": 20,
+          "max_length": 722,
           "components": {
             "1": {
               "name": "Quantity",
@@ -25272,7 +25272,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "components": {
             "1": {
               "name": "Identifier",
@@ -25337,7 +25337,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0544",
           "components": {
             "1": {
@@ -25403,7 +25403,7 @@
           "data_type": "CWE",
           "required": false,
           "repeating": false,
-          "max_length": 250,
+          "max_length": 705,
           "table_id": "0494",
           "components": {
             "1": {

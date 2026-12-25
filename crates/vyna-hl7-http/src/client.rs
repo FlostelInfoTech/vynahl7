@@ -374,7 +374,7 @@ impl HttpClient {
             .client
             .post(&self.endpoint)
             .header("Content-Type", content_type)
-            .header("Date", chrono::Utc::now().to_rfc2822())
+            .header("Date", crate::http_date(jiff::Timestamp::now()))
             .body(body.to_vec());
 
         // Add authentication if configured

@@ -9,7 +9,7 @@
 //!
 //! let ts: Hl7DateTime = "20240101120000.123+0800".parse().unwrap();
 //! assert_eq!(ts.encode(), "20240101120000.123+0800");
-//! assert_eq!(ts.to_utc().to_rfc3339(), "2024-01-01T04:00:00.123+00:00");
+//! assert_eq!(ts.to_utc().unwrap().to_string(), "2024-01-01T04:00:00.123Z");
 //! ```
 //!
 //! Equality is structural: values with different precision are not equal,
@@ -19,7 +19,11 @@
 use std::fmt;
 use std::str::FromStr;
 
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike, Utc};
+use jiff::{
+    Timestamp,
+    civil::{Date, DateTime, Time},
+    tz::{Offset, TimeZone},
+};
 
 use crate::error::{Error, Result};
 
@@ -69,7 +73,7 @@ pub enum TsPrecision {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Hl7Date {
-    date: NaiveDate,
+    date: Date,
     precision: DatePrecision,
 }
 
@@ -97,7 +101,7 @@ impl Hl7Date {
     }
 
     /// The calendar date (month/day default to 1 below the precision).
-    pub fn date(&self) -> NaiveDate {
+    pub fn date(&self) -> Date {
         self.date
     }
 
@@ -109,9 +113,9 @@ impl Hl7Date {
     /// Encode back to HL7, preserving precision.
     pub fn encode(&self) -> String {
         match self.precision {
-            DatePrecision::Year => self.date.format("%Y").to_string(),
-            DatePrecision::Month => self.date.format("%Y%m").to_string(),
-            DatePrecision::Day => self.date.format("%Y%m%d").to_string(),
+            DatePrecision::Year => self.date.strftime("%Y").to_string(),
+            DatePrecision::Month => self.date.strftime("%Y%m").to_string(),
+            DatePrecision::Day => self.date.strftime("%Y%m%d").to_string(),
         }
     }
 }
@@ -135,7 +139,7 @@ impl fmt::Display for Hl7Date {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Hl7Time {
-    time: NaiveTime,
+    time: Time,
     precision: TimePrecision,
     /// Fractional-second digits (0 when absent), preserved for round-trips.
     frac_digits: u8,
@@ -174,7 +178,7 @@ impl Hl7Time {
             ));
         }
         let nanos = frac_to_nanos(frac)?;
-        let time = NaiveTime::from_hms_nano_opt(hour, minute, second, nanos).ok_or_else(|| {
+        let time = Time::new(hour, minute, second, nanos).map_err(|_| {
             Error::parse(format!(
                 "TM has out-of-range fields: '{}'",
                 truncate_value(s)
@@ -194,7 +198,7 @@ impl Hl7Time {
     }
 
     /// The time of day (fields below the precision read as zero).
-    pub fn time(&self) -> NaiveTime {
+    pub fn time(&self) -> Time {
         self.time
     }
 
@@ -211,13 +215,16 @@ impl Hl7Time {
     /// Encode back to HL7, preserving precision, fraction, and offset.
     pub fn encode(&self) -> String {
         let mut out = match self.precision {
-            TimePrecision::Hour => self.time.format("%H").to_string(),
-            TimePrecision::Minute => self.time.format("%H%M").to_string(),
+            TimePrecision::Hour => self.time.strftime("%H").to_string(),
+            TimePrecision::Minute => self.time.strftime("%H%M").to_string(),
             TimePrecision::Second => {
-                let mut base = self.time.format("%H%M%S").to_string();
+                let mut base = self.time.strftime("%H%M%S").to_string();
                 if self.frac_digits > 0 {
                     base.push('.');
-                    base.push_str(&format_nanos(self.time.nanosecond(), self.frac_digits));
+                    base.push_str(&format_nanos(
+                        self.time.subsec_nanosecond(),
+                        self.frac_digits,
+                    ));
                 }
                 base
             }
@@ -248,7 +255,7 @@ impl fmt::Display for Hl7Time {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Hl7DateTime {
-    datetime: NaiveDateTime,
+    datetime: DateTime,
     precision: TsPrecision,
     /// Fractional-second digits (0 when absent), preserved for round-trips.
     frac_digits: u8,
@@ -259,23 +266,29 @@ pub struct Hl7DateTime {
 impl Hl7DateTime {
     /// Parse `YYYY[MM[DD[HH[MM[SS[.S...]]]]]][+/-ZZZZ]`.
     pub fn parse(s: &str) -> Result<Self> {
+        let out_of_range = || {
+            Error::parse(format!(
+                "TS has out-of-range fields: '{}'",
+                truncate_value(s)
+            ))
+        };
         let (main, offset) = split_offset(s, "TS")?;
         let (digits, frac) = split_fraction(main, "TS")?;
         let (datetime, precision) = match digits.len() {
             4 => (
-                parse_ymd(digits, 1, 1, "TS")?.and_hms_opt(0, 0, 0),
+                parse_ymd(digits, 1, 1, "TS")?.at(0, 0, 0, 0),
                 TsPrecision::Year,
             ),
             6 => {
                 let month = parse_two(digits, 4, "TS month")?;
                 (
-                    parse_ymd(&digits[0..4], month, 1, "TS")?.and_hms_opt(0, 0, 0),
+                    parse_ymd(&digits[0..4], month, 1, "TS")?.at(0, 0, 0, 0),
                     TsPrecision::Month,
                 )
             }
             8 => {
                 let date = parse_full_date(digits, "TS")?;
-                (date.and_hms_opt(0, 0, 0), TsPrecision::Day)
+                (date.at(0, 0, 0, 0), TsPrecision::Day)
             }
             10 | 12 | 14 => {
                 let date_prefix = digits.get(0..8).ok_or_else(|| {
@@ -303,7 +316,9 @@ impl Hl7DateTime {
                 };
                 let nanos = frac_to_nanos(frac)?;
                 (
-                    date.and_hms_nano_opt(hour, minute, second, nanos),
+                    Time::new(hour, minute, second, nanos)
+                        .map(|time| date.to_datetime(time))
+                        .map_err(|_| out_of_range())?,
                     precision,
                 )
             }
@@ -318,12 +333,6 @@ impl Hl7DateTime {
                 "TS fractional seconds require seconds precision (YYYYMMDDHHMMSS.S)".to_string(),
             ));
         }
-        let datetime = datetime.ok_or_else(|| {
-            Error::parse(format!(
-                "TS has out-of-range fields: '{}'",
-                truncate_value(s)
-            ))
-        })?;
         Ok(Self {
             datetime,
             precision,
@@ -338,7 +347,7 @@ impl Hl7DateTime {
     }
 
     /// The local date and time (fields below the precision read as zero).
-    pub fn datetime(&self) -> NaiveDateTime {
+    pub fn datetime(&self) -> DateTime {
         self.datetime
     }
 
@@ -353,34 +362,32 @@ impl Hl7DateTime {
     }
 
     /// The instant in UTC. Values without an offset are taken as already UTC.
-    pub fn to_utc(&self) -> DateTime<Utc> {
-        match self.offset_minutes {
-            Some(minutes) => {
-                let offset = FixedOffset::east_opt(minutes * 60)
-                    .unwrap_or(FixedOffset::east_opt(0).unwrap());
-                offset
-                    .from_local_datetime(&self.datetime)
-                    .single()
-                    .map(|dt| dt.to_utc())
-                    .unwrap_or_else(|| DateTime::from_naive_utc_and_offset(self.datetime, Utc))
-            }
-            None => DateTime::from_naive_utc_and_offset(self.datetime, Utc),
-        }
+    ///
+    /// `None` when the instant is outside the range of [`Timestamp`], which
+    /// ends on 9999-12-30. The "no end date" value `99991231` is such a
+    /// value; [`datetime`](Self::datetime) and [`encode`](Self::encode)
+    /// have it as it was sent.
+    pub fn to_utc(&self) -> Option<Timestamp> {
+        let offset = Offset::from_seconds(self.offset_minutes.unwrap_or(0) * 60).ok()?;
+        TimeZone::fixed(offset).to_timestamp(self.datetime).ok()
     }
 
     /// Encode back to HL7, preserving precision, fraction, and offset.
     pub fn encode(&self) -> String {
         let mut out = match self.precision {
-            TsPrecision::Year => self.datetime.format("%Y").to_string(),
-            TsPrecision::Month => self.datetime.format("%Y%m").to_string(),
-            TsPrecision::Day => self.datetime.format("%Y%m%d").to_string(),
-            TsPrecision::Hour => self.datetime.format("%Y%m%d%H").to_string(),
-            TsPrecision::Minute => self.datetime.format("%Y%m%d%H%M").to_string(),
+            TsPrecision::Year => self.datetime.strftime("%Y").to_string(),
+            TsPrecision::Month => self.datetime.strftime("%Y%m").to_string(),
+            TsPrecision::Day => self.datetime.strftime("%Y%m%d").to_string(),
+            TsPrecision::Hour => self.datetime.strftime("%Y%m%d%H").to_string(),
+            TsPrecision::Minute => self.datetime.strftime("%Y%m%d%H%M").to_string(),
             TsPrecision::Second => {
-                let mut base = self.datetime.format("%Y%m%d%H%M%S").to_string();
+                let mut base = self.datetime.strftime("%Y%m%d%H%M%S").to_string();
                 if self.frac_digits > 0 {
                     base.push('.');
-                    base.push_str(&format_nanos(self.datetime.nanosecond(), self.frac_digits));
+                    base.push_str(&format_nanos(
+                        self.datetime.subsec_nanosecond(),
+                        self.frac_digits,
+                    ));
                 }
                 base
             }
@@ -407,10 +414,10 @@ impl fmt::Display for Hl7DateTime {
 }
 
 /// Parse a 2-digit field at a byte offset.
-fn parse_two(s: &str, at: usize, what: &str) -> Result<u32> {
+fn parse_two(s: &str, at: usize, what: &str) -> Result<i8> {
     s.get(at..at + 2)
         .filter(|part| part.bytes().all(|b| b.is_ascii_digit()))
-        .and_then(|part| part.parse::<u32>().ok())
+        .and_then(|part| part.parse::<i8>().ok())
         .ok_or_else(|| {
             Error::parse(format!(
                 "{what} is not two digits in '{}'",
@@ -420,9 +427,9 @@ fn parse_two(s: &str, at: usize, what: &str) -> Result<u32> {
 }
 
 /// Parse `YYYY` plus month/day, rejecting impossible dates.
-fn parse_ymd(year: &str, month: u32, day: u32, what: &str) -> Result<NaiveDate> {
+fn parse_ymd(year: &str, month: i8, day: i8, what: &str) -> Result<Date> {
     let year_num = year
-        .parse::<i32>()
+        .parse::<i16>()
         .ok()
         .filter(|_| year.bytes().all(|b| b.is_ascii_digit()))
         .ok_or_else(|| {
@@ -431,7 +438,7 @@ fn parse_ymd(year: &str, month: u32, day: u32, what: &str) -> Result<NaiveDate> 
                 truncate_value(year)
             ))
         })?;
-    NaiveDate::from_ymd_opt(year_num, month, day).ok_or_else(|| {
+    Date::new(year_num, month, day).map_err(|_| {
         Error::parse(format!(
             "{what} has an impossible date: '{}-{month}-{day}'",
             truncate_value(year)
@@ -440,7 +447,7 @@ fn parse_ymd(year: &str, month: u32, day: u32, what: &str) -> Result<NaiveDate> 
 }
 
 /// Parse a full `YYYYMMDD` date.
-fn parse_full_date(s: &str, what: &str) -> Result<NaiveDate> {
+fn parse_full_date(s: &str, what: &str) -> Result<Date> {
     let month = parse_two(s, 4, &format!("{what} month"))?;
     let day = parse_two(s, 6, &format!("{what} day"))?;
     parse_ymd(&s[0..4], month, day, what)
@@ -507,11 +514,11 @@ fn split_fraction<'a>(s: &'a str, what: &str) -> Result<(&'a str, Option<&'a str
 }
 
 /// Scale fraction digits to nanoseconds.
-fn frac_to_nanos(frac: Option<&str>) -> Result<u32> {
+fn frac_to_nanos(frac: Option<&str>) -> Result<i32> {
     match frac {
         None => Ok(0),
         Some(f) => {
-            let mut nanos = f.parse::<u32>().map_err(|_| {
+            let mut nanos = f.parse::<i32>().map_err(|_| {
                 Error::parse(format!(
                     "fractional seconds overflow: '{}'",
                     truncate_value(f)
@@ -526,7 +533,7 @@ fn frac_to_nanos(frac: Option<&str>) -> Result<u32> {
 }
 
 /// Format nanoseconds back to the original digit count.
-fn format_nanos(nanos: u32, digits: u8) -> String {
+fn format_nanos(nanos: i32, digits: u8) -> String {
     let full = format!("{nanos:09}");
     full[..digits as usize].to_string()
 }
@@ -568,7 +575,7 @@ mod tests {
         }
         assert_eq!(
             "2024".parse::<Hl7Date>().unwrap().date(),
-            NaiveDate::from_ymd_opt(2024, 1, 1).unwrap()
+            jiff::civil::date(2024, 1, 1)
         );
     }
 
@@ -597,10 +604,7 @@ mod tests {
         }
         let time: Hl7Time = "143000.5-0530".parse().unwrap();
         assert_eq!(time.offset_minutes(), Some(-330));
-        assert_eq!(
-            time.time(),
-            NaiveTime::from_hms_milli_opt(14, 30, 0, 500).unwrap()
-        );
+        assert_eq!(time.time(), jiff::civil::time(14, 30, 0, 500_000_000));
     }
 
     #[test]
@@ -620,7 +624,26 @@ mod tests {
         assert_eq!(ts.precision(), TsPrecision::Second);
         assert_eq!(ts.offset_minutes(), Some(480));
         assert_eq!(ts.encode(), "20240101120000.123+0800");
-        assert_eq!(ts.to_utc().to_rfc3339(), "2024-01-01T04:00:00.123+00:00");
+        assert_eq!(ts.to_utc().unwrap().to_string(), "2024-01-01T04:00:00.123Z");
+    }
+
+    #[test]
+    fn to_utc_is_none_past_the_range_of_an_instant() {
+        for open_ended in ["99991231", "99991231235959", "99991231235959-1200"] {
+            let ts: Hl7DateTime = open_ended.parse().unwrap();
+            assert_eq!(ts.to_utc(), None, "{open_ended}");
+            assert_eq!(ts.encode(), open_ended);
+            assert_eq!(ts.datetime().date(), jiff::civil::date(9999, 12, 31));
+        }
+        for (input, utc) in [
+            ("20240101", "2024-01-01T00:00:00Z"),
+            ("20240101003000+2359", "2023-12-31T00:31:00Z"),
+            ("20231231233000-2359", "2024-01-01T23:29:00Z"),
+            ("00000101", "0000-01-01T00:00:00Z"),
+        ] {
+            let ts: Hl7DateTime = input.parse().unwrap();
+            assert_eq!(ts.to_utc().unwrap().to_string(), utc, "{input}");
+        }
     }
 
     #[test]
@@ -648,6 +671,7 @@ mod tests {
         // Impossible fields.
         assert!("20241301120000".parse::<Hl7DateTime>().is_err());
         assert!("20240101250000".parse::<Hl7DateTime>().is_err());
+        assert!("20240101120060".parse::<Hl7DateTime>().is_err());
         // Fraction requires seconds.
         assert!("20240315.5".parse::<Hl7DateTime>().is_err());
         assert!("202403151430.5".parse::<Hl7DateTime>().is_err());

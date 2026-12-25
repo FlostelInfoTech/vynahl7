@@ -75,7 +75,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     loop {
         // Accept connection (TLS handshake happens here)
-        let mut conn = server.accept().await?;
+        // One failed connection must not stop the server.
+        let mut conn = match server.accept().await {
+            Ok(conn) => conn,
+            Err(e) => {
+                eprintln!("accept failed: {e}");
+                continue;
+            }
+        };
         println!("✓ Client connected (TLS handshake successful)");
 
         // Spawn a task to handle this connection
@@ -147,7 +154,7 @@ fn create_ack(msg: &Message) -> Message {
     // Timestamp
     msh.fields.push(Field::from_value(format!(
         "{}",
-        chrono::Utc::now().format("%Y%m%d%H%M%S")
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S")
     )));
 
     // Security

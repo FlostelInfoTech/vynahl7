@@ -19,7 +19,7 @@ thiserror.workspace = true
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 serde-saphyr = { workspace = true, optional = true }
-chrono.workspace = true
+jiff.workspace = true
 regex.workspace = true
 
 [features]

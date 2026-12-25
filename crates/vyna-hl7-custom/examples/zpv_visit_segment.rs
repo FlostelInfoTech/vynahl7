@@ -15,7 +15,7 @@ z_segment! {
         2 => visit_number: String,          // Organization visit ID
         3 => patient_class: Option<String>, // E, I, O, etc.
         4 => department_code: Option<String>,
-        5 => attending_physician: Option<String>,
+        5 => attending_physician: Option<(String, String, String)>, // ID^family^given
     }
 }
 
@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .visit_number("V202401-12345")
         .patient_class("O")
         .department_code("CARDIO")
-        .attending_physician("DR^SMITH^JOHN")
+        .attending_physician(("D1001".to_string(), "SMITH".to_string(), "JOHN".to_string()))
         .build()?;
 
     println!("Created ZPV segment:");
@@ -39,8 +39,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Parse a message containing a ZPV segment
     let hl7_message = "MSH|^~\\&|SendApp|SendFac|RecApp|RecFac|20240315143000||ADT^A01|MSG001|P|2.5\r\
                        PID|1|12345|67890^^^MRN|DOE^JOHN^A||19800101|M\r\
-                       PV1|1|O|CARDIO^101^1||||DR^SMITH^JOHN|||||||||||V202401-12345\r\
-                       ZPV|OUTPATIENT|V202401-12345|O|CARDIO|DR^SMITH^JOHN";
+                       PV1|1|O|CARDIO^101^1||||D1001^SMITH^JOHN|||||||||||V202401-12345\r\
+                       ZPV|OUTPATIENT|V202401-12345|O|CARDIO|D1001^SMITH^JOHN";
 
     let message = parse_message(hl7_message)?;
 

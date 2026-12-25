@@ -4,8 +4,6 @@
 //! - Listens for HL7 messages over TCP
 //! - Parses incoming messages
 //! - Sends ACK responses
-
-use chrono::Utc;
 use vyna_hl7_core::{delimiters::Delimiters, field::Field, message::Message, segment::Segment};
 use vyna_hl7_mllp::MllpServer;
 
@@ -97,7 +95,10 @@ fn create_ack(
         msh.set_field_value(6, send_fac)?;
     }
 
-    msh.set_field_value(7, Utc::now().format("%Y%m%d%H%M%S").to_string())?;
+    msh.set_field_value(
+        7,
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S").to_string(),
+    )?;
 
     // Set MSH-9 to ACK^{trigger_event} (e.g., ACK^A01 for ADT^A01)
     let msg_type = if let Some((_event_type, trigger)) = original.get_message_type() {
@@ -105,9 +106,9 @@ fn create_ack(
     } else {
         String::from("ACK")
     };
-    msh.set_field_value(9, &msg_type)?;
+    msh.set_field(9, Field::from_delimited(&msg_type))?;
 
-    msh.set_field_value(10, format!("ACK{}", Utc::now().timestamp()))?;
+    msh.set_field_value(10, format!("ACK{}", jiff::Timestamp::now().as_second()))?;
     msh.set_field_value(11, "P")?;
     if let Some(version) = original.get_version() {
         msh.set_field_value(12, version.as_str())?;

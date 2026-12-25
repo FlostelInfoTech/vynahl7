@@ -30,6 +30,31 @@
 //! Absent and empty datetimes behave the same everywhere (field left unset);
 //! only present-but-invalid values follow the strict/lenient split above.
 //!
+//! A time without a zone gets the zone of MSH-7, the default of the message.
+//! If MSH-7 has none either, the FHIR value has no zone, which FHIR does not
+//! allow: it is not guessed, so add one before you send the resource.
+//!
+//! # Identifiers
+//!
+//! `Patient.id` is PID-3-1. FHIR allows letters, digits, `-` and `.`, up to
+//! 64 characters. Other characters become `-` and their hexadecimal value,
+//! and a longer ID is cut and ends in a hash. References use the same form.
+//!
+//! `Identifier.system` and `Coding.system` are addresses, so they hold only
+//! what is one. An OID, UUID or URL of the message is used as it is, and a
+//! coding system of table 0396 gets the address HL7 publishes for it. A name
+//! that has no address (`HOSP`, `99LAB`) goes to `assigner.display`, or
+//! leaves the coding without a system. If your site has addresses for its
+//! names, register them once at the start:
+//!
+//! ```
+//! use vyna_hl7_fhir::converters::{coding_systems, identifiers};
+//!
+//! identifiers::register_assigning_authority("HOSP", "urn:oid:2.16.840.1.113883.19.5")?;
+//! coding_systems::register_coding_system("99LAB", "https://hospital.example/lab-codes")?;
+//! # Ok::<(), vyna_hl7_fhir::ConversionError>(())
+//! ```
+//!
 //! # Examples
 //!
 //! ```rust,ignore
@@ -49,6 +74,7 @@ pub mod converters;
 pub mod error;
 pub mod mapping;
 pub mod resources;
+mod terser;
 
 pub use error::{ConversionError, ConversionResult};
 

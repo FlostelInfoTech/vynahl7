@@ -128,11 +128,9 @@ pub struct ParserConfig {
 
 /// Standard HL7 v2.x segment IDs of all versions, in order.
 ///
-/// ⚠️ hl7.org is the authority. Its segment index could not be read when this
-/// list was last extended (2026-12): the IDs are those of the shipped schemas,
-/// those HAPI implements for v2.1 to v2.8, and newer ones that have a page on
-/// v2plus.hl7.org (`CTR`, `DEV`, `DPS`, `DST`, `MCP`, `OMC`, `PM1`). An ID
-/// missing here only gives a warning; add one once hl7.org confirms it.
+/// These are the segments of the HL7 Comprehensive Database, v2.1 to
+/// v2.9.1 (<https://www.hl7.eu/HL7v2x/v291/hl7v291segm.htm> and the same
+/// page of the other versions, read 2026-12).
 ///
 /// Used by `ParserConfig::validate_segment_ids`: any parsed segment ID
 /// not in this table produces an `UnknownSegmentId` warning. Site-defined
@@ -143,18 +141,18 @@ pub(crate) const KNOWN_SEGMENT_IDS: &[&str] = &[
     "AUT", "BHS", "BLC", "BLG", "BPO", "BPX", "BTS", "BTX", "BUI", "CDM", "CDO", "CER", "CM0",
     "CM1", "CM2", "CNS", "CON", "CSP", "CSR", "CSS", "CTD", "CTI", "CTR", "DB1", "DEV", "DG1",
     "DMI", "DON", "DPS", "DRG", "DSC", "DSP", "DST", "ECD", "ECR", "EDU", "EQL", "EQP", "EQU",
-    "ERQ", "ERR", "EVN", "FAC", "FHS", "FT1", "FTS", "GOL", "GP1", "GP2", "GT1", "IAM", "IAR",
-    "IIM", "ILT", "IN1", "IN2", "IN3", "INV", "IPC", "IPR", "ISD", "ITM", "IVC", "IVT", "LAN",
-    "LCC", "LCH", "LDP", "LOC", "LRL", "MCP", "MFA", "MFE", "MFI", "MRG", "MSA", "MSH", "NCK",
-    "NDS", "NK1", "NPU", "NSC", "NST", "NTE", "OBR", "OBX", "ODS", "ODT", "OH1", "OH2", "OH3",
-    "OH4", "OM1", "OM2", "OM3", "OM4", "OM5", "OM6", "OM7", "OMC", "ORC", "ORG", "ORO", "OVR",
-    "PAC", "PCE", "PCR", "PD1", "PDA", "PDC", "PEO", "PES", "PID", "PKG", "PM1", "PMT", "PR1",
-    "PRA", "PRB", "PRC", "PRD", "PRT", "PSG", "PSH", "PSL", "PSS", "PTH", "PV1", "PV2", "PYE",
-    "QAK", "QCK", "QID", "QPD", "QRD", "QRF", "QRI", "RCP", "RDF", "RDT", "REL", "RF1", "RFI",
-    "RGS", "RMI", "ROL", "RQ1", "RQD", "RX1", "RXA", "RXC", "RXD", "RXE", "RXG", "RXO", "RXR",
-    "RXV", "SAC", "SCD", "SCH", "SCP", "SDD", "SFT", "SGH", "SGT", "SHP", "SID", "SLT", "SPM",
-    "SPR", "STF", "STZ", "TCC", "TCD", "TQ1", "TQ2", "TXA", "UAC", "UB1", "UB2", "URD", "URS",
-    "VAR", "VND", "VTQ",
+    "ERQ", "ERR", "EVN", "FAC", "FHS", "FT1", "FTS", "GOL", "GP1", "GP2", "GSC", "GSP", "GSR",
+    "GT1", "IAM", "IAR", "IIM", "ILT", "IN1", "IN2", "IN3", "INV", "IPC", "IPR", "ISD", "ITM",
+    "IVC", "IVT", "LAN", "LCC", "LCH", "LDP", "LOC", "LRL", "MCP", "MFA", "MFE", "MFI", "MRG",
+    "MSA", "MSH", "NCK", "NDS", "NK1", "NPU", "NSC", "NST", "NTE", "OBR", "OBX", "ODS", "ODT",
+    "OH1", "OH2", "OH3", "OH4", "OM1", "OM2", "OM3", "OM4", "OM5", "OM6", "OM7", "OMC", "ORC",
+    "ORG", "ORO", "OVR", "PAC", "PCE", "PCR", "PD1", "PDA", "PDC", "PEO", "PES", "PID", "PKG",
+    "PM1", "PMT", "PR1", "PRA", "PRB", "PRC", "PRD", "PRT", "PSG", "PSH", "PSL", "PSS", "PTH",
+    "PV1", "PV2", "PYE", "QAK", "QID", "QPD", "QRD", "QRF", "QRI", "RCP", "RDF", "RDT", "REL",
+    "RF1", "RFI", "RGS", "RMI", "ROL", "RQ1", "RQD", "RX1", "RXA", "RXC", "RXD", "RXE", "RXG",
+    "RXO", "RXR", "RXV", "SAC", "SCD", "SCH", "SCP", "SDD", "SFT", "SGH", "SGT", "SHP", "SID",
+    "SLT", "SPM", "SPR", "STF", "STZ", "TCC", "TCD", "TQ1", "TQ2", "TXA", "UAC", "UB1", "UB2",
+    "URD", "URS", "VAR", "VND", "VTQ",
 ];
 
 /// Check whether `id` is a segment ID of the HL7 v2.x standard, of any
@@ -485,6 +483,8 @@ mod tests {
         }
         // BLC (Blood Code) and BLG (Billing) are distinct real segments.
         assert!(is_known_segment_id("BLC"));
+        // QCK is a message type (table 0076), not a segment.
+        assert!(!is_known_segment_id("QCK"));
         // TAX is a table-0203 code value, not a segment ID.
         assert!(!is_known_segment_id("TAX"));
     }
@@ -492,7 +492,7 @@ mod tests {
     #[test]
     fn known_segment_ids_are_sorted_and_complete() {
         assert!(KNOWN_SEGMENT_IDS.is_sorted());
-        for id in ["BUI", "EQP", "ITM", "QCK", "SLT", "TCC", "VTQ"] {
+        for id in ["BUI", "EQP", "GSP", "ITM", "SLT", "TCC", "VTQ"] {
             assert!(is_known_segment_id(id), "{id}");
         }
         assert!(!is_known_segment_id("ZX1") && !is_known_segment_id("pid"));

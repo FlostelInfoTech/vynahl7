@@ -3,6 +3,7 @@
 //! Converts FHIR Encounter resources back to HL7 v2.x PV1 segments.
 
 use super::split_trailing_zone;
+use crate::converters::identifiers::set_hd;
 use crate::error::ConversionResult;
 use crate::resources::common::*;
 use crate::resources::encounter::Encounter;
@@ -195,7 +196,7 @@ impl EncounterReverseConverter {
         // PV1-19: Visit Number (CX). Only the first identifier
         // is written: PV1-19 is a non-repeating field, so further
         // identifiers cannot be represented (format-inherent, not a
-        // shortcut). The forward converter reads the value only.
+        // shortcut).
         if let Some(ref identifiers) = encounter.identifier
             && let Some(first_id) = identifiers.first()
         {
@@ -204,10 +205,7 @@ impl EncounterReverseConverter {
                 let _ = pv1.set_component(19, 0, 0, value);
             }
             // Component 4: assigning authority (0-indexed: 3)
-            if let Some(ref system) = first_id.system {
-                let authority = system.strip_prefix("urn:oid:").unwrap_or(system);
-                let _ = pv1.set_component(19, 0, 3, authority);
-            }
+            set_hd(&mut pv1, 19, 0, 3, first_id);
             // Component 5: identifier type code (0-indexed: 4)
             if let Some(ref type_) = first_id.type_
                 && let Some(ref coding) = type_.coding
@@ -248,15 +246,22 @@ impl EncounterReverseConverter {
     /// re-forwards to `AMB` and stays stable).
     fn convert_class_to_hl7(class: &Coding) -> Option<String> {
         let code = class.code.as_deref().filter(|s| !s.is_empty())?;
+        let of_table = class
+            .system
+            .as_deref()
+            .is_none_or(|system| system.ends_with("/v2-0004"));
         Some(
             match code {
-                "IMP" | "ACUTE" | "inpatient" => "I",       // Inpatient
-                "AMB" | "ambulatory" | "outpatient" => "O", // Outpatient
-                "EMER" | "emergency" => "E",                // Emergency
-                "PRENC" | "preadmit" => "P",                // Preadmit
+                "IMP" | "ACUTE" | "NONAC" | "inpatient" => "I", // Inpatient
+                "AMB" | "ambulatory" | "outpatient" => "O",     // Outpatient
+                "EMER" | "emergency" => "E",                    // Emergency
+                "PRENC" | "preadmit" => "P",                    // Preadmit
                 // No distinct Table 0004 letter (see doc comment).
                 "OBSENC" | "observation" | "SS" | "short-stay" => "O",
-                _ => "O", // Default to outpatient
+                // A code of table 0004 or of the site.
+                _ if of_table => code,
+                // Another kind of visit (virtual, home health, ...).
+                _ => "O",
             }
             .to_string(),
         )
@@ -676,10 +681,10 @@ mod tests {
                 .and_then(|c| c.value())
         };
         assert_eq!(comp(0), Some("V111"));
-        assert_eq!(comp(3), Some("1.2.3.4"));
+        let authority = &field.repetitions[0].components[3].subcomponents;
+        let authority: Vec<_> = authority.iter().map(|s| s.value.as_str()).collect();
+        assert_eq!(authority, ["", "1.2.3.4", "ISO"]);
         assert_eq!(comp(4), Some("VN"));
-        // The forward converter reads the value only, so the extra
-        // components change nothing on re-forward.
         let hl7 = format!(
             "MSH|^~\\&|A|B|C|D|20240315||ADT^A01|1|P|2.5\r\
              PID|1||1||A^B||19800101|M\r{}",
@@ -689,6 +694,7 @@ mod tests {
         let ids = back.identifier.as_ref().unwrap();
         assert_eq!(ids.len(), 1);
         assert_eq!(ids[0].value.as_deref(), Some("V111"));
+        assert_eq!(ids[0].system.as_deref(), Some("urn:oid:1.2.3.4"));
     }
 
     #[test]
@@ -718,7 +724,7 @@ mod tests {
         assert_eq!(back.status, "unknown");
 
         // Unit level: codeless (None or empty) maps to None, while
-        // an unmapped valued code keeps the outpatient default.
+        // a code of the site stays, and another kind of act is outpatient.
         for code in [None, Some(String::new())] {
             let coding = Coding {
                 system: None,
@@ -731,15 +737,24 @@ mod tests {
                 None
             );
         }
-        let coding = Coding {
-            system: None,
-            version: None,
-            code: Some("ZZZ".to_string()),
-            display: None,
-        };
-        assert_eq!(
-            EncounterReverseConverter::convert_class_to_hl7(&coding),
-            Some("O".to_string())
-        );
+        let act = "http://terminology.hl7.org/CodeSystem/v3-ActCode";
+        let table = "http://terminology.hl7.org/CodeSystem/v2-0004";
+        for (system, code, expected) in [
+            (None, "Z", "Z"),
+            (Some(table), "R", "R"),
+            (Some(act), "NONAC", "I"),
+            (Some(act), "VR", "O"),
+        ] {
+            let coding = Coding {
+                system: system.map(str::to_string),
+                version: None,
+                code: Some(code.to_string()),
+                display: None,
+            };
+            assert_eq!(
+                EncounterReverseConverter::convert_class_to_hl7(&coding).as_deref(),
+                Some(expected)
+            );
+        }
     }
 }

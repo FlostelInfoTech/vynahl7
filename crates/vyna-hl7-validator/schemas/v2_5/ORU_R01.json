@@ -600,13 +600,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -672,13 +672,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -744,13 +744,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -1601,13 +1601,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -1704,13 +1704,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -2128,7 +2128,7 @@
           "name": "Production Class Code",
           "data_type": "CE",
           "required": false,
-          "repeating": false,
+          "repeating": true,
           "max_length": 250,
           "table_id": "0429",
           "components": {
@@ -2481,13 +2481,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -2593,13 +2593,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -3494,13 +3494,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -4468,13 +4468,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -4738,13 +4738,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -4977,13 +4977,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -5134,13 +5134,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -5291,13 +5291,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -5578,13 +5578,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -5658,13 +5658,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -6202,13 +6202,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "10": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -6367,13 +6367,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         }
@@ -6837,13 +6837,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -7911,13 +7911,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -8067,13 +8067,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -8223,13 +8223,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -8705,13 +8705,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -9819,13 +9819,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -10104,13 +10104,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -10529,13 +10529,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
@@ -12322,7 +12322,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 2,
+          "max_length": 3,
           "table_id": "0125"
         },
         "3": {
@@ -12711,13 +12711,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },

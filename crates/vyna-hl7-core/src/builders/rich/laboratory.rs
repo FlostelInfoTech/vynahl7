@@ -10,6 +10,7 @@
 //! codebase has the scar: seven medication-status predicates across five crates
 //! disagreed about the same question.
 
+use super::super::components_field;
 use super::VisitInfo;
 use super::{
     MessageBuilder, PatientAddress, PatientDemographics, PatientIdentifier, generate_control_id,
@@ -43,13 +44,13 @@ pub(crate) fn spm_segment(set_id: usize, spec: &SpecimenInfo) -> Segment {
     spm.add_field(Field::from_value(set_id.to_string())); // SPM-1
     spm.add_field(Field::from_value("")); // SPM-2
     spm.add_field(Field::from_value("")); // SPM-3
-    spm.add_field(Field::from_value(&spec.specimen_type)); // SPM-4
+    spm.add_field(components_field(&spec.specimen_type)); // SPM-4
     spm.add_field(Field::from_value("")); // SPM-5
     spm.add_field(Field::from_value("")); // SPM-6
-    spm.add_field(Field::from_value(
+    spm.add_field(components_field(
         spec.collection_method.as_deref().unwrap_or(""),
     )); // SPM-7
-    spm.add_field(Field::from_value(spec.source_site.as_deref().unwrap_or(""))); // SPM-8
+    spm.add_field(components_field(spec.source_site.as_deref().unwrap_or(""))); // SPM-8
     spm
 }
 
@@ -98,7 +99,7 @@ pub struct LabOrder {
 fn emit_orc_clinical(o: &LabOrder, order_control: &str) -> Segment {
     let mut orc = Segment::new("ORC");
     orc.add_field(Field::from_value(order_control)); // ORC-1
-    orc.add_field(Field::from_value(&o.order_number)); // ORC-2
+    orc.add_field(components_field(&o.order_number)); // ORC-2
     orc.add_field(Field::from_value("")); // ORC-3
     orc.add_field(Field::from_value("")); // ORC-4
     orc.add_field(Field::from_value(&o.order_status)); // ORC-5
@@ -122,10 +123,24 @@ fn emit_orc_clinical(o: &LabOrder, order_control: &str) -> Segment {
     for _ in 13..=15 {
         orc.add_field(Field::from_value(""));
     }
-    orc.add_field(Field::from_value(
+    orc.add_field(components_field(
         o.order_control_reason.as_deref().unwrap_or(""),
     )); // ORC-16
     orc
+}
+
+/// Add the ORC and the timing: a TQ1, or ORC-7 before v2.5.
+fn add_order(base: &mut MessageBuilder, o: &LabOrder, order_control: &str) {
+    let mut orc = emit_orc_clinical(o, order_control);
+    if base.version >= Version::V2_5 {
+        base.message.add_segment(orc);
+        base.message.add_segment(emit_tq1(o));
+        return;
+    }
+    let part = |part: &Option<String>| part.clone().unwrap_or_default();
+    let (interval, start) = (part(&o.frequency_code), part(&o.start_datetime));
+    let _ = orc.set_field(7, super::tq_field(&interval, &start, &o.priority, ""));
+    base.message.add_segment(orc);
 }
 
 /// TQ1 timing/quantity, positional through TQ1-9.
@@ -158,25 +173,15 @@ fn emit_tq1(o: &LabOrder) -> Segment {
 fn emit_obr(o: &LabOrder) -> Segment {
     let mut obr = Segment::new("OBR");
     obr.add_field(Field::from_value("1")); // OBR-1
-    obr.add_field(Field::from_value(&o.order_number)); // OBR-2
+    obr.add_field(components_field(&o.order_number)); // OBR-2
     obr.add_field(Field::from_value("")); // OBR-3
 
-    let mut obr4 = Field::new();
-    let mut rep = Repetition::new();
-    if o.service_code.is_empty() {
-        // No catalogue code: a FLAT OBR-4 carrying the name alone. Emitting
-        // `^Complete Blood Count` would claim an empty identifier rather than
-        // no identifier, and a receiver parsing component 1 would read "".
-        rep.add_component(Component::from_value(&o.service_name));
-    } else {
-        rep.add_component(Component::from_value(&o.service_code));
-        rep.add_component(Component::from_value(&o.service_name));
-        if let Some(system) = o.service_coding_system.as_deref() {
-            rep.add_component(Component::from_value(system));
-        }
-    }
-    obr4.add_repetition(rep);
-    obr.add_field(obr4);
+    // OBR-4: the name alone (`^Complete Blood Count`) without a catalogue code.
+    obr.add_field(super::coded_field(
+        &o.service_code,
+        &o.service_name,
+        o.service_coding_system.as_deref(),
+    ));
 
     obr.add_field(Field::from_value(&o.priority)); // OBR-5
     obr.add_field(Field::from_value("")); // OBR-6
@@ -349,10 +354,7 @@ impl RichOmlO21Builder {
         }
 
         let o = &self.order;
-        self.base
-            .message
-            .add_segment(emit_orc_clinical(o, &self.order_control));
-        self.base.message.add_segment(emit_tq1(o));
+        add_order(&mut self.base, o, &self.order_control);
         self.base.message.add_segment(emit_obr(o));
 
         // SPM — the specimen group is what makes OML the LABORATORY order and
@@ -471,10 +473,7 @@ impl RichOmgO19Builder {
         if let Some(pv1) = self.visit.to_pv1_segment() {
             self.base.message.add_segment(pv1);
         }
-        self.base
-            .message
-            .add_segment(emit_orc_clinical(&self.order, &self.order_control));
-        self.base.message.add_segment(emit_tq1(&self.order));
+        add_order(&mut self.base, &self.order, &self.order_control);
         self.base.message.add_segment(emit_obr(&self.order));
         // No specimen group and no IPC: a general order has neither a tube nor
         // a study. Emitting an empty one would assert we had something to say.
@@ -589,10 +588,7 @@ impl RichOmiO23Builder {
         if let Some(pv1) = self.visit.to_pv1_segment() {
             self.base.message.add_segment(pv1);
         }
-        self.base
-            .message
-            .add_segment(emit_orc_clinical(&self.order, &self.order_control));
-        self.base.message.add_segment(emit_tq1(&self.order));
+        add_order(&mut self.base, &self.order, &self.order_control);
         self.base.message.add_segment(emit_obr(&self.order));
 
         // IPC — imaging procedure control.
@@ -606,7 +602,7 @@ impl RichOmiO23Builder {
         ipc.add_field(Field::from_value("")); // IPC-1 accession identifier
         ipc.add_field(Field::from_value("")); // IPC-2 requested procedure ID
         ipc.add_field(Field::from_value("")); // IPC-3 study instance UID
-        ipc.add_field(Field::from_value(&self.order.order_number)); // IPC-4 scheduled procedure step ID
+        ipc.add_field(components_field(&self.order.order_number)); // IPC-4 scheduled procedure step ID
         ipc.add_field(Field::from_value(self.modality.as_deref().unwrap_or(""))); // IPC-5 modality
         self.base.message.add_segment(ipc);
 

@@ -11,8 +11,12 @@ fields:
     constant: Active
   - target: category[0]
     source: AL1-2
-    map: {DA: medication, FA: food, MA: environment, EA: environment}
-    default: environment
+    map: {DA: medication, FA: food, AA: biologic, EA: environment, PA: environment, LA: environment}
+    default: ""
+  - target: type
+    source: AL1-2
+    map: {DA: allergy, FA: allergy, MA: allergy, EA: allergy, AA: allergy, PA: allergy, LA: allergy}
+    default: ""
   - target: code.coding[0].code
     source: AL1-3
   - target: code.coding[0].display
@@ -21,24 +25,7 @@ fields:
   - target: code.coding[0].system
     source: AL1-3-3
     when: AL1-3
-    map:
-      CVX: http://hl7.org/fhir/sid/cvx
-      NDC: http://hl7.org/fhir/sid/ndc
-      MVX: http://hl7.org/fhir/sid/mvx
-      RXNORM: http://www.nlm.nih.gov/research/umls/rxnorm
-      LN: http://loinc.org
-      LNC: http://loinc.org
-      SNM: http://snomed.info/sct
-      SCT: http://snomed.info/sct
-      ICD9: http://hl7.org/fhir/sid/icd-9-cm
-      ICD10: http://hl7.org/fhir/sid/icd-10
-      CPT: http://www.ama-assn.org/go/cpt
-      I9: http://hl7.org/fhir/sid/icd-9-cm
-      I9C: http://hl7.org/fhir/sid/icd-9-cm
-      I10: http://hl7.org/fhir/sid/icd-10
-      I10P: http://hl7.org/fhir/sid/icd-10-pcs
-      C4: http://www.ama-assn.org/go/cpt
-    default: "urn:oid:{value}"
+    format: codingsystem
   - target: code.text
     source: AL1-3-2
     fallback_source: AL1-3
@@ -49,5 +36,12 @@ fields:
     constant: Patient
   - target: criticality
     source: AL1-4
-    map: {MI: low, MO: low, SV: high}
-    default: unable-to-assess
+    map: {MI: low, SV: high}
+    default: ""
+  - target: reaction[0].manifestation[0].text
+    source: AL1-5
+  - target: reaction[0].severity
+    source: AL1-4
+    when: AL1-5
+    map: {MI: mild, MO: moderate, SV: severe}
+    default: ""

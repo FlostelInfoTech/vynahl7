@@ -6,7 +6,8 @@
 //!
 //! - [`ValidationContext::strict`]: the default, for HL7 specification
 //!   compliance. Everything is an error, including an MSH-12 version that
-//!   differs from the validated version.
+//!   differs from the validated version. Only a code outside a user-defined
+//!   table is a warning, because HL7 lets a site add its own.
 //! - [`ValidationContext::standard`]: strict except the version mismatch,
 //!   which is a warning. For feeds validated against a pinned version where
 //!   the sender's MSH-12 may legitimately differ.
@@ -39,6 +40,10 @@ pub enum Severity {
     Ignore,
 }
 
+fn warning() -> Severity {
+    Severity::Warning
+}
+
 /// Severity profile for [`Validator`](crate::Validator).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ValidationContext {
@@ -53,6 +58,11 @@ pub struct ValidationContext {
     pub invalid_cardinality: Severity,
     /// Vocabulary, coded-value, and character-set problems.
     pub invalid_value: Severity,
+    /// Codes outside the values HL7 suggests for a user-defined table (e.g.
+    /// 0069, hospital service), to which a site adds its own. Never more
+    /// severe than `invalid_value`.
+    #[serde(default = "warning")]
+    pub user_table_value: Severity,
     /// Empty messages, missing MSH, unparseable segments.
     pub structural: Severity,
     /// MSH-12 differing from the validator version.
@@ -69,12 +79,14 @@ impl ValidationContext {
             invalid_length: Severity::Error,
             invalid_cardinality: Severity::Error,
             invalid_value: Severity::Error,
+            user_table_value: Severity::Warning,
             structural: Severity::Error,
             version_mismatch: Severity::Warning,
         }
     }
 
-    /// Spec compliance: everything fails, including version drift. This is
+    /// Spec compliance: everything fails, including version drift, but for the
+    /// codes a site may add to a user-defined table, which warn. This is
     /// what [`Validator`](crate::Validator) constructors use by default.
     pub fn strict() -> Self {
         Self {
@@ -83,6 +95,7 @@ impl ValidationContext {
             invalid_length: Severity::Error,
             invalid_cardinality: Severity::Error,
             invalid_value: Severity::Error,
+            user_table_value: Severity::Warning,
             structural: Severity::Error,
             version_mismatch: Severity::Error,
         }
@@ -96,6 +109,7 @@ impl ValidationContext {
             invalid_length: Severity::Warning,
             invalid_cardinality: Severity::Warning,
             invalid_value: Severity::Warning,
+            user_table_value: Severity::Warning,
             structural: Severity::Error,
             version_mismatch: Severity::Warning,
         }
@@ -129,6 +143,23 @@ impl ValidationContext {
     pub fn with_invalid_value(mut self, severity: Severity) -> Self {
         self.invalid_value = severity;
         self
+    }
+
+    /// Override the severity for codes outside a user-defined table.
+    /// `Severity::Error` holds every message to the values HL7 suggests.
+    pub fn with_user_table_value(mut self, severity: Severity) -> Self {
+        self.user_table_value = severity;
+        self
+    }
+
+    /// The severity of a code that is not in its table.
+    pub(crate) fn table_value(&self, user_defined: bool) -> Severity {
+        match (self.invalid_value, self.user_table_value) {
+            (severity, _) if !user_defined => severity,
+            (Severity::Ignore, _) | (_, Severity::Ignore) => Severity::Ignore,
+            (Severity::Warning, _) | (_, Severity::Warning) => Severity::Warning,
+            _ => Severity::Error,
+        }
     }
 
     /// Override the severity for structural problems.
@@ -174,6 +205,22 @@ mod tests {
         assert_eq!(lenient.invalid_length, Severity::Warning);
         assert_eq!(lenient.missing_required, Severity::Warning);
         assert_eq!(lenient.structural, Severity::Error);
+    }
+
+    #[test]
+    fn a_user_table_is_never_stricter_than_a_table_of_hl7() {
+        use Severity::{Error, Ignore, Warning};
+        let strict = ValidationContext::strict();
+        assert_eq!(strict.table_value(false), Error);
+        assert_eq!(strict.table_value(true), Warning);
+        let enforced = strict.clone().with_user_table_value(Error);
+        assert_eq!(enforced.table_value(true), Error);
+        assert_eq!(
+            enforced.with_invalid_value(Ignore).table_value(true),
+            Ignore
+        );
+        let lenient = ValidationContext::lenient().with_user_table_value(Error);
+        assert_eq!(lenient.table_value(true), Warning);
     }
 
     #[test]

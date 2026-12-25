@@ -57,6 +57,7 @@ pub struct BarP01Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     patient_id: Option<String>,
     patient_name: Option<(String, String)>,
     patient_account: Option<String>,
@@ -79,6 +80,7 @@ impl BarP01Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             patient_id: None,
             patient_name: None,
             patient_account: None,
@@ -91,6 +93,13 @@ impl BarP01Builder {
             guarantor_name: None,
             insurance: None,
         }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -185,7 +194,7 @@ impl BarP01Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -198,7 +207,9 @@ impl BarP01Builder {
         let mut pid = Segment::new("PID");
         pid.add_field(Field::from_value("1"));
         pid.add_field(Field::from_value(""));
-        pid.add_field(Field::from_value(self.patient_id.as_deref().unwrap_or("")));
+        pid.add_field(Field::from_delimited(
+            self.patient_id.as_deref().unwrap_or(""),
+        ));
         pid.add_field(Field::from_value(""));
 
         if self.patient_account.is_some() {
@@ -294,6 +305,13 @@ impl BarP02Builder {
         let mut base = BarP01Builder::new(version);
         base.base = MessageBuilder::new(version, "BAR", "P02");
         Self { base }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.base = self.base.processing_id(id);
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {

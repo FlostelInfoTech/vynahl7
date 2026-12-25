@@ -614,7 +614,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 1
+          "max_length": 2
         },
         "25": {
           "name": "Birth Order",
@@ -2078,7 +2078,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 2,
+          "max_length": 5,
           "table_id": "0080"
         },
         "11": {
@@ -2086,7 +2086,7 @@
           "data_type": "ID",
           "required": true,
           "repeating": false,
-          "max_length": 1,
+          "max_length": 2,
           "table_id": "0085"
         },
         "12": {
@@ -2425,7 +2425,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 1
+          "max_length": 2
         },
         "10": {
           "name": "DRG Grouper Review Code",
@@ -3359,7 +3359,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 1,
+          "max_length": 2,
           "table_id": "0136"
         },
         "24": {
@@ -3374,7 +3374,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 1
+          "max_length": 4
         },
         "26": {
           "name": "Report Of Eligibility Date",

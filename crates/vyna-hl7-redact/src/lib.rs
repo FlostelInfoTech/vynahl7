@@ -3,10 +3,11 @@
 //! [`Redactor`] rewrites protected health information (PHI) in place using
 //! explicit, auditable rules. [`Redactor::safe_harbor`] ships a profile
 //! covering the HIPAA Safe Harbor identifiers (names, addresses, telecom,
-//! dates, IDs, account and visit numbers) across 34 segments: ACC, AL1,
-//! BLG, CTD, DG1, EVN, FT1, GT1, IN1, IN2, IN3, MRG, MSH, NK1, OBR, OBX,
-//! ORC, PD1, PDA, PID, PR1, PRB, PRD, PV1, ROL, RXA, RXD, RXE, RXO, SCH,
-//! SPM, STF, TQ1, TXA.
+//! dates, IDs, account and visit numbers) across 58 segments: ACC, AIG,
+//! AIL, AIP, AIS, AL1, ARV, AUT, BLG, CON, CTD, DB1, DG1, DRG, EVN, FT1,
+//! GOL, GT1, IAM, IN1, IN2, IN3, MRG, MSA, MSH, NK1, OBR, OBX, ORC, PD1,
+//! PDA, PID, PR1, PRB, PRD, PRT, PTH, PV1, PV2, QRD, QRF, RF1, ROL, RXA,
+//! RXD, RXE, RXG, RXO, SAC, SCH, SPM, STF, TQ1, TQ2, TXA, UB1, UB2, VAR.
 //!
 //! ```rust
 //! use vyna_hl7_parser::parse_message;
@@ -40,14 +41,14 @@
 //!   notes, and real scrubbing needs NLP. Site-defined Z-segments are
 //!   likewise **not** covered — their layout is site-specific, so the
 //!   profile cannot know which fields hold PHI. Segments outside the
-//!   34 listed above (e.g. ARQ, AUT, FAC, IAM, LAN, MFA, PRC, RFI, UB1,
-//!   UB2, VAR) are also **not** covered. Add explicit rules if your
-//!   policy requires them.
+//!   58 listed above (e.g. ARQ, FAC, LAN, MFA, PRC, QPD, RFI) are also
+//!   **not** covered. Add explicit rules if your policy requires them.
 
-use chrono::{Duration, NaiveDate};
 use hmac::{Hmac, KeyInit, Mac};
+use jiff::{Span, civil::Date};
 use sha2::Sha256;
 use thiserror::Error;
+use vyna_hl7_core::field::NULL_VALUE;
 use vyna_hl7_core::{Delimiters, Field, Message, Repetition, Segment};
 
 /// Redaction failure.
@@ -214,7 +215,7 @@ impl Redactor {
     /// Append the Safe Harbor profile rules (see module docs).
     ///
     /// Free-text notes (NTE, OBX-5), site-defined Z-segments, and any
-    /// segment outside the 34 covered ones are not covered; add explicit
+    /// segment outside the 58 covered ones are not covered; add explicit
     /// [`Rule`]s when your policy requires them.
     pub fn with_safe_harbor_rules(mut self) -> Self {
         self.rules.extend(safe_harbor_rules());
@@ -223,7 +224,7 @@ impl Redactor {
 
     /// Redactor with the full Safe Harbor profile.
     ///
-    /// Covers the 34 segments listed in the module docs. Free-text notes
+    /// Covers the 58 segments listed in the module docs. Free-text notes
     /// (NTE, OBX-5), site-defined Z-segments, and uncovered segments are
     /// intentionally left untouched — add explicit [`Rule`]s for them
     /// when your policy requires it:
@@ -348,44 +349,43 @@ impl Redactor {
         // escapes intact): the display join drops subcomponent content
         // and merges distinct identities. Other strategies keep the
         // display value so their output is unchanged.
-        let values: Vec<String> = if rule.strategy == Strategy::Hash {
-            field
-                .repetitions
-                .iter()
-                .map(|r| {
-                    if r.is_empty() {
-                        String::new()
-                    } else {
-                        r.encode(delimiters)
-                    }
+        // ⚠️ `None` for an empty repetition, never an empty display value:
+        // that leaves out all but first subcomponents, so `&van&Beethoven`
+        // has an empty one and would stay in the message.
+        let values: Vec<Option<String>> = field
+            .repetitions
+            .iter()
+            .map(|r| {
+                (!r.is_empty()).then(|| match rule.strategy {
+                    Strategy::Hash => r.encode(delimiters),
+                    _ => r.full_value().unwrap_or_default(),
                 })
-                .collect()
-        } else {
-            field
-                .repetitions
-                .iter()
-                .map(|r| r.full_value().unwrap_or_default())
-                .collect()
-        };
-        if values.iter().all(|v| v.is_empty()) {
+            })
+            .collect();
+        if values.iter().all(|v| v.is_none()) {
             return Ok(false);
         }
         if rule.strategy == Strategy::Remove {
             let _ = segment.set_field(rule.field, Field::new());
             return Ok(true);
         }
+        // Nothing of a person is in a deletion, and any other text would
+        // make a value of it.
+        if field.is_null() {
+            return Ok(false);
+        }
+        let nulls: Vec<bool> = field.repetitions.iter().map(|r| r.is_null()).collect();
         let mut rebuilt = Field::new();
-        for value in &values {
-            let text = value.as_str();
-            if text.is_empty() {
+        for (value, null) in values.iter().zip(nulls) {
+            let replacement = match value {
+                Some(_) if null => NULL_VALUE.to_string(),
+                Some(text) => self.transform(text, &rule.strategy),
+                None => String::new(),
+            };
+            if replacement.is_empty() {
                 rebuilt.add_repetition(Repetition::new());
             } else {
-                let replacement = self.transform(text, &rule.strategy);
-                if replacement.is_empty() {
-                    rebuilt.add_repetition(Repetition::new());
-                } else {
-                    rebuilt.add_repetition(Repetition::from_value(replacement));
-                }
+                rebuilt.add_repetition(Repetition::from_value(replacement));
             }
         }
         let _ = segment.set_field(rule.field, rebuilt);
@@ -410,7 +410,9 @@ impl Redactor {
         // Collect first so the immutable borrow ends before mutation.
         let mut targets: Vec<(usize, String)> = Vec::new();
         for (rep_index, repetition) in field.repetitions.iter().enumerate() {
-            if let Some(comp) = repetition.components.get(component - 1) {
+            if let Some(comp) = repetition.components.get(component - 1)
+                && (*strategy == Strategy::Remove || !comp.is_null())
+            {
                 // Hash input is the wire-faithful encoding: the naive
                 // "&"-join cannot tell structured subcomponents from
                 // literal "&" text. Other strategies keep the join.
@@ -478,11 +480,15 @@ fn shift_date(value: &str, days: i64) -> Option<String> {
     if !prefix.iter().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let date = NaiveDate::parse_from_str(&value[..8], "%Y%m%d").ok()?;
-    // Checked arithmetic: extreme shifts overflow `Duration::days` or push
-    // the date out of range, and both must remove the value, never panic.
-    let shifted = date.checked_add_signed(Duration::try_days(days)?)?;
-    Some(format!("{}{}", shifted.format("%Y%m%d"), &value[8..]))
+    let date = Date::strptime("%Y%m%d", &value[..8]).ok()?;
+    // Checked arithmetic: extreme shifts overflow `Span` or push the date
+    // out of range, and both must remove the value, never panic. HL7 has no
+    // years before 0000.
+    let shifted = date.checked_add(Span::new().try_days(days).ok()?).ok()?;
+    if shifted.year() < 0 {
+        return None;
+    }
+    Some(format!("{}{}", shifted.strftime("%Y%m%d"), &value[8..]))
 }
 
 /// The Safe Harbor profile: (segment, field, component, strategy).
@@ -562,6 +568,46 @@ fn safe_harbor_rules() -> Vec<Rule> {
         ("PR1", 19),
         ("PRB", 4),
         ("PRB", 5),
+        ("PV1", 54),
+        ("OBR", 53),
+        ("OBR", 54),
+        ("ORC", 33),
+        ("FT1", 38),
+        ("FT1", 39),
+        ("SPM", 30),
+        ("SPM", 31),
+        ("ACC", 13),
+        ("DG1", 22),
+        ("PR1", 25),
+        ("OBX", 21),
+        ("OBR", 51),
+        ("OBR", 52),
+        ("RXA", 29),
+        ("RXD", 35),
+        ("RXO", 29),
+        ("RXO", 30),
+        ("MSA", 2),
+        ("AUT", 6),
+        ("CON", 4),
+        ("DB1", 3),
+        ("GOL", 4),
+        ("GOL", 5),
+        ("IAM", 7),
+        ("PRT", 1),
+        ("PTH", 3),
+        ("RF1", 6),
+        ("RF1", 11),
+        ("RXG", 31),
+        ("SAC", 1),
+        ("SAC", 2),
+        ("SAC", 3),
+        ("SAC", 4),
+        ("SAC", 5),
+        ("TQ2", 3),
+        ("TQ2", 4),
+        ("TQ2", 5),
+        ("VAR", 1),
+        ("UB2", 12),
     ];
     let removed: &[(&str, usize)] = &[
         ("PID", 5),
@@ -687,6 +733,34 @@ fn safe_harbor_rules() -> Vec<Rule> {
         ("TXA", 22),
         ("TXA", 23),
         ("SPM", 17),
+        ("PID", 40),
+        ("NK1", 13),
+        ("NK1", 40),
+        ("NK1", 41),
+        ("GT1", 21),
+        ("GT1", 51),
+        ("IN1", 11),
+        ("IN2", 69),
+        ("IN2", 70),
+        ("RXO", 36),
+        ("RXD", 34),
+        ("RXE", 45),
+        ("AIP", 3),
+        ("ARV", 6),
+        ("AUT", 24),
+        ("AUT", 27),
+        ("CON", 24),
+        ("DRG", 12),
+        ("GOL", 21),
+        ("IAM", 14),
+        ("IAM", 18),
+        ("PRT", 5),
+        ("PRT", 15),
+        ("PV2", 13),
+        ("QRD", 8),
+        ("RF1", 20),
+        ("RF1", 23),
+        ("VAR", 4),
     ];
     let shifted: &[(&str, usize)] = &[
         ("MSH", 7),
@@ -784,6 +858,70 @@ fn safe_harbor_rules() -> Vec<Rule> {
         ("IN2", 45),
         ("IN2", 55),
         ("IN2", 56),
+        ("ORC", 32),
+        ("PD1", 22),
+        ("TXA", 26),
+        ("AIG", 8),
+        ("AIL", 6),
+        ("AIP", 6),
+        ("AIS", 4),
+        ("AUT", 4),
+        ("AUT", 5),
+        ("AUT", 10),
+        ("AUT", 15),
+        ("AUT", 26),
+        ("CON", 12),
+        ("CON", 13),
+        ("CON", 14),
+        ("CON", 15),
+        ("DB1", 5),
+        ("DB1", 6),
+        ("DB1", 7),
+        ("DB1", 8),
+        ("DRG", 2),
+        ("GOL", 2),
+        ("GOL", 7),
+        ("GOL", 8),
+        ("GOL", 12),
+        ("GOL", 13),
+        ("GOL", 14),
+        ("GOL", 19),
+        ("IAM", 11),
+        ("IAM", 13),
+        ("IAM", 20),
+        ("PRT", 11),
+        ("PRT", 12),
+        ("PTH", 4),
+        ("PTH", 6),
+        ("PV2", 8),
+        ("PV2", 9),
+        ("PV2", 14),
+        ("PV2", 17),
+        ("PV2", 26),
+        ("PV2", 28),
+        ("PV2", 29),
+        ("PV2", 33),
+        ("PV2", 46),
+        ("PV2", 47),
+        ("PV2", 48),
+        ("PV2", 50),
+        ("QRD", 1),
+        ("QRD", 6),
+        ("QRF", 2),
+        ("QRF", 3),
+        ("RF1", 7),
+        ("RF1", 8),
+        ("RF1", 9),
+        ("RF1", 13),
+        ("RF1", 22),
+        ("RXG", 20),
+        ("SAC", 7),
+        ("UB1", 14),
+        ("UB1", 15),
+        ("UB1", 18),
+        ("UB1", 19),
+        ("VAR", 2),
+        ("VAR", 3),
     ];
     let mut rules = Vec::new();
     for (segment, field) in hashed {
@@ -798,7 +936,9 @@ fn safe_harbor_rules() -> Vec<Rule> {
     // Addresses: drop street/city/geo, generalize ZIP to 3 digits, keep
     // state/country/type. Applies to PID-11, NK1-4/32, GT1-5/17,
     // STF-11, PRD-3/11, IN1-19/44, ORC-22/24, SCH-14/18, ROL-11,
-    // CTD-3, RXD-31, RXE-41/43, ACC-11.
+    // CTD-3, RXD-31, RXE-41/43, ACC-11, OBX-24, RXA-28, RXO-33/35,
+    // RXG-28/30, PRT-14. Component 19 is the name of the addressee, 20 a
+    // comment and 23 an identifier (v2.6 on).
     for (segment, field) in [
         ("PID", 11),
         ("NK1", 4),
@@ -820,27 +960,127 @@ fn safe_harbor_rules() -> Vec<Rule> {
         ("RXE", 41),
         ("RXE", 43),
         ("ACC", 11),
+        ("OBX", 24),
+        ("RXA", 28),
+        ("RXO", 33),
+        ("RXO", 35),
+        ("RXG", 28),
+        ("RXG", 30),
+        ("PRT", 14),
     ] {
-        for component in [1, 2, 3, 8, 9, 10] {
+        for component in [1, 2, 3, 8, 9, 10, 19, 20, 23] {
             rules.push(Rule::component(segment, field, component, Remove));
         }
         rules.push(Rule::component(segment, field, 5, Truncate(3)));
     }
     // Timing/quantity fields (TQ): components 4/5 are TS Start/End
     // Date-Time and shift while quantity/interval/priority are kept.
-    for (segment, field) in [("ORC", 7), ("SCH", 11), ("RXE", 1), ("OBR", 27)] {
+    for (segment, field) in [
+        ("ORC", 7),
+        ("SCH", 11),
+        ("RXE", 1),
+        ("OBR", 27),
+        ("RXG", 3),
+        ("GOL", 15),
+        ("QRF", 9),
+    ] {
         rules.push(Rule::component(segment, field, 4, DateShift));
         rules.push(Rule::component(segment, field, 5, DateShift));
     }
     // IN1-14 Authorization Information (AUI): only component 2 (DT)
     // is a date; the authorization number and source are kept.
     rules.push(Rule::component("IN1", 14, 2, DateShift));
+    // Coded fields that carry a date beside the code: OCD (code, date), OSP
+    // (code, start, end), FC and DLD (code, effective date).
+    for (segment, field, component) in [
+        ("UB1", 16, 2),
+        ("UB2", 7, 2),
+        ("UB2", 8, 2),
+        ("UB2", 8, 3),
+        ("PV1", 20, 2),
+        ("PV1", 37, 2),
+    ] {
+        rules.push(Rule::component(segment, field, component, DateShift));
+    }
     rules
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `full_value` shows first subcomponents only: a value behind an empty
+    /// one must not pass for an empty field.
+    #[test]
+    fn a_value_behind_an_empty_subcomponent_is_redacted() {
+        let text = "MSH|^~\\&|A|B|C|D|20240101||ADT^A01|1|P|2.5\rPID|1||7||&van&Beethoven~&Secret";
+        for strategy in [
+            Strategy::Remove,
+            Strategy::Mask,
+            Strategy::Fixed("X".to_string()),
+            Strategy::Hash,
+            Strategy::DateShift,
+            Strategy::Truncate(3),
+        ] {
+            let mut message = vyna_hl7_parser::parse_message(text).unwrap();
+            let report = Redactor::new()
+                .with_hmac_key(b"key")
+                .with_rule(Rule::field("PID", 5, strategy.clone()))
+                .redact(&mut message)
+                .unwrap();
+            let written = message.encode();
+            assert!(!written.contains("Beethoven"), "{strategy:?}: {written}");
+            assert!(!written.contains("Secret"), "{strategy:?}: {written}");
+            assert_eq!(report.len(), 1, "{strategy:?}");
+        }
+    }
+
+    #[test]
+    fn a_deletion_stays_a_deletion() {
+        let wire = "MSH|^~\\&|A|B|C|D|20240101||ADT^A08|1|P|2.5\r\
+                    PID|1||\"\"~7||\"\"^JOHN||\"\"|F";
+        let message = vyna_hl7_parser::parse_message(wire).unwrap();
+        let redactor = |rule| Redactor::new().with_hmac_key(b"key").with_rule(rule);
+        for strategy in [
+            Strategy::Hash,
+            Strategy::Mask,
+            Strategy::DateShift,
+            Strategy::Truncate(1),
+            Strategy::Fixed("X".to_string()),
+        ] {
+            for rule in [
+                Rule::field("PID", 7, strategy.clone()),
+                Rule::component("PID", 5, 1, strategy.clone()),
+            ] {
+                let mut copy = message.clone();
+                assert!(redactor(rule).redact(&mut copy).unwrap().is_empty());
+                assert_eq!(copy, message);
+            }
+        }
+        let mut copy = message.clone();
+        redactor(Rule::field("PID", 3, Strategy::Mask))
+            .redact(&mut copy)
+            .unwrap();
+        assert!(copy.encode().contains("PID|1||\"\"~***|"));
+        redactor(Rule::field("PID", 7, Strategy::Remove))
+            .redact(&mut copy)
+            .unwrap();
+        assert!(copy.encode().contains("JOHN|||F"));
+    }
+
+    #[test]
+    fn shift_out_of_the_hl7_year_range_removes_the_value() {
+        assert_eq!(shift_date("99991231", -1).as_deref(), Some("99991230"));
+        assert_eq!(shift_date("99991231", 1), None);
+        assert_eq!(shift_date("00000101", -1), None);
+        assert_eq!(
+            shift_date("20240228120000", 2).as_deref(),
+            Some("20240301120000")
+        );
+        for days in [i64::MIN, i64::MAX] {
+            assert_eq!(shift_date("20240101", days), None);
+        }
+    }
     use vyna_hl7_parser::parse_message;
 
     fn sample() -> Message {
@@ -2164,6 +2404,48 @@ mod tests {
             "IN1-14-2 auth date not shifted"
         );
         assert_eq!(in1.get_field_value(15), Some("PTYPE"));
+    }
+
+    #[test]
+    fn safe_harbor_covers_later_fields_and_segments() {
+        let phone = "^PRN^PH^^^555^5551234";
+        let message = redact_segments(&[
+            seg("PID", &[(40, phone)]),
+            seg("NK1", &[(13, "Acme"), (40, phone), (41, phone)]),
+            seg("GT1", &[(51, "Acme")]),
+            seg("AIP", &[(3, "7^Smith^Ann"), (6, "20240101090000")]),
+            seg("AIS", &[(4, "20240101090000")]),
+            seg("PV2", &[(8, "20240101"), (13, "7^Smith^Ann")]),
+            seg(
+                "PRT",
+                &[
+                    (5, "7^Smith^Ann"),
+                    (14, "1 Main^^Town^OH^44101"),
+                    (15, phone),
+                ],
+            ),
+            seg("RXO", &[(35, "1 Main^^Town^OH^44101"), (36, phone)]),
+            seg("IAM", &[(11, "20240101"), (14, "Smith^Ann")]),
+            seg("UB2", &[(7, "01^20240101"), (8, "70^20240101^20240102")]),
+        ]);
+        let text = message.encode();
+        for left in [
+            "555", "Acme", "Smith", "Main", "Town", "44101", "20240101", "20240102",
+        ] {
+            assert!(!text.contains(left), "{left}: {text}");
+        }
+        assert!(text.contains("01^20240131"), "{text}");
+    }
+
+    #[test]
+    fn safe_harbor_removes_the_addressee_of_an_address() {
+        let address = "1 Main^^Town^OH^44101^^H^^^^^^^^^^^^Smith^door code 7^^^A77";
+        let message = redact_segments(&[seg("PID", &[(11, address)])]);
+        let text = message.encode();
+        for left in ["Smith", "door", "A77"] {
+            assert!(!text.contains(left), "{text}");
+        }
+        assert!(text.contains("OH^441"), "{text}");
     }
 
     #[test]

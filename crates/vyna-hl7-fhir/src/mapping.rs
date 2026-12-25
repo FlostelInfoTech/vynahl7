@@ -34,7 +34,8 @@
 //!   when its source is absent or empty.
 //! - `constant`: literal value used instead of a source.
 //! - `map`: translate the value through a table; unmapped values fall back
-//!   to `default` when given, otherwise pass through unchanged.
+//!   to `default` when given, otherwise pass through unchanged. An empty
+//!   value or `default: ""` leaves the element out.
 //! - `format`: `date` (`YYYYMMDD` -> `YYYY-MM-DD`) or `datetime`
 //!   (`YYYYMMDDHHMMSS` -> ISO 8601, date-only when short).
 //! - `template`: wrap the value, e.g. `"Patient/{value}"`.
@@ -48,11 +49,12 @@
 
 use std::collections::HashMap;
 
+use crate::terser::Terser;
 use serde::Deserialize;
 use serde_json::Value;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
+use crate::converters::coding_systems::convert_coding_system;
 use crate::converters::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -97,6 +99,9 @@ pub enum ValueFormat {
     Date,
     /// `YYYYMMDDHHMMSS` -> ISO 8601 (`YYYY-MM-DD` when date-only).
     DateTime,
+    /// Name of a coding system (table 0396) -> its FHIR address. A name
+    /// without an address leaves the target out.
+    CodingSystem,
 }
 
 /// One mapping rule: a value source and its FHIR target path.
@@ -117,7 +122,7 @@ pub struct FieldRule {
     /// otherwise the value passes through).
     #[serde(default)]
     pub default: Option<String>,
-    /// Reformat the value (`date` or `datetime`).
+    /// Reformat the value (`date`, `datetime` or `codingsystem`).
     #[serde(default)]
     pub format: Option<ValueFormat>,
     /// Wrap the value; `{value}` is replaced, e.g. `"Patient/{value}"`.
@@ -416,7 +421,7 @@ impl MappingEngine {
                     Some(mapped) => Some(mapped.clone()),
                     // A default without `{value}` is used verbatim; with
                     // it, the unmapped value is interpolated (e.g.
-                    // `urn:oid:{value}`), mirroring the code converters.
+                    // `Organization/{value}`).
                     None => rule
                         .default
                         .as_ref()
@@ -430,6 +435,10 @@ impl MappingEngine {
                 }
             };
             if let Some(mapped) = mapped {
+                // FHIR has no empty text: the code has no counterpart.
+                if mapped.is_empty() {
+                    return Ok(None);
+                }
                 value = Value::String(mapped);
             }
         }
@@ -443,7 +452,13 @@ impl MappingEngine {
             };
             let formatted = match format {
                 ValueFormat::Date => format_date(text),
-                ValueFormat::DateTime => format_datetime(text),
+                ValueFormat::DateTime => {
+                    format_datetime(&crate::converters::in_message_zone(terser, text))
+                }
+                ValueFormat::CodingSystem => match convert_coding_system(text) {
+                    Some(address) => Some(address),
+                    None => return Ok(None),
+                },
             }
             .ok_or_else(|| {
                 ConversionError::InvalidFormat(
@@ -634,7 +649,7 @@ fn format_datetime(text: &str) -> Option<String> {
     } else if bytes.len() >= 12 && bytes[..12].iter().all(|b| b.is_ascii_digit()) {
         if valid_hl7_date(&stem[0..8]) && valid_hl7_hour_min(&stem[8..12]) {
             Some(format!(
-                "{}-{}-{}T{}:{}{}",
+                "{}-{}-{}T{}:{}:00{}",
                 &stem[0..4],
                 &stem[4..6],
                 &stem[6..8],
@@ -956,21 +971,20 @@ fields:
             "resourceType: X\nfields:\n",
             "  - target: a\n    constant: XYZ\n",
             "    map: {SCT: http://snomed.info/sct}\n",
-            "    default: \"urn:oid:{value}\"\n",
+            "    default: \"Local/{value}\"\n",
             "  - target: b\n    constant: XYZ\n",
             "    map: {SCT: http://snomed.info/sct}\n",
             "    default: unknown\n",
         ))
         .unwrap();
         let out = MappingEngine::apply(&mapping, &message()).unwrap();
-        assert_eq!(out[0]["a"], "urn:oid:XYZ");
+        assert_eq!(out[0]["a"], "Local/XYZ");
         assert_eq!(out[0]["b"], "unknown");
     }
 
     #[test]
     fn shipped_condition_mapping_matches_unknown_system() {
-        // Unmapped coding systems fall back to `urn:oid:{value}` on
-        // both sides of the converter/mapping parity.
+        // A coding system without an address is left out on both sides.
         let message = parse_message(
             "MSH|^~\\&|A|B|C|D|20240101||PPR^PC1|1|P|2.5\rPID|1||7\rPRB|AD|20240101|X1^Xtext^XYZ|P1",
         )
@@ -1096,7 +1110,7 @@ fields:
         assert_eq!(format_date("198013"), None);
         assert_eq!(
             format_datetime("202403151000"),
-            Some("2024-03-15T10:00".to_string())
+            Some("2024-03-15T10:00:00".to_string())
         );
         assert_eq!(
             format_datetime("20240315100000+0500"),
@@ -1172,12 +1186,13 @@ fields:
     #[test]
     fn shipped_condition_mapping_matches_vaccine_systems() {
         // CVX/NDC/MVX/RXNORM resolve identically on both sides of
-        // the converter/mapping parity, not to `urn:oid:` on the
-        // mapping side.
+        // the converter/mapping parity.
         for (code, system) in [
             ("08^HepB^CVX", "http://hl7.org/fhir/sid/cvx"),
             ("1191^ASPIRIN^NDC", "http://hl7.org/fhir/sid/ndc"),
             ("MFR^Maker^MVX", "http://hl7.org/fhir/sid/mvx"),
+            ("E11.9^Diabetes^I10C", "http://hl7.org/fhir/sid/icd-10-cm"),
+            ("250^Diabetes^I9CDX", "http://hl7.org/fhir/sid/icd-9-cm"),
             (
                 "1191^ASPIRIN^RXNORM",
                 "http://www.nlm.nih.gov/research/umls/rxnorm",

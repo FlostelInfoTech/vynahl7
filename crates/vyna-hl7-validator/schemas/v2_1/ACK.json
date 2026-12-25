@@ -89,7 +89,8 @@
               "data_type": "ID",
               "required": false
             }
-          }
+          },
+          "table_id": "0076"
         },
         "10": {
           "name": "Message Control ID",
@@ -102,13 +103,15 @@
           "name": "Processing ID",
           "data_type": "ID",
           "required": true,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0103"
         },
         "12": {
           "name": "Version ID",
           "data_type": "NM",
           "required": true,
-          "repeating": false
+          "repeating": false,
+          "table_id": "0104"
         },
         "13": {
           "name": "Sequence Number",
@@ -136,7 +139,8 @@
           "data_type": "ID",
           "required": true,
           "repeating": false,
-          "max_length": 2
+          "max_length": 2,
+          "table_id": "0008"
         },
         "2": {
           "name": "Message Control ID",
@@ -164,7 +168,8 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 1
+          "max_length": 1,
+          "table_id": "0102"
         }
       }
     },
@@ -177,7 +182,8 @@
           "name": "Error Code and Location",
           "data_type": "ID",
           "required": true,
-          "repeating": true
+          "repeating": true,
+          "table_id": "0060"
         }
       }
     }

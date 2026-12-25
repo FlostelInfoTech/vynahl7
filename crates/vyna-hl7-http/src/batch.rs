@@ -43,7 +43,7 @@ impl MessageBatch {
     /// ```
     pub fn new(max_size: usize, max_age: Duration) -> Self {
         Self {
-            messages: Vec::with_capacity(max_size),
+            messages: Vec::with_capacity(max_size.min(1024)),
             created_at: Instant::now(),
             max_size,
             max_age,
@@ -330,6 +330,13 @@ impl Default for BatchConfig {
 #[cfg(feature = "batch")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_batch_without_a_size_limit() {
+        let mut batch = MessageBatch::new(usize::MAX, Duration::from_secs(5));
+        assert!(!batch.add(Message::new()));
+        assert_eq!(batch.len(), 1);
+    }
 
     #[test]
     fn test_batch_creation() {

@@ -375,7 +375,25 @@ impl HttpServer {
         loop {
             tokio::select! {
                 res = listener.accept() => {
-                    let (tcp_stream, _remote_addr) = res?;
+                    // One failed accept must not stop the server. Out of
+                    // file descriptors fails at once each time, so wait
+                    // like `axum::serve` does.
+                    let (tcp_stream, _remote_addr) = match res {
+                        Ok(accepted) => accepted,
+                        Err(e) => {
+                            #[cfg(feature = "logging")]
+                            tracing::warn!("Failed to accept a connection: {e}");
+                            if !matches!(
+                                e.kind(),
+                                std::io::ErrorKind::ConnectionAborted
+                                    | std::io::ErrorKind::ConnectionReset
+                                    | std::io::ErrorKind::ConnectionRefused
+                            ) {
+                                tokio::time::sleep(Duration::from_secs(1)).await;
+                            }
+                            continue;
+                        }
+                    };
 
                     // Clone acceptor and app for the task
                     let tls_acceptor = tls_acceptor.clone();
@@ -665,7 +683,10 @@ pub(crate) async fn handle_message(
         .parse()
         .unwrap(),
     );
-    response_headers.insert("date", chrono::Utc::now().to_rfc2822().parse().unwrap());
+    response_headers.insert(
+        "date",
+        crate::http_date(jiff::Timestamp::now()).parse().unwrap(),
+    );
 
     // Return response
     Ok((StatusCode::OK, response_headers, response_body))

@@ -1,7 +1,13 @@
 //! MFN (Master File Notification) message builders
 
 use super::{MessageBuilder, generate_control_id};
-use crate::{Version, error::Result, field::Field, message::Message, segment::Segment};
+use crate::{
+    Version,
+    error::Result,
+    field::{Component, Field},
+    message::Message,
+    segment::Segment,
+};
 
 /// Builder for MFN^M01 - Master File Notification
 ///
@@ -16,6 +22,7 @@ pub struct MfnM01Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     master_file_id: Option<String>,
     master_file_text: Option<String>,
     file_event: Option<String>,
@@ -36,6 +43,7 @@ impl MfnM01Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             master_file_id: None,
             master_file_text: None,
             file_event: None,
@@ -46,6 +54,13 @@ impl MfnM01Builder {
             primary_key_type: None,
             payload: Vec::new(),
         }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -135,20 +150,25 @@ impl MfnM01Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
         // MFI segment (master file identification)
         let mut mfi = Segment::new("MFI");
-        let file_id = self.master_file_id.as_deref().unwrap_or("LOC");
+        let file_id = super::required(
+            self.master_file_id.as_deref(),
+            "MFI-1 Master File Identifier (master_file_id)",
+        )?;
         let file_text = self.master_file_text.as_deref().unwrap_or("");
-        let mfi1 = if file_text.is_empty() {
-            file_id.to_string()
-        } else {
-            format!("{file_id}^{file_text}")
-        };
-        mfi.add_field(Field::from_delimited(mfi1)); // MFI-1: Master File Identifier
+        let mut mfi1 = Field::from_delimited(file_id);
+        if !file_text.is_empty()
+            && let Some(rep) = mfi1.get_repetition_mut(0)
+        {
+            rep.components.truncate(1);
+            rep.add_component(Component::from_value(file_text));
+        }
+        mfi.add_field(mfi1); // MFI-1: Master File Identifier
         mfi.add_field(Field::from_value("")); // MFI-2: Master File Application ID
         mfi.add_field(Field::from_value(
             self.file_event.as_deref().unwrap_or("UPD"),
@@ -223,6 +243,7 @@ mod tests {
     fn mfn_m01_defaults_cover_required_content() {
         let msg = MfnM01Builder::new(Version::V2_5)
             .primary_key("LOC1")
+            .master_file_id("LOC")
             .build()
             .unwrap();
         let wire = msg.encode();
@@ -237,6 +258,7 @@ mod tests {
         let msg = MfnM01Builder::new(Version::V2_5)
             .primary_key("LOC1")
             .add_segment(loc)
+            .master_file_id("LOC")
             .build()
             .unwrap();
         assert!(msg.encode().contains("\rLOC|LOC1"), "{}", msg.encode());

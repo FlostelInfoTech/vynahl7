@@ -736,7 +736,7 @@ impl HttpTab {
             Err(_) => {
                 let mut state = self.state.lock().unwrap();
                 state.server_messages.push(LogEntry {
-                    timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                    timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                     direction: Direction::Error,
                     message: "Invalid port number".to_string(),
                 });
@@ -754,7 +754,7 @@ impl HttpTab {
             let mut s = state.lock().unwrap();
             s.server_running = true;
             s.server_messages.push(LogEntry {
-                timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                 direction: Direction::Info,
                 message: format!("Starting HTTP server on port {}...", port),
             });
@@ -774,7 +774,7 @@ impl HttpTab {
         let mut state = self.state.lock().unwrap();
         state.server_running = false;
         state.server_messages.push(LogEntry {
-            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
             direction: Direction::Info,
             message: "Server stopping...".to_string(),
         });
@@ -1168,7 +1168,7 @@ async fn run_http_server(
             let mut s = state.lock().unwrap();
             s.server_running = false;
             s.server_messages.push(LogEntry {
-                timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                 direction: Direction::Error,
                 message: format!("Failed to bind to port {}: {}", port, e),
             });
@@ -1180,7 +1180,7 @@ async fn run_http_server(
     {
         let mut s = state.lock().unwrap();
         s.server_messages.push(LogEntry {
-            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
             direction: Direction::Info,
             message: format!("HTTP Server listening on http://{}/", addr),
         });
@@ -1192,7 +1192,7 @@ async fn run_http_server(
         if shutdown.load(Ordering::SeqCst) {
             let mut s = state.lock().unwrap();
             s.server_messages.push(LogEntry {
-                timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                 direction: Direction::Info,
                 message: "Server stopped".to_string(),
             });
@@ -1210,7 +1210,7 @@ async fn run_http_server(
                     let mut s = state.lock().unwrap();
                     s.connection_count += 1;
                     s.server_messages.push(LogEntry {
-                        timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                        timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                         direction: Direction::Info,
                         message: format!("Connection from {}", peer_addr),
                     });
@@ -1235,7 +1235,9 @@ async fn run_http_server(
                         ) => {
                             let mut s = state_clone.lock().unwrap();
                             s.server_messages.push(LogEntry {
-                                timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                                timestamp: jiff::ZonedDateTime::now()
+                                    .strftime("%H:%M:%S")
+                                    .to_string(),
                                 direction: Direction::Error,
                                 message: format!("Read error: {}", detail),
                             });
@@ -1244,7 +1246,9 @@ async fn run_http_server(
                         Err(RequestHeadError::Timeout) => {
                             let mut s = state_clone.lock().unwrap();
                             s.server_messages.push(LogEntry {
-                                timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                                timestamp: jiff::ZonedDateTime::now()
+                                    .strftime("%H:%M:%S")
+                                    .to_string(),
                                 direction: Direction::Error,
                                 message: "Request head read timed out; connection dropped"
                                     .to_string(),
@@ -1256,7 +1260,9 @@ async fn run_http_server(
                             {
                                 let mut s = state_clone.lock().unwrap();
                                 s.server_messages.push(LogEntry {
-                                    timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                                    timestamp: jiff::ZonedDateTime::now()
+                                        .strftime("%H:%M:%S")
+                                        .to_string(),
                                     direction: Direction::Error,
                                     message: format!("Rejected request head: {}", detail),
                                 });
@@ -1286,7 +1292,9 @@ async fn run_http_server(
                             {
                                 let mut s = state_clone.lock().unwrap();
                                 s.server_messages.push(LogEntry {
-                                    timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                                    timestamp: jiff::ZonedDateTime::now()
+                                        .strftime("%H:%M:%S")
+                                        .to_string(),
                                     direction: Direction::Error,
                                     message: format!(
                                         "Rejected {} {}: {} ({})",
@@ -1316,7 +1324,9 @@ async fn run_http_server(
                         {
                             let mut s = state_clone.lock().unwrap();
                             s.server_messages.push(LogEntry {
-                                timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                                timestamp: jiff::ZonedDateTime::now()
+                                    .strftime("%H:%M:%S")
+                                    .to_string(),
                                 direction: Direction::Error,
                                 message: format!("Body read error: {}", e),
                             });
@@ -1331,7 +1341,7 @@ async fn run_http_server(
                     {
                         let mut s = state_clone.lock().unwrap();
                         s.server_messages.push(LogEntry {
-                            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                             direction: Direction::Received,
                             message: format!("{} {}\n{}", method, path, body_str),
                         });
@@ -1368,7 +1378,7 @@ async fn run_http_server(
                     if let Err(e) = writer.write_all(response.as_bytes()).await {
                         let mut s = state_clone.lock().unwrap();
                         s.server_messages.push(LogEntry {
-                            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                             direction: Direction::Error,
                             message: format!("Write error: {}", e),
                         });
@@ -1378,7 +1388,7 @@ async fn run_http_server(
                     {
                         let mut s = state_clone.lock().unwrap();
                         s.server_messages.push(LogEntry {
-                            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                            timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                             direction: Direction::Sent,
                             message: format!(
                                 "HTTP {} {}\n{}",
@@ -1392,7 +1402,7 @@ async fn run_http_server(
             Ok(Err(e)) => {
                 let mut s = state.lock().unwrap();
                 s.server_messages.push(LogEntry {
-                    timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                    timestamp: jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string(),
                     direction: Direction::Error,
                     message: format!("Accept error: {}", e),
                 });
@@ -1434,7 +1444,7 @@ fn generate_ack(message: &str) -> String {
         }
     }
 
-    let timestamp = chrono::Utc::now().format("%Y%m%d%H%M%S");
+    let timestamp = jiff::Timestamp::now().strftime("%Y%m%d%H%M%S");
 
     format!(
         "MSH|^~\\&|{}|{}|{}|{}|{}||ACK|ACK{}|P|{}\rMSA|AA|{}|Message accepted\r",

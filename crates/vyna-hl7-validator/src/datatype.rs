@@ -64,7 +64,9 @@ pub fn validate_data_type(value: &str, data_type: DataType) -> DataTypeValidatio
         DataType::NM => validate_numeric(value),
         DataType::SI => validate_sequence_id(value),
         DataType::ST | DataType::TX | DataType::FT => validate_string(value),
-        DataType::ID => validate_identifier(value),
+        // "Follows the formatting rules for an ST field except that it is
+        // drawn from a table" (v2.5.1 section 2.A.35): the table decides.
+        DataType::ID => validate_string(value),
         DataType::CE | DataType::CWE | DataType::CNE => validate_coded_element(value),
         DataType::XPN => validate_person_name(value),
         DataType::XAD => validate_address(value),
@@ -209,27 +211,6 @@ fn validate_string(_value: &str) -> DataTypeValidation {
     // Main constraint is they shouldn't contain unescaped delimiters
     // but that's handled at the encoding level
     DataTypeValidation::Valid
-}
-
-/// Validate ID (Identifier) - alphanumeric with some special chars
-fn validate_identifier(value: &str) -> DataTypeValidation {
-    if value.is_empty() {
-        return DataTypeValidation::Valid;
-    }
-
-    // IDs are ASCII alphanumeric, may include underscore, hyphen, dot
-    // (dotted values are legitimate: HL7 table 0104 holds "2.1".."2.8.2").
-    if value
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
-    {
-        DataTypeValidation::Valid
-    } else {
-        DataTypeValidation::Invalid {
-            reason: "Identifier should contain only alphanumeric characters, hyphens, underscores, or dots"
-                .to_string(),
-        }
-    }
 }
 
 /// Accept any scalar for CE/CWE/CNE/CF (Coded Elements)
@@ -556,16 +537,6 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_identifier() {
-        assert!(validate_identifier("ABC123").is_valid());
-        assert!(validate_identifier("test_id").is_valid());
-        assert!(validate_identifier("test-id").is_valid());
-        assert!(validate_identifier("2.8.2").is_valid()); // Dotted IDs (table 0104)
-        assert!(!validate_identifier("test id").is_valid()); // No spaces
-        assert!(!validate_identifier("test@id").is_valid()); // No special chars
-    }
-
-    #[test]
     fn test_validate_message_type() {
         assert!(validate_message_type("ADT^A01").is_valid());
         assert!(validate_message_type("ORU^R01^ORU_R01").is_valid());
@@ -628,11 +599,18 @@ mod tests {
     }
 
     #[test]
-    fn test_identifier_rejects_non_ascii_alphanumeric() {
-        // HL7 ID values are ASCII: Unicode alphanumerics are invalid.
-        assert!(!validate_data_type("caf\u{e9}", DataType::ID).is_valid());
-        assert!(!validate_identifier("\u{e9}").is_valid());
-        assert!(validate_data_type("ABC_123-2.5", DataType::ID).is_valid());
+    fn an_id_follows_the_rules_of_a_string() {
+        // Units without a table, and codes of table 0211 and 0335.
+        for value in [
+            "mg/dL",
+            "10*3/uL",
+            "%",
+            "8859/1",
+            "UNICODE UTF-8",
+            "Q6H&PRN",
+        ] {
+            assert!(validate_data_type(value, DataType::ID).is_valid());
+        }
     }
 
     #[test]

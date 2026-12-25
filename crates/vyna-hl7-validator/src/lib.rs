@@ -47,11 +47,16 @@
 //! unaffected — the parser never validates, and validation never blocks
 //! parsing: other tools (parse, extract, convert) run without validation.
 //!
+//! One finding is a warning: a code that is not in a *user-defined* table
+//! (0069, hospital service), because HL7 only suggests values for those and a
+//! site may add its own. To enforce them, use
+//! [`ValidationContext::with_user_table_value`].
+//!
 //! Strictness has two documented escape hatches, both explicit:
 //! - [`ValidationContext`]: downgrade finding classes (e.g. `standard()` lets
 //!   version drift warn, `lenient()` warns on everything but structure).
 //! - [`Validator::table_registry_mut`]: extend the standard code tables with
-//!   site-local codes (e.g. NDC drug codes alongside CVX in table 0292).
+//!   site-local codes (e.g. hospital services in table 0069).
 
 pub mod context;
 pub mod datatype;
@@ -61,6 +66,7 @@ pub mod vocabulary;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use vyna_hl7_core::field::NULL_VALUE;
 use vyna_hl7_core::{
     Version, charset::CharacterSet, error::Result, message::Message, segment::Segment,
     types::DataType,
@@ -246,32 +252,33 @@ impl Validator {
 
     /// Get a mutable reference to the table registry (for adding custom tables)
     ///
-    /// Strict validation enforces the standard code tables, which real-world
-    /// feeds sometimes extend: HL7 v2.5 tables RXE-2/RXA-5 to 0292 (CVX
-    /// vaccines), while pharmacy systems routinely send NDC drug codes. Extend
-    /// the standard table with site-local codes instead of weakening the
-    /// validator — standard values keep validating, and the extension is
-    /// explicit at the call site:
+    /// Strict validation enforces the tables of HL7 and warns about a code
+    /// that is not among the values HL7 suggests for a user-defined table,
+    /// such as a hospital service of the site. Add the codes of the site to
+    /// the table instead of weakening the validator — standard values keep
+    /// validating, and the extension is explicit at the call site. With the
+    /// table complete, `user_defined = false` enforces it:
     ///
     /// ```rust
     /// use vyna_hl7_core::Version;
     /// use vyna_hl7_validator::Validator;
     ///
-    /// let mut validator = Validator::for_message_type(Version::V2_5, "RDE", "O11")?;
+    /// let mut validator = Validator::for_message_type(Version::V2_5, "ADT", "A01")?;
     /// validator
     ///     .table_registry_mut()
-    ///     .get_table_mut("0292")
+    ///     .get_table_mut("0069")
     ///     .unwrap()
-    ///     .add_value("00093-0058", "Lorazepam 1mg tablet (site NDC)", false);
+    ///     .add_value("ORT", "Orthopedics (site code)", false);
+    /// validator.table_registry_mut().get_table_mut("0069").unwrap().user_defined = false;
     ///
-    /// // Standard CVX codes still validate alongside the site code.
+    /// // Standard codes still validate alongside the site code.
     /// use vyna_hl7_validator::VocabularyValidation;
     /// assert!(matches!(
-    ///     validator.table_registry().validate("0292", "08"),
+    ///     validator.table_registry().validate("0069", "MED"),
     ///     VocabularyValidation::Valid
     /// ));
     /// assert!(matches!(
-    ///     validator.table_registry().validate("0292", "00093-0058"),
+    ///     validator.table_registry().validate("0069", "ORT"),
     ///     VocabularyValidation::Valid
     /// ));
     /// # Ok::<(), vyna_hl7_core::Error>(())
@@ -307,6 +314,31 @@ impl Validator {
             ValidationErrorType::InvalidValue => self.context.invalid_value,
             ValidationErrorType::StructuralError => self.context.structural,
         };
+        Self::record(result, severity, location, message, error_type);
+    }
+
+    /// Record a code that is not in its table: a table of HL7 is enforced, a
+    /// user-defined one holds suggestions.
+    fn emit_table_value(
+        &self,
+        result: &mut ValidationResult,
+        location: String,
+        message: String,
+        table_id: Option<&String>,
+    ) {
+        let table = table_id.and_then(|id| self.table_registry.get_table(id));
+        let severity = (self.context).table_value(table.is_some_and(|t| t.user_defined));
+        let error_type = ValidationErrorType::InvalidValue;
+        Self::record(result, severity, location, message, error_type);
+    }
+
+    fn record(
+        result: &mut ValidationResult,
+        severity: Severity,
+        location: String,
+        message: String,
+        error_type: ValidationErrorType,
+    ) {
         match severity {
             Severity::Error => {
                 result.add_error(ValidationError::new(location, message, error_type))
@@ -627,10 +659,14 @@ impl Validator {
                 // and not the wire form: an escape like `\F\` counts its
                 // one decoded character.
                 //
+                // The maximum is that of ONE occurrence of the field (HL7
+                // v2.5.1 section 2.5.3.2, the same in every version), so a
+                // repeating field is measured one repetition at a time.
+                //
                 // Length unit: repeating fields measure the whole decoded
-                // value (repetitions joined); non-repeating fields measure
-                // the first component. For string types (ST/TX/FT/NM/DT)
-                // that is the whole value; for coded and composite types
+                // repetition; non-repeating fields measure the first
+                // component. For string types (ST/TX/FT/NM/DT) that is the
+                // whole value; for coded and composite types
                 // (IS/ID/CE/XPN/...) it is the code, which is the
                 // length-constrained part in real interfaces — display
                 // text routinely travels beside the code (EVN-4
@@ -638,9 +674,13 @@ impl Validator {
                 // measurement would reject every such message.
                 if let Some(max_len) = field_def.max_length {
                     let field_length = if field_def.repeating {
-                        decoded_field_text(f, delimiters).chars().count()
+                        f.repetitions
+                            .iter()
+                            .map(|r| decoded_repetition_length(r, delimiters))
+                            .max()
+                            .unwrap_or(0)
                     } else {
-                        f.value().map(|v| v.chars().count()).unwrap_or(0)
+                        f.value().map(value_length).unwrap_or(0)
                     };
 
                     if field_length > max_len {
@@ -660,7 +700,8 @@ impl Validator {
                 // repetition: first-repetition-only checks miss bad later
                 // repetitions (e.g. MSH-18 "ASCII~!!!").
                 for (rep_idx, repetition) in f.repetitions.iter().enumerate() {
-                    if repetition.is_empty() {
+                    // The null deletes a value and has no format of its own.
+                    if repetition.is_empty() || repetition.is_null() {
                         continue;
                     }
                     let Some(value) = repetition.value() else {
@@ -674,10 +715,12 @@ impl Validator {
                     // regardless would reject values the table allows.
                     let vocab = field_def.table_id.as_ref().and_then(|table_id| {
                         field_table_code(f, rep_idx, field_def)
+                            .filter(|code| *code != NULL_VALUE)
                             .map(|code| self.table_registry.validate(table_id, code))
                     });
                     let table_accepts = vocab.as_ref().is_some_and(|v| v.is_valid());
                     if !table_accepts
+                        && value != NULL_VALUE
                         && let Some(data_type) = DataType::from_str(&field_def.data_type)
                     {
                         let validation = datatype::validate_data_type(value, data_type);
@@ -700,11 +743,11 @@ impl Validator {
                         && !vocab_validation.is_valid()
                         && let Some(err_msg) = vocab_validation.error_message()
                     {
-                        self.emit(
+                        self.emit_table_value(
                             result,
                             field_location.clone(),
                             err_msg.to_string(),
-                            ValidationErrorType::InvalidValue,
+                            field_def.table_id.as_ref(),
                         );
                     }
                 }
@@ -728,8 +771,9 @@ impl Validator {
         for repetition in &field.repetitions {
             // Empty means absent in HL7: skip required-component checks for
             // repetitions with no content (e.g. empty wire positions, which
-            // the parser materializes as one empty repetition).
-            if repetition.is_empty() {
+            // the parser materializes as one empty repetition). A null
+            // repetition deletes the value with all its components.
+            if repetition.is_empty() || repetition.is_null() {
                 continue;
             }
             // Component-number order (deterministic; unparsable keys
@@ -769,7 +813,7 @@ impl Validator {
                 }
 
                 if let Some(comp) = component {
-                    if comp.is_empty() {
+                    if comp.is_empty() || comp.is_null() {
                         continue;
                     }
 
@@ -825,11 +869,11 @@ impl Validator {
                         && !vocab_validation.is_valid()
                         && let Some(err_msg) = vocab_validation.error_message()
                     {
-                        self.emit(
+                        self.emit_table_value(
                             result,
                             comp_location.clone(),
                             err_msg.to_string(),
-                            ValidationErrorType::InvalidValue,
+                            comp_def.table_id.as_ref(),
                         );
                     }
                 }
@@ -894,6 +938,14 @@ fn field_table_code<'a>(
     field_def: &FieldDefinition,
 ) -> Option<&'a str> {
     let value = field.get_repetition(rep_index)?.value()?;
+    // A drug need not be a vaccine: "If the substance administered is a
+    // vaccine, CVX codes may be used" (v2.5.1 section 4.14.7.5).
+    if field_def.table_id.as_deref() == Some("0292") {
+        let system = field.get_component(rep_index, 2).and_then(|c| c.value());
+        if !matches!(system, None | Some("" | NULL_VALUE | "CVX" | "HL70292")) {
+            return None;
+        }
+    }
     if field_def.components.is_some() || is_composite_datatype(&field_def.data_type) {
         if let Some(table_id) = &field_def.table_id
             && let Some(components) = &field_def.components
@@ -926,32 +978,35 @@ fn truncate_value(value: &str) -> String {
     }
 }
 
-/// Whole decoded text of a field: subcomponent values joined by the
-/// message separators, without escape expansion. Field lengths measured
-/// on this text count decoded characters across every repetition and
-/// component, as HL7 defines them.
-fn decoded_field_text(
-    field: &vyna_hl7_core::field::Field,
+/// Length of a value in characters; the null has none.
+fn value_length(value: &str) -> usize {
+    match value {
+        NULL_VALUE => 0,
+        _ => value.chars().count(),
+    }
+}
+
+/// Decoded length of one repetition in characters, with its component and
+/// subcomponent separators, as HL7 defines the length of a field.
+fn decoded_repetition_length(
+    repetition: &vyna_hl7_core::field::Repetition,
     delimiters: &vyna_hl7_core::delimiters::Delimiters,
-) -> String {
+) -> usize {
     let mut text = String::new();
-    for (rep_idx, repetition) in field.repetitions.iter().enumerate() {
-        if rep_idx > 0 {
-            text.push(delimiters.repetition_separator);
+    for (comp_idx, component) in repetition.components.iter().enumerate() {
+        if comp_idx > 0 {
+            text.push(delimiters.component_separator);
         }
-        for (comp_idx, component) in repetition.components.iter().enumerate() {
-            if comp_idx > 0 {
-                text.push(delimiters.component_separator);
+        for (sub_idx, sub) in component.subcomponents.iter().enumerate() {
+            if sub_idx > 0 {
+                text.push(delimiters.subcomponent_separator);
             }
-            for (sub_idx, sub) in component.subcomponents.iter().enumerate() {
-                if sub_idx > 0 {
-                    text.push(delimiters.subcomponent_separator);
-                }
+            if !sub.is_null() {
                 text.push_str(&sub.value);
             }
         }
     }
-    text
+    text.chars().count()
 }
 
 /// HL7 datatypes with components (field-level tables constrain component 1).
@@ -1093,6 +1148,96 @@ pub struct ComponentDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Errors of a laboratory result whose control ID, order number and OBX
+    /// lines are given.
+    fn result_errors(version: Version, control_id: &str, order: &str, obx: &str) -> Vec<String> {
+        let text = format!(
+            "MSH|^~\\&|A|B|C|D|20240101||ORU^R01^ORU_R01|{control_id}|P|{}\r\
+             PID|1||1^^^X^MR||A^B\r\
+             OBR|1|{order}||1^X^LN|||20240101||||||||||||||||||F\r{obx}\r",
+            version.as_str()
+        );
+        let message = vyna_hl7_parser::parse_message(&text).unwrap();
+        Validator::for_message_type(version, "ORU", "R01")
+            .unwrap()
+            .validate(&message)
+            .errors
+            .iter()
+            .map(|e| format!("{} {}", e.location, e.message))
+            .collect()
+    }
+
+    #[test]
+    fn coded_values_fit_the_value_type() {
+        for version in [
+            Version::V2_3,
+            Version::V2_4,
+            Version::V2_5,
+            Version::V2_5_1,
+            Version::V2_6,
+            Version::V2_7,
+            Version::V2_8,
+        ] {
+            let kind = if version < Version::V2_4 {
+                "XPN"
+            } else {
+                "CWE"
+            };
+            let errors = result_errors(
+                version,
+                "1",
+                "2",
+                &format!("OBX|1|{kind}|1^X^LN|1|A^B||||||F"),
+            );
+            let errors: Vec<_> = errors.iter().filter(|e| e.starts_with("OBX")).collect();
+            assert!(errors.is_empty(), "{version:?}: {errors:?}");
+        }
+    }
+
+    #[test]
+    fn lengths_and_conditions_follow_the_version() {
+        let id = "3F2504E0-4F89-11D3-9A0C-0305E82C3301";
+        let order = "ORDER-1234567890123456789012345";
+        // Without a value there is no type, and a sub-ID is only for lines
+        // that share an identifier.
+        let obx = "OBX|1|NM|1^X^LN||5||||||F\rOBX|2||2^X^LN||||||||X";
+        for version in [Version::V2_6, Version::V2_7, Version::V2_8] {
+            let errors = result_errors(version, id, order, obx);
+            assert!(errors.is_empty(), "{version:?}: {errors:?}");
+        }
+        // 2.5 allows 20 and 22 characters.
+        assert_eq!(result_errors(Version::V2_5, id, order, obx).len(), 2);
+    }
+
+    #[test]
+    fn a_swap_names_two_patients() {
+        for version in [
+            Version::V2_3,
+            Version::V2_4,
+            Version::V2_5,
+            Version::V2_5_1,
+            Version::V2_6,
+            Version::V2_7,
+            Version::V2_8,
+        ] {
+            let text = format!(
+                "MSH|^~\\&|A|B|C|D|20240101||ADT^A17^ADT_A17|1|P|{}\rEVN|A17|20240101\r\
+                 PID|1||1^^^X^MR||A^B\rPV1|1|I|W^1\rPID|2||2^^^X^MR||C^D\rPV1|2|I|W^2\r",
+                version.as_str()
+            );
+            let message = vyna_hl7_parser::parse_message(&text).unwrap();
+            let result = Validator::for_message_type(version, "ADT", "A17")
+                .unwrap()
+                .validate(&message);
+            let repeats: Vec<_> = result
+                .errors
+                .iter()
+                .filter(|e| e.message.contains("not repeating"))
+                .collect();
+            assert!(repeats.is_empty(), "{version:?}: {repeats:?}");
+        }
+    }
     use vyna_hl7_core::{field::Field, segment::Segment};
 
     fn create_test_message() -> Message {
@@ -1875,7 +2020,11 @@ mod tests {
             .build()
             .unwrap();
 
-        let validator = Validator::for_message_type(Version::V2_5, "VXU", "V04").unwrap();
+        // Table 0162, routes, is user-defined
+        let context = ValidationContext::strict().with_user_table_value(Severity::Error);
+        let validator = Validator::for_message_type(Version::V2_5, "VXU", "V04")
+            .unwrap()
+            .with_context(context);
         let result = validator.validate(&message);
         let table_errors: Vec<_> = result
             .errors
@@ -1948,9 +2097,9 @@ mod tests {
 
     #[test]
     fn test_lenient_context_warns_instead_of_failing() {
-        // PID-8 "X" is not a valid administrative sex (table 0001).
+        // PID-7 is not a date.
         let message = vyna_hl7_parser::parse_message(
-            "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|M1|P|2.5\rPID|1||7||DOE^JOHN|||X\r",
+            "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|M1|P|2.5\rPID|1||7||DOE^JOHN||May\r",
         )
         .unwrap();
 
@@ -2524,6 +2673,60 @@ mod tests {
     }
 
     #[test]
+    fn test_maximum_length_is_that_of_one_repetition() {
+        // Six identifiers of 50 characters: more than 250 in all, each one
+        // well inside the 250 of PID-3.
+        let ids = ["1", "2", "3", "4", "5", "6"]
+            .map(|n| format!("{}^^^HOSPITAL&2.16.840.1.113883.19.5&ISO^MR", n.repeat(8)))
+            .join("~");
+        let check = |pid3: &str| {
+            let wire = format!(
+                "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|M1|P|2.5\rEVN|A01|20240101\r\
+                 PID|1||{pid3}||DOE^JOHN\rPV1|1|I\r"
+            );
+            Validator::for_message_type(Version::V2_5, "ADT", "A01")
+                .unwrap()
+                .validate(&vyna_hl7_parser::parse_message(&wire).unwrap())
+                .errors
+        };
+        assert!(ids.len() > 250);
+        assert_eq!(check(&ids), vec![]);
+        let long = format!("1~2^^^HOSP&1{}&ISO^MR", ".2".repeat(130));
+        assert!(
+            check(&long)
+                .iter()
+                .any(|e| e.error_type == ValidationErrorType::InvalidLength)
+        );
+    }
+
+    #[test]
+    fn test_old_versions_follow_their_own_standard() {
+        let errors = |version, kind: &str, event: &str, wire: &str| {
+            Validator::for_message_type(version, kind, event)
+                .unwrap()
+                .validate(&vyna_hl7_parser::parse_message(wire).unwrap())
+                .errors
+        };
+        // v2.3: two attending doctors, two names, an authority without an ID
+        let wire = "MSH|^~\\&|S|F|R|D|20240101||ADT^A01|M1|P|2.3\rEVN|A01|20240101\r\
+                    PID|1||12^^^HOSP^MR||DOE^JOHN~DOE^JACK\r\
+                    PV1|1|I|||||1^SMITH^ANN~2^MEYER^UWE\r";
+        assert_eq!(errors(Version::V2_3, "ADT", "A01", wire), vec![]);
+        // v2.4: several abnormal flags
+        let wire = "MSH|^~\\&|S|F|R|D|20240101||ORU^R01^ORU_R01|M1|P|2.4\rPID|1||12^^^HOSP^MR||DOE^JOHN\r\
+                    OBR|1|||GLU^Glucose^L\rOBX|1|NM|GLU^Glucose^L||200|mg/dL|70-105|H~A|||F\r";
+        assert_eq!(errors(Version::V2_4, "ORU", "R01", wire), vec![]);
+        // v2.1: codes are checked against their tables
+        let wire = "MSH|^~\\&|S|F|R|D|20240101||ADT^A02|M1|P|2.1\rEVN|A0?|20240101\r\
+                    PID|1||12||DOE^JOHN\rPV1|1|I|W1\r";
+        let found = errors(Version::V2_1, "ADT", "A02", wire);
+        assert!(
+            found.iter().any(|e| e.location.contains("EVN")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
     fn test_repeating_length_counts_decoded_characters() {
         // Wire `A\F\B` decodes to `A|B` (3 chars): a max of 4 passes.
         // Measuring the escape-encoded wire form (5 chars) would fail.
@@ -2745,14 +2948,6 @@ mod tests {
             segments,
         };
         let result = Validator::with_schema(Version::V2_5, schema).validate(&msg);
-        assert!(
-            result
-                .errors
-                .iter()
-                .any(|e| e.error_type == ValidationErrorType::InvalidDataType),
-            "errors: {:?}",
-            result.errors
-        );
         assert!(
             result
                 .errors

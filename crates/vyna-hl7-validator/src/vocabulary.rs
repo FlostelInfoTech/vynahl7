@@ -39,6 +39,27 @@ impl VocabularyValidation {
     }
 }
 
+/// The tables HL7 calls user-defined, of those the registry holds.
+///
+/// "A user-defined table is a set of values that are locally or site defined"
+/// (v2.5.1 section 2.5.3.6): what HL7 publishes of them are suggestions, and a
+/// site may use other values. The type of each is that of v2.5.1, or of the
+/// nearest version for a table v2.5.1 does not have.
+const USER_DEFINED: &[&str] = &[
+    "0001", "0002", "0004", "0005", "0006", "0007", "0009", "0017", "0023", "0043", "0052", "0062",
+    "0063", "0066", "0069", "0078", "0083", "0092", "0093", "0098", "0112", "0116", "0127", "0128",
+    "0130", "0131", "0135", "0137", "0140", "0141", "0142", "0144", "0145", "0146", "0147", "0149",
+    "0150", "0162", "0164", "0165", "0173", "0177", "0189", "0193", "0204", "0213", "0214", "0215",
+    "0216", "0217", "0220", "0223", "0228", "0229", "0230", "0231", "0232", "0270", "0276", "0277",
+    "0278", "0279", "0280", "0281", "0282", "0283", "0284", "0305", "0309", "0311", "0315", "0316",
+    "0326", "0334", "0335", "0336", "0338", "0339", "0344", "0348", "0349", "0360", "0364", "0369",
+    "0372", "0373", "0374", "0375", "0376", "0377", "0406", "0411", "0415", "0416", "0417", "0427",
+    "0429", "0430", "0431", "0432", "0433", "0434", "0435", "0441", "0443", "0445", "0475", "0477",
+    "0484", "0485", "0489", "0491", "0492", "0493", "0496", "0499", "0501", "0502", "0507", "0517",
+    "0518", "0534", "0535", "0544", "0548", "0717", "0719", "0734", "0739", "0742", "0749", "0755",
+    "0757", "0759", "0761", "0763", "0895", "0914", "0916", "0921", "0922", "0924", "4000",
+];
+
 /// HL7 Table definition
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Hl7Table {
@@ -54,6 +75,15 @@ pub struct Hl7Table {
     /// `Q<integer>D`, `>=2`). See [`Hl7Table::add_pattern`].
     #[serde(default)]
     pub patterns: Vec<String>,
+    /// Whether the values are suggestions to which a site adds its own. A
+    /// value outside such a table is a warning; see
+    /// [`ValidationContext::user_table_value`](crate::ValidationContext::user_table_value).
+    ///
+    /// A table you create is not, so its values are enforced. Set this to
+    /// `false` on a table of HL7 to which you added the codes of your site,
+    /// and it is enforced as well.
+    #[serde(default)]
+    pub user_defined: bool,
 }
 
 /// A value within an HL7 table
@@ -76,6 +106,7 @@ impl Hl7Table {
             description: description.to_string(),
             values: HashMap::new(),
             patterns: Vec::new(),
+            user_defined: false,
         }
     }
 
@@ -96,6 +127,7 @@ impl Hl7Table {
     /// Supported pattern elements:
     /// - `>=N`: a purely numeric code with value `>= N` (e.g. `>=2`).
     /// - `<integer>`, `<day#>`: one or more digits (e.g. `Q<integer>D`).
+    /// - `<text>`: one or more printable ASCII characters (`99<text>`).
     /// - `x`/`z` runs: exactly that many ASCII alphanumerics (`NNxxx`).
     /// - `n` runs: exactly that many ASCII digits (`HL7nnnn`).
     /// - `s` runs: exactly that many ASCII alphanumerics (`NCPDPnnnnsss`).
@@ -183,6 +215,8 @@ enum PatternToken {
     Literal(char),
     /// One or more ASCII digits (`<integer>`, `<day#>`).
     Digits,
+    /// One or more printable ASCII characters (`<text>`).
+    Text,
     /// Exactly `n` ASCII digits (`n` run).
     DigitRun(usize),
     /// Exactly `n` ASCII alphanumerics (`x`/`z`/`s` run).
@@ -212,6 +246,10 @@ fn tokenize_pattern(pattern: &str) -> Vec<PatternToken> {
             let group = group.replace(' ', "");
             if group.eq_ignore_ascii_case("integer") || group.eq_ignore_ascii_case("day#") {
                 tokens.push(PatternToken::Digits);
+                continue;
+            }
+            if group.eq_ignore_ascii_case("text") {
+                tokens.push(PatternToken::Text);
                 continue;
             }
             // Unknown group: match literally.
@@ -290,6 +328,13 @@ fn match_tokens(tokens: &[PatternToken], code: &[u8]) -> bool {
                 let count = code.iter().take_while(|b| b.is_ascii_digit()).count();
                 (1..=count).rev().any(|n| go(rest, &code[n..]))
             }
+            PatternToken::Text => {
+                let count = code
+                    .iter()
+                    .take_while(|b| b.is_ascii_graphic() || **b == b' ')
+                    .count();
+                (1..=count).rev().any(|n| go(rest, &code[n..]))
+            }
         }
     }
     go(tokens, code)
@@ -307,6 +352,11 @@ impl TableRegistry {
             tables: HashMap::new(),
         };
         registry.load_standard_tables();
+        for table_id in USER_DEFINED {
+            if let Some(table) = registry.tables.get_mut(*table_id) {
+                table.user_defined = true;
+            }
+        }
         registry
     }
 
@@ -340,7 +390,7 @@ impl TableRegistry {
 
     /// Load standard HL7 tables
     ///
-    /// Values are the union of hl7apy table data across v2.3.1-v2.8.2,
+    /// Values are the union of the tables HL7 published for v2.2-v2.8.2,
     /// curated (range expansion, pattern support, user-table exclusions).
     /// Tables without HL7-defined values stay unloaded so fields that
     /// reference them validate as NotApplicable.
@@ -766,6 +816,8 @@ impl TableRegistry {
         table_0003.add_value("C", "Commercial account", false);
         table_0003.add_value("N", "Not applicable", false);
         table_0003.add_value("U", "Unknown", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0003.add_value("X01", "Product experience", false);
         self.add_table(table_0003);
 
         // HL7 Table 0004 - Patient Class
@@ -1056,6 +1108,8 @@ impl TableRegistry {
         table_0048.add_value("STA", "STA", false);
         table_0048.add_value("VXI", "VXI", false);
         table_0048.add_value("XID", "XID", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0048.add_value("MFQ", "Master file query", false);
         self.add_table(table_0048);
 
         // HL7 Table 0052 - Diagnosis Type
@@ -1550,6 +1604,13 @@ impl TableRegistry {
         table_0070.add_value("VR", "VR", false);
         table_0070.add_value("VUS", "VUS", false);
         table_0070.add_value("XRC", "XRC", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0070.add_value("ABLD", "Arterial blood", false);
+        table_0070.add_value("PER", "Peritoneum", false);
+        table_0070.add_value("TISB", "Tissue bone marrow", false);
+        table_0070.add_value("TISL", "Tissue lung", false);
+        table_0070.add_value("TISP", "Tissue peritoneum", false);
+        table_0070.add_value("TISC", "Tissue curettage", false);
         self.add_table(table_0070);
 
         // HL7 Table 0074 - Diagnostic Service Section ID
@@ -1761,6 +1822,11 @@ impl TableRegistry {
         table_0076.add_value("VXR", "VXR", false);
         table_0076.add_value("VXU", "VXU", false);
         table_0076.add_value("VXX", "VXX", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0076.add_value("CNQ", "Cancel query", false);
+        table_0076.add_value("ERQ", "Event replay query", false);
+        table_0076.add_value("ROC", "Request clinical information", false);
+        table_0076.add_value("ROD", "Request patient demographics", false);
         self.add_table(table_0076);
 
         // HL7 Table 0078 - Interpretation Codes
@@ -1864,16 +1930,6 @@ impl TableRegistry {
         table_0085.add_value("W", "W", false);
         table_0085.add_value("X", "X", false);
         self.add_table(table_0085);
-
-        // HL7 Table 0088 - Procedure Code
-        let mut table_0088 = Hl7Table::new("0088", "Procedure Code", "Procedure Code");
-        table_0088.add_value("C4", "C4", false);
-        table_0088.add_value("C5", "C5", false);
-        table_0088.add_value("HCPCS", "HCPCS", false);
-        table_0088.add_value("HPC", "HPC", false);
-        table_0088.add_value("I10P", "I10P", false);
-        table_0088.add_value("SCT", "SCT", false);
-        self.add_table(table_0088);
 
         // HL7 Table 0091 - Query Priority
         let mut table_0091 = Hl7Table::new("0091", "Query Priority", "Query Priority");
@@ -2235,6 +2291,11 @@ impl TableRegistry {
         table_0125.add_value("PG", "PG", false);
         table_0125.add_value("RD", "RD", false);
         table_0125.add_value("ZO", "ZO", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0125.add_value("TQ", "Timing/quantity", false);
+        table_0125.add_value("SI", "Sequence ID", false);
+        table_0125.add_value("CM", "Composite", false);
+        table_0125.add_value("CQ", "Composite quantity with units", false);
         self.add_table(table_0125);
 
         // HL7 Table 0126 - Quantity Limited Request
@@ -2288,6 +2349,11 @@ impl TableRegistry {
         table_0131.add_value("O", "O", false);
         table_0131.add_value("S", "S", false);
         table_0131.add_value("U", "U", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0131.add_value("PR", "Person preparing referral", false);
+        table_0131.add_value("EP", "Emergency contact person", false);
+        table_0131.add_value("CP", "Contact person", false);
+        table_0131.add_value("BP", "Billing contact person", false);
         self.add_table(table_0131);
 
         // HL7 Table 0135 - Assignment of Benefits
@@ -2507,7 +2573,6 @@ impl TableRegistry {
         table_0153.add_value("A3", "A3", false);
         table_0153.add_value("X0", "X0", false);
         table_0153.add_value("X4", "X4", false);
-        table_0153.add_value("â¦", "â¦", false);
         table_0153.add_value("AL", "AL", false);
         table_0153.add_value("ER", "ER", false);
         table_0153.add_value("NE", "NE", false);
@@ -2555,6 +2620,8 @@ impl TableRegistry {
         table_0156.add_value("RCT", "RCT", false);
         table_0156.add_value("REP", "REP", false);
         table_0156.add_value("SCHED", "SCHED", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0156.add_value("CAN", "Cancellation date/time", false);
         self.add_table(table_0156);
 
         // HL7 Table 0157 - Which date/time status qualifier
@@ -2718,6 +2785,9 @@ impl TableRegistry {
         table_0163.add_value("RUFA", "RUFA", false);
         table_0163.add_value("RVG", "RVG", false);
         table_0163.add_value("RVL", "RVL", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0163.add_value("LV", "Left vastus lateralis", false);
+        table_0163.add_value("LNB", "Nebulized", false);
         self.add_table(table_0163);
 
         // HL7 Table 0164 - Administration Device
@@ -2825,6 +2895,16 @@ impl TableRegistry {
         table_0175.add_value("OMM", "OMM", false);
         table_0175.add_value("PRA", "PRA", false);
         table_0175.add_value("STF", "STF", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0175.add_value("OM1", "Observation text master file segments", false);
+        table_0175.add_value("OM2", "Observation text master file segments", false);
+        table_0175.add_value("OM3", "Observation text master file segments", false);
+        table_0175.add_value("OM4", "Observation text master file segments", false);
+        table_0175.add_value("OM5", "Observation text master file segments", false);
+        table_0175.add_value("OM6", "Observation text master file segments", false);
+        table_0175.add_value("CM0", "Clinical study master", false);
+        table_0175.add_value("CM1", "Clinical study phase master", false);
+        table_0175.add_value("CM2", "Clinical study data schedule master", false);
         self.add_table(table_0175);
 
         // HL7 Table 0177 - Confidentiality Code
@@ -2960,6 +3040,8 @@ impl TableRegistry {
         table_0200.add_value("T", "T", false);
         table_0200.add_value("TEMP", "TEMP", false);
         table_0200.add_value("U", "U", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0200.add_value("O", "Other", false);
         self.add_table(table_0200);
 
         // HL7 Table 0201 - Telecommunication Use Code
@@ -3211,6 +3293,17 @@ impl TableRegistry {
         table_0211.add_value("UNICODE UTF-16", "UNICODE UTF-16", false);
         table_0211.add_value("UNICODE UTF-32", "UNICODE UTF-32", false);
         table_0211.add_value("UNICODE UTF-8", "UNICODE UTF-8", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0211.add_value(
+            "JIS X 0202",
+            "ISO 2022 with escape sequences for Kanji",
+            false,
+        );
+        table_0211.add_value(
+            "JAS2020",
+            "A subset of ISO 2020 used for most Kanji transmissions",
+            false,
+        );
         self.add_table(table_0211);
 
         // HL7 Table 0213 - Purge Status Code
@@ -3526,6 +3619,13 @@ impl TableRegistry {
         table_0272.add_value("R", "R", false);
         table_0272.add_value("U", "U", false);
         table_0272.add_value("V", "V", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0272.add_value("1", "ASTM Level 1", false);
+        table_0272.add_value("2", "ASTM Level 2", false);
+        table_0272.add_value("3", "ASTM Level 3", false);
+        table_0272.add_value("VR", "Very restricted", false);
+        table_0272.add_value("UC", "Usual control", false);
+        table_0272.add_value("RE", "Restricted", false);
         self.add_table(table_0272);
 
         // HL7 Table 0273 - Document Availability Status
@@ -3573,6 +3673,14 @@ impl TableRegistry {
         table_0277.add_value("Complete", "Complete", false);
         table_0277.add_value("Normal", "Normal", false);
         table_0277.add_value("Tentative", "Tentative", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0277.add_value("NORMAL", "Routine schedule request type", false);
+        table_0277.add_value("TENTATIVE", "A request for a tentative appointment", false);
+        table_0277.add_value(
+            "COMPLETE",
+            "A request to add a completed appointment",
+            false,
+        );
         self.add_table(table_0277);
 
         // HL7 Table 0278 - Filler status codes
@@ -3732,6 +3840,29 @@ impl TableRegistry {
         table_0278.add_value("99", "99", false);
         table_0278.add_value("998", "998", false);
         table_0278.add_value("999", "999", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0278.add_value("PENDING", "Appointment has not yet been confirmed", false);
+        table_0278.add_value("WAITLIST", "Appointment is on a waiting list", false);
+        table_0278.add_value("BOOKED", "The appointment is booked", false);
+        table_0278.add_value("STARTED", "The appointment is in progress", false);
+        table_0278.add_value("COMPLETE", "The appointment has completed normally", false);
+        table_0278.add_value(
+            "CANCELLED",
+            "The appointment was stopped from occurring",
+            false,
+        );
+        table_0278.add_value(
+            "DELETED",
+            "The appointment was deleted from the filler application",
+            false,
+        );
+        table_0278.add_value("BLOCKED", "The time slots are blocked", false);
+        table_0278.add_value(
+            "OVERBOOK",
+            "The appointment is confirmed in an overbooked state",
+            false,
+        );
+        table_0278.add_value("Discontinued", "The appointment was discontinued", false);
         self.add_table(table_0278);
 
         // HL7 Table 0279 - Allow Substitution Codes
@@ -3744,6 +3875,19 @@ impl TableRegistry {
         table_0279.add_value("No", "No", false);
         table_0279.add_value("Notify", "Notify", false);
         table_0279.add_value("Yes", "Yes", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0279.add_value("NO", "Substitution of this resource is not allowed", false);
+        table_0279.add_value(
+            "CONFIRM",
+            "Contact the placer contact person before substituting",
+            false,
+        );
+        table_0279.add_value(
+            "NOTIFY",
+            "Notify the placer contact person of a substitution",
+            false,
+        );
+        table_0279.add_value("YES", "Substitution of this resource is allowed", false);
         self.add_table(table_0279);
 
         // HL7 Table 0280 - Referral Priority
@@ -3761,6 +3905,13 @@ impl TableRegistry {
         table_0281.add_value("Psy", "Psy", false);
         table_0281.add_value("Rad", "Rad", false);
         table_0281.add_value("Skn", "Skn", false);
+        // Codes of v2.2 to v2.4 that later versions dropped or renamed
+        table_0281.add_value("LAB", "Laboratory", false);
+        table_0281.add_value("RAD", "Radiology", false);
+        table_0281.add_value("MED", "Medical", false);
+        table_0281.add_value("SKN", "Skilled nursing", false);
+        table_0281.add_value("PSY", "Psychiatric", false);
+        table_0281.add_value("HOM", "Home care", false);
         self.add_table(table_0281);
 
         // HL7 Table 0282 - Referral Disposition
@@ -4051,17 +4202,6 @@ impl TableRegistry {
         table_0326.add_value("V", "V", false);
         self.add_table(table_0326);
 
-        // HL7 Table 0333 - Driver's License Issuing Authority
-        let mut table_0333 = Hl7Table::new(
-            "0333",
-            "Driver's License Issuing Authority",
-            "Driver's License Issuing Authority",
-        );
-        table_0333.add_value("M", "M", false);
-        table_0333.add_value("SD", "SD", false);
-        table_0333.add_value("SU", "SU", false);
-        self.add_table(table_0333);
-
         // HL7 Table 0334 - Disabled Person Code
         let mut table_0334 = Hl7Table::new("0334", "Disabled Person Code", "Disabled Person Code");
         table_0334.add_value("AP", "AP", false);
@@ -4144,13 +4284,6 @@ impl TableRegistry {
         table_0339.add_value("4", "4", false);
         self.add_table(table_0339);
 
-        // HL7 Table 0340 - Procedure Code Modifier
-        let mut table_0340 =
-            Hl7Table::new("0340", "Procedure Code Modifier", "Procedure Code Modifier");
-        table_0340.add_value("CPTM", "CPTM", false);
-        table_0340.add_value("HPC", "HPC", false);
-        self.add_table(table_0340);
-
         // HL7 Table 0344 - Patient's Relationship to Insured
         let mut table_0344 = Hl7Table::new(
             "0344",
@@ -4186,12 +4319,6 @@ impl TableRegistry {
         table_0344.add_value("8", "8", false);
         table_0344.add_value("9", "9", false);
         self.add_table(table_0344);
-
-        // HL7 Table 0347 - State/Province
-        let mut table_0347 = Hl7Table::new("0347", "State/Province", "State/Province");
-        table_0347.add_value("AB", "AB", false);
-        table_0347.add_value("MI", "MI", false);
-        self.add_table(table_0347);
 
         // HL7 Table 0348 - Special program indicator
         let mut table_0348 = Hl7Table::new(
@@ -5177,7 +5304,113 @@ impl TableRegistry {
         table_0396.add_value("W2", "W2", false);
         table_0396.add_value("W4", "W4", false);
         table_0396.add_value("WC", "WC", false);
-        table_0396.add_pattern("99zzz");
+        // Added to the table since v2.8.2. HL7 keeps the current table at
+        // https://terminology.hl7.org/CodeSystem-v2-0396.html (version 5.0.0).
+        table_0396.add_value("ALPHAID2012", "German Alpha-ID v2013", false);
+        table_0396.add_value("ALPHAID2013", "German Alpha-ID v2013", false);
+        table_0396.add_value("ALPHAID2014", "German Alpha-ID v2014", false);
+        table_0396.add_value("ALPHAID2015", "German Alpha-ID v2015", false);
+        table_0396.add_value("ALPHAID2016", "German Alpha-ID v2016", false);
+        table_0396.add_value("ICD10GM2012", "ICD 10 Germany v2012", false);
+        table_0396.add_value("ICD10GM2013", "ICD 10 Germany v2013", false);
+        table_0396.add_value("ICD10GM2014", "ICD 10 Germany v2014", false);
+        table_0396.add_value("ICD10GM2015", "ICD 10 Germany v2015", false);
+        table_0396.add_value("ICD10GM2016", "ICD 10 Germany v2016", false);
+        table_0396.add_value("OPS2012", "OPS Germany v2012", false);
+        table_0396.add_value("OPS2013", "OPS Germany v2013", false);
+        table_0396.add_value("OPS2014", "OPS Germany v2014", false);
+        table_0396.add_value("OPS2015", "OPS Germany v2015", false);
+        table_0396.add_value("OPS2016", "OPS Germany v2016", false);
+        table_0396.add_value("ACTCODE", "Table of HL7 Version 3 ActCode values", false);
+        table_0396.add_value("ACTRELSS", "ACTRELSS", false);
+        table_0396.add_value("AMTv2", "Australian Medicines Terminology (v2)", false);
+        table_0396.add_value("DAR", "DataAbsentReason", false);
+        table_0396.add_value("cdcgs1vis", "VIS Bar Codes (IIS)", false);
+        table_0396.add_value("CDCINDUSTRY2010", "Industry CDC Census 2010", false);
+        table_0396.add_value(
+            "CDCNHSN",
+            "CDC National Healthcare Safety Network Codes",
+            false,
+        );
+        table_0396.add_value("CDCOCCUPATION2010", "Occupation CDC Census 2010", false);
+        table_0396.add_value("CDCODH", "Occupational Data for Health (ODH)", false);
+        table_0396.add_value("Chrom-Loc", "Cytogenetic (chromosome) location", false);
+        table_0396.add_value("CLINVAR-V", "ClinVar Variant ID", false);
+        table_0396.add_value("CMSHCC", "CMS Hierarchical Condition Categories", false);
+        table_0396.add_value("CMSOEC", "OCE Edit Code", false);
+        table_0396.add_value("CMSOMC", "OCE Modifier Code", false);
+        table_0396.add_value("COSMIC-Smpl", "COSMIC – Simple variants", false);
+        table_0396.add_value("COSMIC-Strc", "COSMIC-Structural variants", false);
+        table_0396.add_value("dbVar-GL", "dbVar-Germline", false);
+        table_0396.add_value("dbVar-som", "dbVar-Somatic", false);
+        table_0396.add_value("EDLEVEL", "Education Level", false);
+        table_0396.add_value("ensembl-G", "Ensembl genomic reference sequence", false);
+        table_0396.add_value("Ensembl-P", "Ensembl protein reference sequence", false);
+        table_0396.add_value("ensembl-T", "Ensembl transcript reference sequence", false);
+        table_0396.add_value("ENTITYCODE", "Entity Code", false);
+        table_0396.add_value("ENTITYHDLG", "Entity Handling Code", false);
+        table_0396.add_value("FIPS55_3", "Populated Places (FIPS 55-3)", false);
+        table_0396.add_value("HGNC-Symb", "HGNC-symb", false);
+        table_0396.add_value("HGVS.c", "HGVS- Transcript syntax", false);
+        table_0396.add_value("HGVS.g", "HGVS- Genomic syntax", false);
+        table_0396.add_value("HGVS.p", "HGVS-Protein syntax", false);
+        table_0396.add_value("HSLOC", "Healthcare Service Location", false);
+        table_0396.add_value("I10C", "International Classification of Diseases, 10th Revision, Clinical Modification (ICD-10-CM)", false);
+        table_0396.add_value("I10P0", "ICD-10 Place of Occurrence", false);
+        table_0396.add_value(
+            "IBT0001",
+            "ISBT 128 Standard transfusion/transplantation data items",
+            false,
+        );
+        table_0396.add_value(
+            "ICF",
+            "International Classification of Functioning, Disability and Health (ICF)",
+            false,
+        );
+        table_0396.add_value(
+            "IHELAW",
+            "IHE Laboratory Analytical Workflow (LAW) Profile Codes.",
+            false,
+        );
+        table_0396.add_value(
+            "ISCN",
+            "International System for Human Cytogenetic Nomenclature (ISCN)",
+            false,
+        );
+        table_0396.add_value("LANGUAL", "LanguaL", false);
+        table_0396.add_value("LRG-RefSeq", "Locus Reference Genomic (LRG)", false);
+        table_0396.add_value("Medgen-Dis", "NCBI MedGen disease subset", false);
+        table_0396.add_value("MEDIATYPE", "MIME Media Type IANA", false);
+        table_0396.add_value("OBSMETHOD", "Observation Method Code", false);
+        table_0396.add_value("PHDSCSOPT", "Source of Payment Typology", false);
+        table_0396.add_value("PRTCPTNMODE", "Paticipation Mode Code", false);
+        table_0396.add_value(
+            "refSeq-G",
+            "NCBI - genomic and chromosome reference sequences",
+            false,
+        );
+        table_0396.add_value("RefSeq-P", "NCBI - protein reference sequence", false);
+        table_0396.add_value(
+            "refSeq-T",
+            "NCBI-transcript reference sequences (RefSeq)",
+            false,
+        );
+        table_0396.add_value("ROLECLASS", "Used initially for contact roles.", false);
+        table_0396.add_value("ROLECODE", "Participation Mode", false);
+        table_0396.add_value("RSPMODE", "RSPMODE", false);
+        table_0396.add_value("RxT-Ingrd", "RxTerms-Ingredients Subset", false);
+        table_0396.add_value("SPCU", "Sex Parameter for Clinical Use", false);
+        table_0396.add_value("UB04FL42", "Revenue Code", false);
+        table_0396.add_value("UB04FL67", "Present on Admission", false);
+        table_0396.add_value(
+            "USGSGNIS",
+            "U.S. Board on Geographic Names (USGS - GNIS)",
+            false,
+        );
+        table_0396.add_value("VIS", "VIS", false);
+        table_0396.add_value("NCIT", "NCI Thesaurus", false);
+        table_0396.add_pattern("99<text>");
+        table_0396.add_pattern("X12DEnnnn");
         table_0396.add_pattern("HL7nnnn");
         table_0396.add_pattern("IBTnnnn");
         table_0396.add_pattern("ISOnnnn");
@@ -5743,16 +5976,6 @@ impl TableRegistry {
         table_0445.add_value("UD", "UD", false);
         table_0445.add_value("US", "US", false);
         self.add_table(table_0445);
-
-        // HL7 Table 0456 - Revenue code
-        let mut table_0456 = Hl7Table::new("0456", "Revenue code", "Revenue code");
-        table_0456.add_value("260", "260", false);
-        table_0456.add_value("280", "280", false);
-        table_0456.add_value("301", "301", false);
-        table_0456.add_value("991", "991", false);
-        table_0456.add_value("993", "993", false);
-        table_0456.add_value("994", "994", false);
-        self.add_table(table_0456);
 
         // HL7 Table 0465 - Name/Address Representation
         let mut table_0465 = Hl7Table::new(
@@ -7446,6 +7669,19 @@ impl TableRegistry {
             "DRG Status Financial Calculation",
             "DRG Status Financial Calculation",
         );
+        table_0742.add_value("00", "Effective weight calculated", false);
+        table_0742.add_value("01", "Hospital specific contract", false);
+        table_0742.add_value(
+            "03",
+            "Effective weight for transfer/referral calculated",
+            false,
+        );
+        table_0742.add_value(
+            "04",
+            "Referral from other hospital based on a cooperation (no DRG reimbursement)",
+            false,
+        );
+        table_0742.add_value("05", "Invalid length of stay", false);
         table_0742.add_value("0", "0", false);
         table_0742.add_value("1", "1", false);
         table_0742.add_value("10", "10", false);
@@ -7974,7 +8210,13 @@ mod tests {
     fn test_coding_system_patterns() {
         let registry = TableRegistry::new();
         assert!(registry.validate("0396", "HL70001").is_valid());
-        assert!(registry.validate("0396", "99LAB").is_valid());
+        for code in ["99LAB", "99ROCHE", "99ab-1", "I10C", "HGVS.c", "X12DE0023"] {
+            assert!(registry.validate("0396", code).is_valid(), "{code}");
+        }
+        for code in ["99", "I10X", "HGVS"] {
+            assert!(!registry.validate("0396", code).is_valid(), "{code}");
+        }
+        assert!(registry.validate("0742", "03").is_valid());
         assert!(registry.validate("0396", "ISO3166").is_valid());
         assert!(!registry.validate("0396", "HL7ABCD").is_valid());
         assert!(!registry.validate("0396", "9").is_valid());
@@ -8045,18 +8287,52 @@ mod tests {
 
     /// Tables referenced by schemas that are user/site-defined (no HL7-fixed
     /// values) and therefore intentionally left unloaded.
+    ///
+    /// 0012, 0034 and 0036 are used by v2.1 only. What HL7 has of them is
+    /// a handful of examples (0036 holds ten units of measure), not a list
+    /// a message can be held to.
+    ///
+    /// 0088 (procedures), 0333 (issuer of a driver's license), 0340
+    /// (procedure modifiers), 0347 (states) and 0456 (revenue codes) have no
+    /// values in v2.5.1; other versions name a few as examples.
     const USER_TABLES: &[&str] = &[
-        "0010", "0018", "0019", "0021", "0022", "0024", "0032", "0033", "0042", "0044", "0045",
-        "0046", "0049", "0050", "0051", "0053", "0055", "0056", "0059", "0060", "0064", "0068",
-        "0072", "0073", "0079", "0084", "0086", "0087", "0089", "0090", "0099", "0110", "0111",
-        "0113", "0114", "0115", "0117", "0118", "0129", "0132", "0139", "0143", "0151", "0152",
-        "0171", "0172", "0176", "0182", "0188", "0192", "0212", "0218", "0219", "0222", "0233",
-        "0285", "0288", "0289", "0295", "0296", "0297", "0300", "0302", "0303", "0304", "0306",
-        "0307", "0308", "0310", "0312", "0313", "0319", "0320", "0327", "0328", "0341", "0342",
-        "0343", "0345", "0346", "0361", "0362", "0363", "0378", "0379", "0380", "0381", "0382",
-        "0385", "0446", "0447", "0448", "0449", "0476", "0519", "0533", "0541", "0542", "0543",
-        "0549", "0552", "0836", "0838", "0865", "0915", "0934",
+        "0088", "0333", "0340", "0347", "0456", "0012", "0034", "0036", "0047", "0057", "0081",
+        "0094", "0096", "0010", "0018", "0019", "0021", "0022", "0024", "0032", "0033", "0042",
+        "0044", "0045", "0046", "0049", "0050", "0051", "0053", "0055", "0056", "0059", "0060",
+        "0064", "0068", "0072", "0073", "0079", "0084", "0086", "0087", "0089", "0090", "0099",
+        "0110", "0111", "0113", "0114", "0115", "0117", "0118", "0129", "0132", "0139", "0143",
+        "0151", "0152", "0171", "0172", "0176", "0182", "0188", "0192", "0212", "0218", "0219",
+        "0222", "0233", "0285", "0288", "0289", "0295", "0296", "0297", "0300", "0302", "0303",
+        "0304", "0306", "0307", "0308", "0310", "0312", "0313", "0319", "0320", "0327", "0328",
+        "0341", "0342", "0343", "0345", "0346", "0361", "0362", "0363", "0378", "0379", "0380",
+        "0381", "0382", "0385", "0446", "0447", "0448", "0449", "0476", "0519", "0533", "0541",
+        "0542", "0543", "0549", "0552", "0836", "0838", "0865", "0915", "0934",
     ];
+
+    #[test]
+    fn user_defined_tables_are_those_of_hl7() {
+        let registry = TableRegistry::new();
+        for id in USER_DEFINED {
+            assert!(
+                registry.get_table(id).is_some_and(|t| t.user_defined),
+                "{id}"
+            );
+        }
+        // Hospital service and patient class; order control and event type
+        for (id, user_defined) in [
+            ("0069", true),
+            ("0004", true),
+            ("0119", false),
+            ("0003", false),
+        ] {
+            assert_eq!(
+                registry.get_table(id).unwrap().user_defined,
+                user_defined,
+                "{id}"
+            );
+        }
+        assert!(!Hl7Table::new("9999", "Site", "Codes of a site").user_defined);
+    }
 
     /// Every table referenced by a validation schema must be loaded or be a
     /// known user table; otherwise fields silently skip vocabulary checks.

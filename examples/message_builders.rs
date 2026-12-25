@@ -206,6 +206,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .receiving_facility("RecFacility")
         .patient_id("12345")
         .patient_name("DOE", "JOHN")
+        .patient_class("I")
+        .assigned_location("ICU^2^A")
+        .second_patient_id("67890")
+        .second_patient_name("ROE", "RICHARD")
+        .second_patient_class("I")
+        .second_assigned_location("ICU^1^A")
         .build()?;
 
     println!("{}\n", a17_message.encode());
@@ -363,7 +369,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .receiving_facility("Pharmacy")
         .patient_id("12345")
         .patient_name("DOE", "JOHN")
-        .order_control("NW")
+        .order_control("RE")
         .placer_order_number("RX-001")
         .give_code("08^HEPB^CVX")
         .give_amount_minimum("1")

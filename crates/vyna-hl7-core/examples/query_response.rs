@@ -210,7 +210,7 @@ fn example_4_patient_search_response() -> Result<(), Box<dyn std::error::Error>>
         .receiving_facility("WESTCLIN")
         .in_response_to("Q-20231115-045")
         .query_tag("987654321")
-        .query_name("Q22^Find Candidates^HL7")
+        .query_name("Q22^Find Candidates^HL70471")
         .query_response_status("OK")
         .hit_counts(247, 2, 245) // 247 total, 2 in this message, 245 remaining
         .qpd_parameter("@PID.5.1^SMITH")

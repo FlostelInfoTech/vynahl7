@@ -5,7 +5,7 @@
 
 use crate::error::{Error, Result};
 use crate::rule::TransformContext;
-use chrono::NaiveDateTime;
+use jiff::civil::{Date, Time};
 
 /// Convert value to uppercase
 ///
@@ -177,23 +177,23 @@ pub fn format_date(value: &str, ctx: &TransformContext) -> Result<String> {
         // Byte math is total here: every byte is an ASCII digit and the
         // length is 2, 4, or 6, so no index or subtraction can fail.
         let bytes = tail.as_bytes();
-        let two = |i: usize| (bytes[i] - b'0') as u32 * 10 + (bytes[i + 1] - b'0') as u32;
+        let two = |i: usize| ((bytes[i] - b'0') * 10 + (bytes[i + 1] - b'0')) as i8;
         let hour = two(0);
         let minute = if tail.len() >= 4 { two(2) } else { 0 };
         let second = if tail.len() == 6 { two(4) } else { 0 };
-        if chrono::NaiveTime::from_hms_opt(hour, minute, second).is_none() {
+        if Time::new(hour, minute, second, 0).is_err() {
             return Err(Error::transform_fn(format!("Invalid date format: {value}")));
         }
     }
-    let date = chrono::NaiveDate::parse_from_str(head, "%Y%m%d")
+    let date = Date::strptime("%Y%m%d", head)
         .map_err(|e| Error::transform_fn(format!("Invalid date format: {}", e)))?;
 
     // Format according to requested format
     let result = match format.as_str() {
-        "YYYY-MM-DD" => date.format("%Y-%m-%d").to_string(),
-        "MM/DD/YYYY" => date.format("%m/%d/%Y").to_string(),
-        "DD/MM/YYYY" => date.format("%d/%m/%Y").to_string(),
-        "YYYYMMDD" => date.format("%Y%m%d").to_string(),
+        "YYYY-MM-DD" => date.strftime("%Y-%m-%d").to_string(),
+        "MM/DD/YYYY" => date.strftime("%m/%d/%Y").to_string(),
+        "DD/MM/YYYY" => date.strftime("%d/%m/%Y").to_string(),
+        "YYYYMMDD" => date.strftime("%Y%m%d").to_string(),
         _ => {
             return Err(Error::transform_fn(format!(
                 "Unsupported date format: {}",
@@ -245,52 +245,35 @@ pub fn format_datetime(value: &str, ctx: &TransformContext) -> Result<String> {
             "Invalid datetime format: {value}"
         )));
     }
-    let datetime = match value.len() {
-        8 => {
-            // Date only, default time to 00:00:00
-            let date = chrono::NaiveDate::parse_from_str(value, "%Y%m%d")
-                .map_err(|e| Error::transform_fn(format!("Invalid date format: {}", e)))?;
-            date.and_hms_opt(0, 0, 0)
-                .ok_or_else(|| Error::transform_fn("Failed to create datetime"))?
-        }
-        // Hour/minute precision: chrono cannot build a NaiveDateTime
-        // from a bare "%Y%m%d%H", so the date and time fields parse
-        // separately (slicing is safe: the value is all ASCII digits).
-        10 => {
-            let date = chrono::NaiveDate::parse_from_str(&value[..8], "%Y%m%d")
-                .map_err(|e| Error::transform_fn(format!("Invalid date format: {}", e)))?;
-            let hour: u32 = value[8..10]
-                .parse()
-                .map_err(|e| Error::transform_fn(format!("Invalid datetime format: {e}")))?;
-            date.and_hms_opt(hour, 0, 0)
-                .ok_or_else(|| Error::transform_fn(format!("Invalid datetime format: {value}")))?
-        }
-        12 => {
-            let date = chrono::NaiveDate::parse_from_str(&value[..8], "%Y%m%d")
-                .map_err(|e| Error::transform_fn(format!("Invalid date format: {}", e)))?;
-            let hour: u32 = value[8..10]
-                .parse()
-                .map_err(|e| Error::transform_fn(format!("Invalid datetime format: {e}")))?;
-            let minute: u32 = value[10..12]
-                .parse()
-                .map_err(|e| Error::transform_fn(format!("Invalid datetime format: {e}")))?;
-            date.and_hms_opt(hour, minute, 0)
-                .ok_or_else(|| Error::transform_fn(format!("Invalid datetime format: {value}")))?
-        }
-        14 => NaiveDateTime::parse_from_str(value, "%Y%m%d%H%M%S")
-            .map_err(|e| Error::transform_fn(format!("Invalid datetime format: {}", e)))?,
+    // The date and the time fields are read separately: `strptime` takes a
+    // second of 60 for 59. Slicing is safe, the value is all ASCII digits.
+    let (hour, minute, second) = match value.len() {
+        8 => ("0", "0", "0"),
+        10 => (&value[8..10], "0", "0"),
+        12 => (&value[8..10], &value[10..12], "0"),
+        14 => (&value[8..10], &value[10..12], &value[12..14]),
         _ => {
             return Err(Error::transform_fn(format!(
                 "Invalid datetime format: {value}"
             )));
         }
     };
+    let date = Date::strptime("%Y%m%d", &value[..8])
+        .map_err(|e| Error::transform_fn(format!("Invalid date format: {}", e)))?;
+    let field = |digits: &str| {
+        digits
+            .parse::<i8>()
+            .map_err(|e| Error::transform_fn(format!("Invalid datetime format: {e}")))
+    };
+    let time = Time::new(field(hour)?, field(minute)?, field(second)?, 0)
+        .map_err(|_| Error::transform_fn(format!("Invalid datetime format: {value}")))?;
+    let datetime = date.to_datetime(time);
 
     // Format according to requested format
     let result = match format.as_str() {
-        "YYYY-MM-DD HH:MM:SS" => datetime.format("%Y-%m-%d %H:%M:%S").to_string(),
-        "ISO8601" => datetime.format("%Y-%m-%dT%H:%M:%S").to_string(),
-        "YYYYMMDDHHMMSS" => datetime.format("%Y%m%d%H%M%S").to_string(),
+        "YYYY-MM-DD HH:MM:SS" => datetime.strftime("%Y-%m-%d %H:%M:%S").to_string(),
+        "ISO8601" => datetime.strftime("%Y-%m-%dT%H:%M:%S").to_string(),
+        "YYYYMMDDHHMMSS" => datetime.strftime("%Y%m%d%H%M%S").to_string(),
         _ => {
             return Err(Error::transform_fn(format!(
                 "Unsupported datetime format: {}",
@@ -799,6 +782,17 @@ mod tests {
         assert_eq!(
             format_datetime("20240315", &ctx).unwrap(),
             "2024-03-15T00:00:00"
+        );
+    }
+
+    #[test]
+    fn test_format_datetime_rejects_second_60() {
+        let ctx =
+            TransformContext::new().add_data("format".to_string(), "YYYYMMDDHHMMSS".to_string());
+        assert!(format_datetime("20240315123060", &ctx).is_err());
+        assert_eq!(
+            format_datetime("99991231235959", &ctx).unwrap(),
+            "99991231235959"
         );
     }
 

@@ -1,4 +1,112 @@
-## [Unreleased]
+## [0.13.0] - 2026-12-25
+
+### Changed
+
+- **Breaking:** dates and times are types of `jiff` 1, not of `chrono`, which is no longer maintained (RUSTSEC-2026-0543). This concerns the date fields of `z_segment!`, `creation_datetime` of the batch and file headers, `Hl7Date`, `Hl7Time`, `Hl7DateTime` and the functions of `vyna_hl7_core::types`:
+
+  | Before (`chrono`) | Now (`jiff`) |
+  |---|---|
+  | `NaiveDate` | `civil::Date` |
+  | `NaiveTime` | `civil::Time` |
+  | `NaiveDateTime` | `civil::DateTime` |
+  | `DateTime<Utc>` | `Timestamp` |
+
+- **Breaking:** `Hl7DateTime::to_utc` returns an `Option`. An instant ends on 9999-12-30, so `99991231` ("no end date") has none. A `Timestamp` field of `z_segment!` refuses this value; `civil::DateTime` and `civil::Date` hold it
+- **Breaking:** `AdtA17Builder` and `RichAdtA17Builder` build a swap of two patients: `second_patient_id`, `second_patient_name`, `second_patient_class`, `second_assigned_location` and so on describe the second. `build()` is an error when either patient has no identifier, name or class. Before, the message held one patient, which no version of HL7 allows
+- **Breaking:** builders do not make up what only the sender can know:
+  - `MfnM01Builder` needs `master_file_id`; it was `LOC`
+  - `QbpQ11Builder`, `QbpQ15Builder` and `RspK11Builder` need `query_name`; it was a query of the US CDC (`Z44`) or an invented one
+  - A `Diagnosis` of `RichRefI12Builder` and `RichBarP01Builder` needs `diagnosis_type`; it was `A`, admitting. Without `coding_method` the code has no coding system; it was `I10`
+  - `RasO17Builder`, `RdsO13Builder` and `RgvO15Builder` send the order control `RE`, the default of the standard, not `NW`, which orders the drug anew
+  - `RichMdmT02Builder` names the content by its document type (or `content_identifier`), not by a made-up `DOCUMENT` code, and the content of an unfinished document is `P`, not `F` (or `content_status`)
+  - The QBP builders set no limit in RCP-2 unless you do; answers were cut at 1, 50 or 100 records
+  - The RSP builders answer `NF` when the hit count is 0, not `OK`
+- **Breaking:** FHIR resources hold no invalid addresses. An assigning authority or coding system without a known address was written as `urn:oid:HOSP` or `urn:oid:LOCAL`, which are not OIDs. Now `Identifier.system` is set only from an OID, UUID or URL of the message, or from an address the site registers with `register_assigning_authority`; the name goes to `assigner.display`. `Coding.system` is set only for a system with a published address, or one registered with `register_coding_system`; else it is left out. `convert_coding_system` returns an `Option`, and `convert_coding_system_opt` is gone
+- FHIR coding systems follow HL7's registry: `HL7nnnn` has an address only where HL7 publishes the table, `SNM` is SNOMED International and not SNOMED CT, `I9` is the ICD-9 of WHO and `I9C` the US one, and `I10P` has the address of CMS. A code of an unknown system is no longer given the address of the table its field is bound to
+- **Breaking:** strict validation warns about a code that is not in a user-defined table, where HL7 only suggests values and a site may add its own; it was an error, so `ICU` as a hospital service (PV1-10) was refused. This includes sex (0001) and patient class (0004). HL7's own tables are enforced as before. `ValidationContext::with_user_table_value(Severity::Error)` restores the error for all of them, `Hl7Table::user_defined = false` for one. `ValidationContext` and `Hl7Table` have a new field each, and the built-in rule for PV1-2 is a warning
+- **Breaking:** the rich builders put a text without a code in component 2 (`^Buddhism`), as the standard has it, not in component 1, which is for codes. This concerns `CodedValue::text` (PID-10, 15, 16, 17, 22, 28 and NK1-20), AL1-3, OBR-4, OBX-3 and RF1-10. A receiver that reads the text from component 1 finds it empty
+- **Breaking:** `RdeO11Builder` and `RichRdeO11Builder` send the order control `RE` unless you set another, the default of the standard for an encoded order; it was `NW`
+- **Breaking:** `DispenseEvent` of `RichRdsO13Builder` has `refills_remaining`, `dosage_form`, `strength` and `strength_unit` in place of `quantity_dispensed` and `actual_strength`. The quantity went to RXD-8, where the standard has the number of refills left, so 30 tablets read as 30 refills; it belongs in `actual_dose` (RXD-4). The strength went to RXD-6, the dosage form
+- **Breaking:** `PharmacyPrescription` has a new field, `frequency_text`, for the frequency in words; `frequency` is a code (`BID`). See "Fixed"
+- **Breaking:** FHIR codes follow the ConceptMaps of HL7's v2-to-FHIR guide, in both directions. Among the changes:
+  - Marital status `A`, separated, is `L`; it was `A`, which is *annulled* in FHIR
+  - The severity of an allergy (AL1-4) goes to the reaction as well, with AL1-5 as its manifestation. Moderate is no `criticality`; it was `low`
+  - `PID-8` `A` and `N` are `other`. A mobile phone is one (`PRS`, `CP`), and the uses of names and addresses are those of tables 0200 and 0190
+  - Result status `I`, `O` and `N`, and order status codes, map as HL7 says. `RQ` stays `revoked`, where the guide has `active`: the order was replaced
+- **Breaking:** `Quantity.system` and `code` are set only when the units name a known coding system (`mg/dL^^UCUM`). Every unit was marked as UCUM, also `DEGF`, `lb` or none
+- Query names of the QBP and RSP builders are codes of table 0471 (`Q22^Find Candidates^HL70471`); `HL7` is not a coding system
+- Dependencies are at their latest versions; `chrono` is gone, and with it the `cargo deny` exception for RUSTSEC-2026-0543
+- Webhook and FHIR `Bundle` timestamps end in `Z`, not `+00:00`
+- FHIR `Patient` has an `id`, from PID-3-1, so the references to it resolve. An ID that FHIR does not allow is written in a form it does (`A/1` becomes `A-2f1`), the same in resources and references
+- `Redactor::safe_harbor` covers 58 segments; it was 34. Messages that pass through it lose more fields than before
+- `SftpTransport` connects again after a lost connection, like FTP
+- Code generation puts `MSA`, `MRG`, `TQ1` and `RXR` where the standard has them
+
+### Added
+
+- `is_null()` on `Field`, `Repetition`, `Component` and `SubComponent`, and `NULL_VALUE`
+- The example programs send `ADT^A01` and other structured values with their separators; 15 of them sent `ADT\S\A01`, which no receiver reads as a message type. Two examples of `vyna-hl7-custom` stopped with an error
+- The examples in the READMEs compile against the API as it is; many in the main README and those of `core`, `parser`, `validator`, `conformance`, `custom` and `transform` called functions that do not exist
+- FHIR: a marital status with a text and no code (PID-16 `^Married`) is kept, in both directions
+- FHIR: the alternate code of a coded field is a second `Coding`, and its original text (component 9) the `text`; both were lost
+- `Condition::in_segment` and `PredicateEvaluator::evaluate_in_segment` in vyna-hl7-conformance
+- `processing_id` and `control_id` on every message builder. 26 of them always marked their messages `P`, production, also those of a test system
+- `vyna_hl7_fhir::converters::identifiers` and `register_assigning_authority`, `register_coding_system`: the addresses of a site
+- `ImmunizationEvent::administered_amount` and `administered_units`; the amount was always `999`, unknown
+- Fuzz targets `readers`, `formats`, `access`, `consumers` and `framing`
+
+### Fixed
+
+- **`RichOmpO09Builder` never sent the frequency of a prescription, and `RichRdeO11Builder` sent it in RXE-22**, the time unit of an infusion rate. It is in TQ1-3 now, or before 2.5 in ORC-7 and RXE-1. The laboratory builders use ORC-7 before 2.5 too, which has no TQ1
+- **`RichSiuS12Builder` sent AIP-9 without a unit**, which means seconds: 30 minutes read as 30 seconds. AIP-10 says `min` now, and `duration_minutes` of the builder, which was dropped, is in SCH-9 and SCH-10
+- **The null value `""`, with which HL7 deletes a value, was treated as text.** Validation refused it in dates, numbers and coded fields; FHIR resources held `""` as a name or code; `Redactor` replaced it by a pseudonym
+- Free text in RXE-7, RXO-7, RXA-9 and RXA-18 of the rich pharmacy builders is in component 2, as the standard asks; in component 1 it was a code
+- Validation refused real codes:
+  - A drug code with a coding system other than CVX (`00093-0058^Lorazepam^NDC`) in RXE-2, RXA-5, RXD-2 and RXG-4, which was held to the table of vaccines
+  - Any procedure in PR1-3 and FT1-25, any US state in PID-20 and ACC-4, any procedure modifier and any revenue code. HL7 has no values for tables 0088, 0333, 0340, 0347 and 0456, or only examples
+  - An `ID` value without a table with characters such as `/` (`mg/dL` in OBX-6, up to 2.3.1)
+- **Validation measured the length of all repetitions together.** The maximum is that of one repetition, in every version: a patient with six identifiers in PID-3 was refused as too long
+- Validation for 2.1 to 2.4 follows the database HL7 Europe publishes, checked against the text of 2.3 and 2.4:
+  - 2.3: 79 fields that may repeat were refused when they did, among them PID-5, PID-10, PV1-7, PV1-8, NK1-35, IN1-3 to IN1-5 and OBX-16. ORC-7, OBR-27, OBX-2, EVN-1, SCH-1, AIL-3, RXO-1, RXO-2 and RXO-4 are not required. The fields of 2.3.1 are there (ORC-20 to ORC-24, OBR-44, OBR-45, MSH-20, …), `ORM^O01` may have RXR and RXC, `ORU^R01` NK1
+  - 2.4: OBX-8, OBX-10, OBX-16 and PID-38 may repeat, and `DFT^P03` may have ACC. OBX-9 may not repeat
+  - 2.3 and 2.4: no component is required, as those versions say; `^^^HOSP^MR` was refused
+  - 2.1: coded fields are checked against their tables. FT1-14 is not required, RX1-25 is a time, OBX-5 is required
+  - 64 codes that 2.2 to 2.4 define and later versions dropped are valid
+- Validation refused valid messages. The schemas now agree with the text of the standard for 2.5.1, 2.6, 2.7 and 2.8:
+  - OBX-2 holds three characters (`CWE`, `XPN`), from 2.3 on
+  - `ADT^A17` has two patients, each with a visit, from 2.2 on
+  - 2.6: lengths are those of 2.6 (199 for MSH-10, 427 for order numbers); many were those of 2.5
+  - 2.7 and 2.8: there is no maximum length where the standard sets none, and OBX-2 and OBX-4 are not required
+  - 2.8: PRB-1, GOL-1, PTH-1, PRT-2 and ROL-2 use table 0287, not 0206
+  - Table 0396 (coding systems) is the current one of HL7, which the standard refers to: ICD-10-CM (`I10C`) and 70 more are valid. A local system may have a name of any length after `99` (`99ROCHE`); it had to be three characters
+  - Table 0742 has its two-digit codes
+  - 2.6 to 2.8: fields that do not repeat (OBX-23 to OBX-26, RF1-13 to RF1-25, AUT-13 to AUT-29) no longer may
+- The built-in rules for OBR-25, OBX-2, OBX-11 and ORC-1 know every code of their tables; `CWE` in OBX-2 was refused
+- `is_known_segment_id` has every segment HL7 publishes up to 2.9.1 (`GSP`, `GSR` and `GSC` are new), and not `QCK`, which is a message type
+- **De-identification left data in:** `Redactor` skipped a value behind an empty first subcomponent (`&van&Beethoven`), and `safe_harbor` missed fields of the segments it covers (PID-40, NK1-40, IN1-11, OBX-24, …) and parts of addresses, timings and date ranges
+- `AckBuilder` answers with the whole MSH-3 to MSH-6: `LAB^1.2.3^ISO` was answered as `LAB`. An empty MSH-11 gives `P`. A `^`, `&` or `~` in an error text is text
+- Builders write segments in the order of the standard: PID before RGS in SIU, AIL before AIP, PRD before PID in REF, MRG before PV1 in ADT
+- Builders: PID-3, MRG-1, application and facility names, order and visit numbers, locations and phone numbers keep their components. `7^^^MRN` was sent as `7\S\\S\\S\MRN`
+- `RichOruR01Builder` gives OBX-5 the shape of OBX-2, like `OruR01Builder`
+- `AdtA40Builder`, `RichBarP01Builder` and `RichVxuV04Builder` leave out PV1, DG1, RXR and OBX when there is nothing to put in them
+- Conformance: a condition such as `OBX-2 = 'NM'` reads the OBX it is about, not the first one of the message
+- Version conversion reports a value behind an empty subcomponent as lost
+- Templates: with several segments of one kind in a child, the nth is merged with the nth of the base; all were merged into the first
+- FHIR: order numbers carry their type (`PLAC`, `FILL`, `PGN`) and authority; the visit number, accession and specimen identifiers have theirs. An assigning authority with only a universal ID (`&1.2.3&ISO`) is read. In the other direction the codes are those of table 0396 (`I10`, `I9C`, `C4`), not `ICD10`, `ICD9` and `CPT`
+- FHIR: a time without a zone gets the zone of MSH-7, and one without seconds gets `:00`. FHIR allows neither to be absent
+- FHIR: ICD-10-CM (`I10C`), `I9CDX`, `I9CP` and `UCUM` have their systems; `I10C` became `urn:oid:I10C`. In the other direction ICD-10-CM and ICD-10-PCS became plain ICD-10, a different code system. The text of a coded value is kept where its coding has no display
+- `metrics_middleware` and `record_hl7_message_metrics` made a time series for every path, method and message type a client sent, and kept it for good. The path is now that of the route (`/patients/{id}`) or `unmatched`; other made-up values are `OTHER`
+- Derive macros accept `std::option::Option<T>` and `std::vec::Vec<T>` for segments
+- XML: characters XML does not allow in text are written as character references where that is possible, and are an error where it is not. A segment ID that starts with a digit gives a valid element name
+- Parsers: field numbers after a trailing separator are right in the streaming parser, and `MSH|^~\&# ` with a space at its end is accepted by both parsers
+- `FileQueue`: a move that a crash interrupted is finished at the next start, message order survives a counter with more digits, and dead letters are not read at every dequeue
+- `MllpPool` gives out no connection that is closed or has unread data
+- `Intake` reads a file with several batches, and trailers without a header, without losing messages
+- `FtpTransport` tries every address of the server when it connects again
+- `HttpServer` keeps running after a failed TLS handshake
+- `format_datetime` refuses a second of 60, like `format_date` and the parser
+- A de-identified date that is shifted past the year 9999 or before 0000 is removed. It was written as `+100000101`, which is not an HL7 date
+- The HTTP `Date` header has the form RFC 9110 asks for, with `GMT` and not `+0000`
 
 ## [0.12.0] - 2026-12-23
 

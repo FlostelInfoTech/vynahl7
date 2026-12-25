@@ -28,7 +28,7 @@ once_cell.workspace = true
 paste.workspace = true
 
 # Date/Time handling
-chrono.workspace = true
+jiff.workspace = true
 
 [dev-dependencies]
 vyna-hl7-parser.workspace = true

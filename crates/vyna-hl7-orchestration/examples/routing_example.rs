@@ -107,13 +107,14 @@ fn create_adt_message() -> Message {
     msh.fields.push(Field::from_value("ReceivingFac"));
     msh.fields.push(Field::from_value("20231101120000"));
     msh.fields.push(Field::from_value(""));
-    msh.fields.push(Field::from_value("ADT^A01"));
+    msh.fields.push(Field::from_delimited("ADT^A01"));
     msg.segments.push(msh);
 
     let mut pid = Segment::new("PID");
     pid.fields.push(Field::from_value(""));
     pid.fields.push(Field::from_value(""));
-    pid.fields.push(Field::from_value("12345^^^Hospital^MR"));
+    pid.fields
+        .push(Field::from_delimited("12345^^^Hospital^MR"));
     msg.segments.push(pid);
 
     msg
@@ -130,7 +131,7 @@ fn create_oru_message() -> Message {
     msh.fields.push(Field::from_value("ReceivingFac"));
     msh.fields.push(Field::from_value("20231101120000"));
     msh.fields.push(Field::from_value(""));
-    msh.fields.push(Field::from_value("ORU^R01"));
+    msh.fields.push(Field::from_delimited("ORU^R01"));
     msg.segments.push(msh);
     msg
 }
@@ -146,7 +147,7 @@ fn create_unknown_message() -> Message {
     msh.fields.push(Field::from_value("ReceivingFac"));
     msh.fields.push(Field::from_value("20231101120000"));
     msh.fields.push(Field::from_value(""));
-    msh.fields.push(Field::from_value("XXX^X99"));
+    msh.fields.push(Field::from_delimited("XXX^X99"));
     msg.segments.push(msh);
     msg
 }

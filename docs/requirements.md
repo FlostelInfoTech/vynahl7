@@ -1,6 +1,6 @@
 # Software Requirements Specification — VynaHL7
 
-Version: 0.12.0 (this document tracks the workspace; update per
+Version: 0.13.0 (this document tracks the workspace; update per
 [docs rules](README.md)). VynaHL7 is a Rust workspace (23 crates) for
 parsing, validating, building, converting, and transporting HL7 v2.x
 healthcare messages.
@@ -49,11 +49,15 @@ pointer to the suite that proves it. Roadmap items are marked
   ORM (O01), ORU (R01), OML (O21), OUL (R21), OMP (O09), PPR (PC1), QRY
   (A19, Q01, Q02), QBP, RSP, RAS/RDE/RDS/RGV/RRD/RRA (pharmacy), SIU
   (S12–S15), VXU (V04), ACK, and batch/file envelopes. Verify: builder
-  unit tests.
+  unit tests. ADT^A17 shall hold both patients. A builder shall not
+  supply content only the sender can know: a required value without one
+  is `Error::MissingRequiredField`, and every message builder shall take
+  its processing ID (MSH-11). Verify: `adt_a17_needs_both_patients`,
+  `builders_do_not_invent_content`.
 - REQ-CORE-050: Every message builder with a schema shall produce output
   that validates clean at v2.5 as built and after a strict parse
   round-trip, with composite inputs encoded as literal delimiters
-  (never `\S\`/`\T\`/`\R\`). Verify: `builder_conformance.rs` (84 tests).
+  (never `\S\`/`\T\`/`\R\`). Verify: `builder_conformance.rs` (87 tests).
 - REQ-CORE-060: Character-set handling shall support MSH-18 declared
   charsets for encode/decode paths. Verify: charset tests.
 - REQ-CORE-070: Errors shall use typed `thiserror` errors with a
@@ -65,10 +69,18 @@ pointer to the suite that proves it. Roadmap items are marked
   and referral (REF/RRI) families, sharing one `MessageBuilder`
   base with the per-trigger builders and declaring UTF-8 in MSH-18
   with UTC-minted MSH-7/EVN-2. Verify: `builder_conformance.rs`
-  rich tests, `rich_smoke.rs`.
+  rich tests, `rich_smoke.rs`. Each value shall be in the field the
+  standard has for it; a text without a code is component 2 of a coded
+  field. Verify: `rich_positions.rs`.
 - REQ-CORE-090: All message builders shall mint every timestamp from UTC and declare UTF-8 in MSH-18, with
   `with_local_timestamps` / `without_character_set` opt-outs.
   Verify: base unit tests, `builder_conformance.rs` MSH assertions.
+- REQ-CORE-100: The null value `""`, which deletes a value (v2.5.1
+  section 2.5.3), shall be told from an absent one: `is_null()`.
+  Validation shall accept it wherever a value may be, in every version;
+  a FHIR resource shall not hold it as text; de-identification shall keep
+  it. Verify: `null_values.rs` in vyna-hl7-validator and vyna-hl7-fhir,
+  `a_deletion_stays_a_deletion` in vyna-hl7-redact.
 
 ## 3. Validation (vyna-hl7-validator)
 
@@ -87,12 +99,15 @@ pointer to the suite that proves it. Roadmap items are marked
   NM, coded values) against the schema's declared types. Verify:
   datatype tests.
 - REQ-VAL-050: Vocabulary validation shall enforce HL7-defined tables
-  from the registry and skip user-defined tables (`USER_TABLES`
-  allowlist); every schema-referenced table shall be registered or
+  from the registry. A code outside the values HL7 suggests for a
+  user-defined table shall be a warning, unless the site enforces the
+  table; a user-defined table without values (`USER_TABLES` allowlist)
+  shall be skipped. Every schema-referenced table shall be registered or
   allowlisted. Table membership shall govern over generic datatype
   patterns (table 0211 values such as `UNICODE UTF-8` validate
-  despite the ID pattern). Verify: registry coverage test,
-  table-governance unit test.
+  despite the ID pattern). A drug code of another coding system than CVX
+  is not held to table 0292. Verify: registry coverage test,
+  table-governance unit test, `site_tables.rs`.
 - REQ-VAL-060: Sites shall be able to extend standard tables with local
   codes without replacing them (`table_registry_mut` +
   `get_table_mut`/`add_value`). Verify: `site_tables.rs`, rustdoc example.
@@ -134,6 +149,15 @@ pointer to the suite that proves it. Roadmap items are marked
   Immunization, ServiceRequest, Specimen) plus 4 reverse
   converters (Patient, Observation, Encounter, Practitioner). Verify:
   fhir converter tests and examples.
+- REQ-CONV-015: `Identifier.system` and `Coding.system` shall hold only
+  an address the message carries, HL7 publishes or the site registered;
+  a name without one is kept as `assigner.display` or leaves the system
+  out. Verify: `coding_systems.rs` and `identifiers.rs` unit tests.
+- REQ-CONV-017: FHIR codes shall follow the ConceptMaps of HL7's
+  v2-to-FHIR guide, in both directions; a code without a counterpart is
+  left out. `Quantity.code` shall be set only with the system the message
+  names. The alternate code of a coded field shall be kept. Verify:
+  `code_maps.rs`.
 - REQ-CONV-020: ER7 ↔ XML transcoding (`er7_to_xml`, `xml_to_er7`) shall
   round-trip messages. Verify: xml tests.
 - REQ-CONV-030: Schema-driven cross-version conversion with a
@@ -209,14 +233,14 @@ pointer to the suite that proves it. Roadmap items are marked
 | Area | Primary suites |
 |---|---|
 | Parsing | `cargo test -p vyna-hl7-parser` |
-| Core/builders | `cargo test -p vyna-hl7-core`, `builder_conformance.rs` (84) |
+| Core/builders | `cargo test -p vyna-hl7-core`, `builder_conformance.rs` (87) |
 | Validation | `cargo test -p vyna-hl7-validator`, `site_tables.rs` |
 | Transports | mllp/http tests incl. `--features tls,testing` |
 | UX | CLI tests, testpanel tests, wasm-pack builds |
 | Robustness | cargo-fuzz parse/roundtrip (weekly scheduled CI) |
 | Full gate | `cargo test --workspace` green across default and all-features builds, clippy clean |
 
-## 11. Roadmap (explicitly out of scope for 0.12.0)
+## 11. Roadmap (explicitly out of scope for 0.13.0)
 
 - QBP/RSP/batch message schemas (validator falls back honestly today).
 - Full CVX (0292) registry refresh from the CDC source (covers 01–122,

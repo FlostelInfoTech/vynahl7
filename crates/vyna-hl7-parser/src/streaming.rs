@@ -118,7 +118,11 @@ impl<'a> StreamingParser<'a> {
     pub fn new(input: &'a str) -> Self {
         // Pre-split into lines for easier processing (parity with the
         // non-streaming parser, which splits on both \r and \n)
-        let lines: Vec<&str> = input.split('\r').flat_map(|s| s.split('\n')).collect();
+        let lines: Vec<&str> = input
+            .split('\r')
+            .flat_map(|s| s.split('\n'))
+            .map(str::trim_end)
+            .collect();
 
         Self {
             state: ParserState::Initial,
@@ -293,8 +297,8 @@ impl<'a> StreamingParser<'a> {
                 && self.current_field_index >= 3
                 && line.trim_end().ends_with(delims.field_separator)
             {
-                self.current_field_index += 1;
                 let field_index = self.current_field_index;
+                self.current_field_index += 1;
                 self.field_position = line.len() + 1;
                 return Some(Ok(SegmentEvent::Field {
                     index: field_index,
@@ -890,6 +894,40 @@ fn parse_field_with_delimiters(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truncation_character_before_trailing_space() {
+        for text in ["MSH|^~\\&#", "MSH|^~\\&#\t", "MSH|^~\\&# \rPID|1"] {
+            assert!(crate::parse_message(text).is_ok(), "{text:?}");
+            let mut parser = StreamingParser::new(text);
+            while let Some(event) = parser.next_event() {
+                event.unwrap_or_else(|e| panic!("{text:?}: {e}"));
+            }
+        }
+    }
+
+    #[test]
+    fn trailing_separator_of_a_header_keeps_the_field_numbers() {
+        for text in [
+            "MSH|^~\\&|A|",
+            "MSH|^~\\&|A||",
+            "MSH|^~\\&|",
+            "MSH|^~\\&|A\rBHS|^~\\&|B|",
+        ] {
+            let mut parser = StreamingParser::new(text);
+            let mut next = 1;
+            while let Some(event) = parser.next_event() {
+                match event.unwrap() {
+                    SegmentEvent::Start { .. } => next = 1,
+                    SegmentEvent::Field { index, .. } => {
+                        assert_eq!(index, next, "{text}");
+                        next += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
     use crate::WarningCode;
     use crate::parse_message_with_config;
 

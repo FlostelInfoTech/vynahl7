@@ -126,8 +126,8 @@ impl BuiltinRules {
         vec![
             CrossFieldValidator::field_in_set(
                 "pv1_patient_class_valid",
-                "Patient Class (PV1-2) must be E (Emergency), I (Inpatient), O (Outpatient), P (Preadmit), R (Recurring), or B (Obstetrics)",
-                RuleSeverity::Error,
+                "Patient Class (PV1-2) is not one of the values HL7 suggests in table 0004",
+                RuleSeverity::Warning,
                 "PV1-2",
                 vec!["E", "I", "O", "P", "R", "B", "C", "N", "U"],
             ),
@@ -183,10 +183,10 @@ impl BuiltinRules {
             ),
             CrossFieldValidator::field_in_set(
                 "obr_result_status_valid",
-                "Result Status (OBR-25) must be A, C, F, I, O, P, R, S, X, or Y",
+                "Result Status (OBR-25) must be a code of HL7 table 0123",
                 RuleSeverity::Warning,
                 "OBR-25",
-                vec!["A", "C", "F", "I", "O", "P", "R", "S", "X", "Y"],
+                vec!["A", "C", "F", "I", "O", "P", "R", "S", "X", "Y", "Z"],
             ),
         ]
     }
@@ -202,12 +202,18 @@ impl BuiltinRules {
         vec![
             CrossFieldValidator::field_in_set(
                 "obx_value_type_valid",
-                "Value Type (OBX-2) must be CE, CF, CK, CN, CP, CX, DT, ED, FT, MO, NM, PN, RP, SN, ST, TM, TN, TS, TX, or XAD",
+                "Value Type (OBX-2) must be a data type of HL7 table 0125",
                 RuleSeverity::Error,
                 "OBX-2",
                 vec![
-                    "CE", "CF", "CK", "CN", "CP", "CX", "DT", "ED", "FT", "MO", "NM", "PN", "RP",
-                    "SN", "ST", "TM", "TN", "TS", "TX", "XAD", "XCN", "XON", "XPN", "XTN",
+                    "CM", "CQ", "SI", "TQ", "AD", "AUI", "CCD", "CCP", "CD", "CE", "CF", "CH",
+                    "CK", "CN", "CNE", "CNN", "CP", "CSU", "CWE", "CX", "DDI", "DIN", "DLD", "DLN",
+                    "DLT", "DR", "DT", "DTM", "DTN", "ED", "EI", "EIP", "ERL", "FC", "FT", "GTS",
+                    "HD", "ICD", "ID", "IS", "JCC", "LA1", "LA2", "LI", "MA", "MO", "MOC", "MOP",
+                    "MSG", "NA", "NDL", "NM", "NR", "OCD", "OSP", "PG", "PIP", "PL", "PLN", "PN",
+                    "PPN", "PRL", "PT", "PTA", "QIP", "QSC", "RCD", "RD", "RFR", "RI", "RMC", "RP",
+                    "RPT", "SCV", "SN", "SNM", "SPD", "SRT", "ST", "TM", "TN", "TS", "TX", "UVC",
+                    "VH", "VID", "VR", "WVI", "WVS", "XAD", "XCN", "XON", "XPN", "XTN", "ZO",
                 ],
             ),
             CrossFieldValidator::field_valued(
@@ -224,10 +230,12 @@ impl BuiltinRules {
             ),
             CrossFieldValidator::field_in_set(
                 "obx_result_status_valid",
-                "Observation Result Status (OBX-11) must be C, D, F, I, N, O, P, R, S, U, W, or X",
+                "Observation Result Status (OBX-11) must be a code of HL7 table 0085",
                 RuleSeverity::Error,
                 "OBX-11",
-                vec!["C", "D", "F", "I", "N", "O", "P", "R", "S", "U", "W", "X"],
+                vec![
+                    "A", "B", "C", "D", "F", "I", "N", "O", "P", "R", "S", "U", "V", "W", "X",
+                ],
             ),
         ]
     }
@@ -241,14 +249,15 @@ impl BuiltinRules {
         vec![
             CrossFieldValidator::field_in_set(
                 "orc_order_control_valid",
-                "Order Control (ORC-1) must be a valid code (NW, OK, UA, CA, OC, CR, DC, DE, DF, DR, FU, HD, HR, LI, NA, NW, OC, OD, OE, OF, OH, OK, OP, OR, PA, PR, RE, RF, RL, RO, RP, RQ, RR, RU, SC, SN, SR, SS, UA, UC, UD, UF, UH, UM, UN, UP, UR, UX, XO, XR, XX)",
+                "Order Control (ORC-1) must be a code of HL7 table 0119",
                 RuleSeverity::Error,
                 "ORC-1",
                 vec![
-                    "NW", "OK", "UA", "CA", "OC", "CR", "DC", "DE", "DF", "DR", "FU", "HD", "HR",
-                    "LI", "NA", "OD", "OE", "OF", "OH", "OP", "OR", "PA", "PR", "RE", "RF", "RL",
-                    "RO", "RP", "RQ", "RR", "RU", "SC", "SN", "SR", "SS", "UC", "UD", "UF", "UH",
-                    "UM", "UN", "UP", "UR", "UX", "XO", "XR", "XX",
+                    "AF", "CA", "CH", "CN", "CP", "CR", "DC", "DE", "DF", "DR", "FU", "HD", "HR",
+                    "LI", "MC", "NA", "NW", "OC", "OD", "OE", "OF", "OH", "OK", "OP", "OR", "PA",
+                    "PR", "PY", "RE", "RF", "RL", "RO", "RP", "RQ", "RR", "RU", "SC", "SN", "SR",
+                    "SS", "UA", "UC", "UD", "UF", "UH", "UM", "UN", "UP", "UR", "UX", "XO", "XR",
+                    "XX",
                 ],
             ),
             CrossFieldValidator::at_least_one(
@@ -312,6 +321,71 @@ impl BuiltinRules {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codes_of_the_hl7_tables_pass() {
+        let tables = crate::vocabulary::TableRegistry::new();
+        for (rules, name, segment, field, table) in [
+            (
+                BuiltinRules::msh_rules(),
+                "msh_processing_id_valid",
+                "MSH",
+                11,
+                "0103",
+            ),
+            (
+                BuiltinRules::pid_rules(),
+                "pid_administrative_sex_valid",
+                "PID",
+                8,
+                "0001",
+            ),
+            (
+                BuiltinRules::pv1_rules(),
+                "pv1_patient_class_valid",
+                "PV1",
+                2,
+                "0004",
+            ),
+            (
+                BuiltinRules::obr_rules(),
+                "obr_result_status_valid",
+                "OBR",
+                25,
+                "0123",
+            ),
+            (
+                BuiltinRules::obx_rules(),
+                "obx_value_type_valid",
+                "OBX",
+                2,
+                "0125",
+            ),
+            (
+                BuiltinRules::obx_rules(),
+                "obx_result_status_valid",
+                "OBX",
+                11,
+                "0085",
+            ),
+            (
+                BuiltinRules::orc_rules(),
+                "orc_order_control_valid",
+                "ORC",
+                1,
+                "0119",
+            ),
+        ] {
+            let rule = rules.iter().find(|rule| rule.name == name).unwrap();
+            for code in tables.get_table(table).unwrap().values.keys() {
+                let mut target = vyna_hl7_core::Segment::new(segment);
+                target.set_field_value(field, code).unwrap();
+                let mut message = vyna_hl7_core::Message::new();
+                message.add_segment(target);
+                assert!(rule.evaluate(&message).is_none(), "{name}: {code}");
+            }
+        }
+    }
 
     #[test]
     fn test_msh_rules_count() {

@@ -127,7 +127,9 @@ pub fn try_init_metrics() -> Result<PrometheusHandle, metrics_exporter_prometheu
 /// Tracks request count, duration, and errors with labels for:
 /// - HTTP method
 /// - HTTP status code
-/// - Endpoint path
+/// - Endpoint path: the route as it is declared (`/patients/{id}`), or
+///   `unmatched` for a request no route answers. Every label value is kept
+///   in memory, so it must not be free for the client to choose
 ///
 /// # Example
 ///
@@ -145,8 +147,18 @@ pub fn try_init_metrics() -> Result<PrometheusHandle, metrics_exporter_prometheu
 /// ```
 #[cfg(feature = "metrics")]
 pub async fn metrics_middleware(request: Request, next: Next) -> Response {
-    let method = request.method().to_string();
-    let path = request.uri().path().to_string();
+    // Labels are kept in memory for good: neither may be a value the client
+    // makes up.
+    let method = match request.method().as_str() {
+        known @ ("GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS") => known,
+        _ => "OTHER",
+    }
+    .to_string();
+    let path = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map_or("unmatched", |route| route.as_str())
+        .to_string();
     let start = Instant::now();
 
     // The guard also counts down when the client goes away and this future
@@ -220,9 +232,14 @@ pub fn record_hl7_message_metrics(
 
     let terser = Terser::new(message);
 
-    let message_type = terser.get("MSH-9-1").ok().flatten().unwrap_or("UNKNOWN");
-
-    let trigger_event = terser.get("MSH-9-2").ok().flatten().unwrap_or("UNKNOWN");
+    // A sender can put anything here, and every label is kept in memory.
+    let code = |path: &str| match terser.get(path).ok().flatten() {
+        None | Some("") => "UNKNOWN",
+        Some(code) if is_message_code(code) => code,
+        Some(_) => "OTHER",
+    };
+    let message_type = code("MSH-9-1");
+    let trigger_event = code("MSH-9-2");
 
     let status = if success { "success" } else { "error" };
 
@@ -305,10 +322,64 @@ pub fn decrement_active_connections() {
     gauge!("http_active_connections").decrement(1.0);
 }
 
+/// Whether `code` has the form of a message type or trigger event (`ADT`,
+/// `A01`).
+#[cfg(feature = "metrics")]
+fn is_message_code(code: &str) -> bool {
+    code.len() == 3
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
+
 #[cfg(test)]
 #[cfg(feature = "metrics")]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn labels_are_not_for_the_client_to_choose() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+
+        let handle = init_metrics();
+        let app = Router::new()
+            .route("/patients/{id}", get(|| async { "ok" }))
+            .layer(axum::middleware::from_fn(metrics_middleware));
+        for (method, path) in [
+            ("GET", "/patients/4711"),
+            ("GET", "/made-up-path"),
+            ("MADEUP", "/patients/4712"),
+        ] {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .body(Body::empty())
+                .unwrap();
+            app.clone().oneshot(request).await.unwrap();
+        }
+        let message = vyna_hl7_parser::parse_message(
+            "MSH|^~\\&|A|B|C|D|20240101||made-up-type^A01|1|P|2.5\rPID|1",
+        )
+        .unwrap();
+        record_hl7_message_metrics(&message, "inbound", true);
+
+        let text = handle.render();
+        assert!(text.contains("path=\"/patients/{id}\""), "{text}");
+        assert!(text.contains("path=\"unmatched\""), "{text}");
+        for value in ["4711", "4712", "made-up", "MADEUP"] {
+            assert!(!text.contains(value), "{value}: {text}");
+        }
+    }
+
+    /// What is recorded shows in both handles. The whole texts cannot be
+    /// compared: other tests record at the same time.
+    fn assert_same_recorder(a: &PrometheusHandle, b: &PrometheusHandle, probe: &'static str) {
+        counter!(probe).increment(1);
+        let line = format!("{probe} 1");
+        assert!(a.render().contains(&line));
+        assert!(b.render().contains(&line));
+    }
 
     #[test]
     fn test_init_metrics() {
@@ -322,7 +393,7 @@ mod tests {
         // recorder would) and must return the same recorder.
         let first = init_metrics();
         let second = init_metrics();
-        assert_eq!(first.render(), second.render());
+        assert_same_recorder(&first, &second, "init_probe");
     }
 
     #[test]
@@ -331,6 +402,6 @@ mod tests {
         // regardless of test execution order.
         let first = try_init_metrics().expect("try_init should succeed");
         let second = try_init_metrics().expect("second try_init returns handle");
-        assert_eq!(first.render(), second.render());
+        assert_same_recorder(&first, &second, "try_init_probe");
     }
 }

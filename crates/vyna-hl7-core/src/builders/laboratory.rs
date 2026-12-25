@@ -11,6 +11,7 @@ pub struct OulR21Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     patient_id: Option<String>,
     patient_name: Option<(String, String)>,
     observation_id: Option<String>,
@@ -27,12 +28,26 @@ impl OulR21Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             patient_id: None,
             patient_name: None,
             observation_id: None,
             observation_value: None,
             result_status: None,
         }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.control_id = Some(id.to_string());
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -91,7 +106,7 @@ impl OulR21Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -100,7 +115,9 @@ impl OulR21Builder {
             let mut pid = Segment::new("PID");
             pid.add_field(Field::from_value("1"));
             pid.add_field(Field::from_value(""));
-            pid.add_field(Field::from_value(self.patient_id.as_deref().unwrap_or("")));
+            pid.add_field(Field::from_delimited(
+                self.patient_id.as_deref().unwrap_or(""),
+            ));
             pid.add_field(Field::from_value(""));
 
             if let Some((family, given)) = &self.patient_name {
@@ -157,6 +174,7 @@ pub struct OmlO21Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     patient_id: Option<String>,
     patient_name: Option<(String, String)>,
     order_control: Option<String>,
@@ -173,12 +191,26 @@ impl OmlO21Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             patient_id: None,
             patient_name: None,
             order_control: Some("NW".to_string()),
             placer_order_number: None,
             universal_service_id: None,
         }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.control_id = Some(id.to_string());
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -235,7 +267,7 @@ impl OmlO21Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -243,7 +275,9 @@ impl OmlO21Builder {
         let mut pid = Segment::new("PID");
         pid.add_field(Field::from_value("1"));
         pid.add_field(Field::from_value(""));
-        pid.add_field(Field::from_value(self.patient_id.as_deref().unwrap_or("")));
+        pid.add_field(Field::from_delimited(
+            self.patient_id.as_deref().unwrap_or(""),
+        ));
         pid.add_field(Field::from_value(""));
 
         if let Some((family, given)) = &self.patient_name {

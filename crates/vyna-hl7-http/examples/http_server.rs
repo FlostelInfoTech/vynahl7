@@ -18,8 +18,6 @@
 //!   -H "Content-Type: x-application/hl7-v2+er7" \
 //!   -d "MSH|^~\&|SendingApp|SendingFac|ReceivingApp|ReceivingFac|20250126120000||ADT^A01|MSG00001|P|2.5"
 //! ```
-
-use chrono::Utc;
 use std::sync::Arc;
 use vyna_hl7_core::{delimiters::Delimiters, field::Field, message::Message, segment::Segment};
 use vyna_hl7_http::{HttpServer, MessageHandler};
@@ -95,9 +93,12 @@ fn create_ack(
         msh.set_field_value(6, send_fac)?;
     }
 
-    msh.set_field_value(7, Utc::now().format("%Y%m%d%H%M%S").to_string())?;
+    msh.set_field_value(
+        7,
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S").to_string(),
+    )?;
     msh.set_field_value(9, "ACK")?;
-    msh.set_field_value(10, format!("ACK{}", Utc::now().timestamp()))?;
+    msh.set_field_value(10, format!("ACK{}", jiff::Timestamp::now().as_second()))?;
     msh.set_field_value(11, "P")?;
     if let Some(version) = original.get_version() {
         msh.set_field_value(12, version.as_str())?;

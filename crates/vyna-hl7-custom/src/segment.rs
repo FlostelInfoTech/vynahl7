@@ -1,7 +1,11 @@
 //! Core trait and types for custom Z-segments
 
 use crate::error::Result;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Utc};
+use jiff::{
+    Timestamp,
+    civil::{Date, DateTime, Time},
+    tz::{Offset, TimeZone},
+};
 use vyna_hl7_core::{Field, Repetition, Segment};
 
 /// Trait for custom Z-segments
@@ -742,13 +746,13 @@ impl BuilderFieldType for Option<bool> {
 }
 
 // ============================================================================
-// NaiveDateTime implementations (timestamp without timezone)
+// DateTime implementations (timestamp without timezone)
 // ============================================================================
 
-// BuildableField for required NaiveDateTime
-impl BuildableField for NaiveDateTime {
-    type Storage = Option<NaiveDateTime>;
-    type Inner = NaiveDateTime;
+// BuildableField for required DateTime
+impl BuildableField for DateTime {
+    type Storage = Option<DateTime>;
+    type Inner = DateTime;
 
     fn set_value(storage: &mut Self::Storage, value: Self::Inner) {
         *storage = Some(value);
@@ -764,10 +768,10 @@ impl BuildableField for NaiveDateTime {
     }
 }
 
-// BuildableField for optional NaiveDateTime
-impl BuildableField for Option<NaiveDateTime> {
-    type Storage = Option<NaiveDateTime>;
-    type Inner = NaiveDateTime;
+// BuildableField for optional DateTime
+impl BuildableField for Option<DateTime> {
+    type Storage = Option<DateTime>;
+    type Inner = DateTime;
 
     fn set_value(storage: &mut Self::Storage, value: Self::Inner) {
         *storage = Some(value);
@@ -778,36 +782,36 @@ impl BuildableField for Option<NaiveDateTime> {
     }
 }
 
-// ParseSegmentField for NaiveDateTime
+// ParseSegmentField for DateTime
 // Supports HL7 datetime formats: YYYYMMDDHHMMSS[.SSSS]
-impl ParseSegmentField for NaiveDateTime {
+impl ParseSegmentField for DateTime {
     fn parse_field(segment: &Segment, field_num: usize, seg_id: &str) -> Result<Self> {
         parse_required_scalar(segment, field_num, seg_id, "datetime", parse_hl7_datetime)
     }
 }
 
-// ParseSegmentField for Option<NaiveDateTime>
-impl ParseSegmentField for Option<NaiveDateTime> {
+// ParseSegmentField for Option<DateTime>
+impl ParseSegmentField for Option<DateTime> {
     fn parse_field(segment: &Segment, field_num: usize, seg_id: &str) -> Result<Self> {
         parse_optional_scalar(segment, field_num, seg_id, "datetime", parse_hl7_datetime)
     }
 }
 
-// SerializeSegmentField for NaiveDateTime
-impl SerializeSegmentField for NaiveDateTime {
+// SerializeSegmentField for DateTime
+impl SerializeSegmentField for DateTime {
     fn set_field(&self, segment: &mut Segment, field_num: usize) -> Result<()> {
         let formatted = format!(
             "{}{}",
-            self.format("%Y%m%d%H%M%S"),
-            format_hl7_fraction(self.nanosecond())
+            self.strftime("%Y%m%d%H%M%S"),
+            format_hl7_fraction(self.subsec_nanosecond())
         );
         segment.set_field_value(field_num, &formatted)?;
         Ok(())
     }
 }
 
-// SerializeSegmentField for Option<NaiveDateTime>
-impl SerializeSegmentField for Option<NaiveDateTime> {
+// SerializeSegmentField for Option<DateTime>
+impl SerializeSegmentField for Option<DateTime> {
     fn set_field(&self, segment: &mut Segment, field_num: usize) -> Result<()> {
         if let Some(dt) = self {
             dt.set_field(segment, field_num)?;
@@ -816,24 +820,24 @@ impl SerializeSegmentField for Option<NaiveDateTime> {
     }
 }
 
-// BuilderFieldType for NaiveDateTime
-impl BuilderFieldType for NaiveDateTime {
-    type Inner = NaiveDateTime;
+// BuilderFieldType for DateTime
+impl BuilderFieldType for DateTime {
+    type Inner = DateTime;
 }
 
-// BuilderFieldType for Option<NaiveDateTime>
-impl BuilderFieldType for Option<NaiveDateTime> {
-    type Inner = NaiveDateTime;
+// BuilderFieldType for Option<DateTime>
+impl BuilderFieldType for Option<DateTime> {
+    type Inner = DateTime;
 }
 
 // ============================================================================
-// NaiveDate implementations (date without time)
+// Date implementations (date without time)
 // ============================================================================
 
-// BuildableField for required NaiveDate
-impl BuildableField for NaiveDate {
-    type Storage = Option<NaiveDate>;
-    type Inner = NaiveDate;
+// BuildableField for required Date
+impl BuildableField for Date {
+    type Storage = Option<Date>;
+    type Inner = Date;
 
     fn set_value(storage: &mut Self::Storage, value: Self::Inner) {
         *storage = Some(value);
@@ -849,10 +853,10 @@ impl BuildableField for NaiveDate {
     }
 }
 
-// BuildableField for optional NaiveDate
-impl BuildableField for Option<NaiveDate> {
-    type Storage = Option<NaiveDate>;
-    type Inner = NaiveDate;
+// BuildableField for optional Date
+impl BuildableField for Option<Date> {
+    type Storage = Option<Date>;
+    type Inner = Date;
 
     fn set_value(storage: &mut Self::Storage, value: Self::Inner) {
         *storage = Some(value);
@@ -863,32 +867,32 @@ impl BuildableField for Option<NaiveDate> {
     }
 }
 
-// ParseSegmentField for NaiveDate
+// ParseSegmentField for Date
 // Supports HL7 date formats: YYYYMMDD, YYYYMM, YYYY
-impl ParseSegmentField for NaiveDate {
+impl ParseSegmentField for Date {
     fn parse_field(segment: &Segment, field_num: usize, seg_id: &str) -> Result<Self> {
         parse_required_scalar(segment, field_num, seg_id, "date", parse_hl7_date)
     }
 }
 
-// ParseSegmentField for Option<NaiveDate>
-impl ParseSegmentField for Option<NaiveDate> {
+// ParseSegmentField for Option<Date>
+impl ParseSegmentField for Option<Date> {
     fn parse_field(segment: &Segment, field_num: usize, seg_id: &str) -> Result<Self> {
         parse_optional_scalar(segment, field_num, seg_id, "date", parse_hl7_date)
     }
 }
 
-// SerializeSegmentField for NaiveDate
-impl SerializeSegmentField for NaiveDate {
+// SerializeSegmentField for Date
+impl SerializeSegmentField for Date {
     fn set_field(&self, segment: &mut Segment, field_num: usize) -> Result<()> {
-        let formatted = self.format("%Y%m%d").to_string();
+        let formatted = self.strftime("%Y%m%d").to_string();
         segment.set_field_value(field_num, &formatted)?;
         Ok(())
     }
 }
 
-// SerializeSegmentField for Option<NaiveDate>
-impl SerializeSegmentField for Option<NaiveDate> {
+// SerializeSegmentField for Option<Date>
+impl SerializeSegmentField for Option<Date> {
     fn set_field(&self, segment: &mut Segment, field_num: usize) -> Result<()> {
         if let Some(date) = self {
             date.set_field(segment, field_num)?;
@@ -897,24 +901,24 @@ impl SerializeSegmentField for Option<NaiveDate> {
     }
 }
 
-// BuilderFieldType for NaiveDate
-impl BuilderFieldType for NaiveDate {
-    type Inner = NaiveDate;
+// BuilderFieldType for Date
+impl BuilderFieldType for Date {
+    type Inner = Date;
 }
 
-// BuilderFieldType for Option<NaiveDate>
-impl BuilderFieldType for Option<NaiveDate> {
-    type Inner = NaiveDate;
+// BuilderFieldType for Option<Date>
+impl BuilderFieldType for Option<Date> {
+    type Inner = Date;
 }
 
 // ============================================================================
-// NaiveTime implementations (time without date)
+// Time implementations (time without date)
 // ============================================================================
 
-// BuildableField for required NaiveTime
-impl BuildableField for NaiveTime {
-    type Storage = Option<NaiveTime>;
-    type Inner = NaiveTime;
+// BuildableField for required Time
+impl BuildableField for Time {
+    type Storage = Option<Time>;
+    type Inner = Time;
 
     fn set_value(storage: &mut Self::Storage, value: Self::Inner) {
         *storage = Some(value);
@@ -930,10 +934,10 @@ impl BuildableField for NaiveTime {
     }
 }
 
-// BuildableField for optional NaiveTime
-impl BuildableField for Option<NaiveTime> {
-    type Storage = Option<NaiveTime>;
-    type Inner = NaiveTime;
+// BuildableField for optional Time
+impl BuildableField for Option<Time> {
+    type Storage = Option<Time>;
+    type Inner = Time;
 
     fn set_value(storage: &mut Self::Storage, value: Self::Inner) {
         *storage = Some(value);
@@ -944,36 +948,36 @@ impl BuildableField for Option<NaiveTime> {
     }
 }
 
-// ParseSegmentField for NaiveTime
+// ParseSegmentField for Time
 // Supports HL7 time formats: HHMMSS[.SSSS], HHMM
-impl ParseSegmentField for NaiveTime {
+impl ParseSegmentField for Time {
     fn parse_field(segment: &Segment, field_num: usize, seg_id: &str) -> Result<Self> {
         parse_required_scalar(segment, field_num, seg_id, "time", parse_hl7_time)
     }
 }
 
-// ParseSegmentField for Option<NaiveTime>
-impl ParseSegmentField for Option<NaiveTime> {
+// ParseSegmentField for Option<Time>
+impl ParseSegmentField for Option<Time> {
     fn parse_field(segment: &Segment, field_num: usize, seg_id: &str) -> Result<Self> {
         parse_optional_scalar(segment, field_num, seg_id, "time", parse_hl7_time)
     }
 }
 
-// SerializeSegmentField for NaiveTime
-impl SerializeSegmentField for NaiveTime {
+// SerializeSegmentField for Time
+impl SerializeSegmentField for Time {
     fn set_field(&self, segment: &mut Segment, field_num: usize) -> Result<()> {
         let formatted = format!(
             "{}{}",
-            self.format("%H%M%S"),
-            format_hl7_fraction(self.nanosecond())
+            self.strftime("%H%M%S"),
+            format_hl7_fraction(self.subsec_nanosecond())
         );
         segment.set_field_value(field_num, &formatted)?;
         Ok(())
     }
 }
 
-// SerializeSegmentField for Option<NaiveTime>
-impl SerializeSegmentField for Option<NaiveTime> {
+// SerializeSegmentField for Option<Time>
+impl SerializeSegmentField for Option<Time> {
     fn set_field(&self, segment: &mut Segment, field_num: usize) -> Result<()> {
         if let Some(time) = self {
             time.set_field(segment, field_num)?;
@@ -982,24 +986,24 @@ impl SerializeSegmentField for Option<NaiveTime> {
     }
 }
 
-// BuilderFieldType for NaiveTime
-impl BuilderFieldType for NaiveTime {
-    type Inner = NaiveTime;
+// BuilderFieldType for Time
+impl BuilderFieldType for Time {
+    type Inner = Time;
 }
 
-// BuilderFieldType for Option<NaiveTime>
-impl BuilderFieldType for Option<NaiveTime> {
-    type Inner = NaiveTime;
+// BuilderFieldType for Option<Time>
+impl BuilderFieldType for Option<Time> {
+    type Inner = Time;
 }
 
 // ============================================================================
-// DateTime<Utc> implementations (timezone-aware timestamp)
+// Timestamp implementations (timezone-aware timestamp)
 // ============================================================================
 
-// BuildableField for required DateTime<Utc>
-impl BuildableField for DateTime<Utc> {
-    type Storage = Option<DateTime<Utc>>;
-    type Inner = DateTime<Utc>;
+// BuildableField for required Timestamp
+impl BuildableField for Timestamp {
+    type Storage = Option<Timestamp>;
+    type Inner = Timestamp;
 
     fn set_value(storage: &mut Self::Storage, value: Self::Inner) {
         *storage = Some(value);
@@ -1015,10 +1019,10 @@ impl BuildableField for DateTime<Utc> {
     }
 }
 
-// BuildableField for optional DateTime<Utc>
-impl BuildableField for Option<DateTime<Utc>> {
-    type Storage = Option<DateTime<Utc>>;
-    type Inner = DateTime<Utc>;
+// BuildableField for optional Timestamp
+impl BuildableField for Option<Timestamp> {
+    type Storage = Option<Timestamp>;
+    type Inner = Timestamp;
 
     fn set_value(storage: &mut Self::Storage, value: Self::Inner) {
         *storage = Some(value);
@@ -1029,9 +1033,9 @@ impl BuildableField for Option<DateTime<Utc>> {
     }
 }
 
-// ParseSegmentField for DateTime<Utc>
+// ParseSegmentField for Timestamp
 // Supports HL7 datetime formats with timezone: YYYYMMDDHHMMSS[.SSSS][+/-ZZZZ]
-impl ParseSegmentField for DateTime<Utc> {
+impl ParseSegmentField for Timestamp {
     fn parse_field(segment: &Segment, field_num: usize, seg_id: &str) -> Result<Self> {
         parse_required_scalar(
             segment,
@@ -1043,8 +1047,8 @@ impl ParseSegmentField for DateTime<Utc> {
     }
 }
 
-// ParseSegmentField for Option<DateTime<Utc>>
-impl ParseSegmentField for Option<DateTime<Utc>> {
+// ParseSegmentField for Option<Timestamp>
+impl ParseSegmentField for Option<Timestamp> {
     fn parse_field(segment: &Segment, field_num: usize, seg_id: &str) -> Result<Self> {
         parse_optional_scalar(
             segment,
@@ -1056,23 +1060,25 @@ impl ParseSegmentField for Option<DateTime<Utc>> {
     }
 }
 
-// SerializeSegmentField for DateTime<Utc>
+// SerializeSegmentField for Timestamp
 // Writes the UTC wall time without an offset suffix; values without a
 // suffix parse back as UTC, so the round trip is stable.
-impl SerializeSegmentField for DateTime<Utc> {
+impl SerializeSegmentField for Timestamp {
     fn set_field(&self, segment: &mut Segment, field_num: usize) -> Result<()> {
+        // The civil time, whose fraction counts up also before 1970.
+        let utc = TimeZone::UTC.to_datetime(*self);
         let formatted = format!(
             "{}{}",
-            self.format("%Y%m%d%H%M%S"),
-            format_hl7_fraction(self.nanosecond())
+            utc.strftime("%Y%m%d%H%M%S"),
+            format_hl7_fraction(utc.subsec_nanosecond())
         );
         segment.set_field_value(field_num, &formatted)?;
         Ok(())
     }
 }
 
-// SerializeSegmentField for Option<DateTime<Utc>>
-impl SerializeSegmentField for Option<DateTime<Utc>> {
+// SerializeSegmentField for Option<Timestamp>
+impl SerializeSegmentField for Option<Timestamp> {
     fn set_field(&self, segment: &mut Segment, field_num: usize) -> Result<()> {
         if let Some(dt) = self {
             dt.set_field(segment, field_num)?;
@@ -1081,14 +1087,14 @@ impl SerializeSegmentField for Option<DateTime<Utc>> {
     }
 }
 
-// BuilderFieldType for DateTime<Utc>
-impl BuilderFieldType for DateTime<Utc> {
-    type Inner = DateTime<Utc>;
+// BuilderFieldType for Timestamp
+impl BuilderFieldType for Timestamp {
+    type Inner = Timestamp;
 }
 
-// BuilderFieldType for Option<DateTime<Utc>>
-impl BuilderFieldType for Option<DateTime<Utc>> {
-    type Inner = DateTime<Utc>;
+// BuilderFieldType for Option<Timestamp>
+impl BuilderFieldType for Option<Timestamp> {
+    type Inner = Timestamp;
 }
 
 // ============================================================================
@@ -1292,7 +1298,7 @@ where
 /// fraction (1+ digits) is allowed only with seconds precision and
 /// folds into nanoseconds. Anything else — including trailing garbage —
 /// is rejected.
-fn parse_hl7_datetime(s: &str) -> Option<NaiveDateTime> {
+fn parse_hl7_datetime(s: &str) -> Option<DateTime> {
     let (base, fraction) = split_hl7_fraction(s)?;
     if fraction.is_some() && base.len() != 14 {
         return None;
@@ -1303,31 +1309,31 @@ fn parse_hl7_datetime(s: &str) -> Option<NaiveDateTime> {
         return None;
     }
     // (.get: non-ASCII input yields None, never panics)
-    let year = base.get(0..4)?.parse::<i32>().ok()?;
-    let month = base.get(4..6)?.parse::<u32>().ok()?;
-    let day = base.get(6..8)?.parse::<u32>().ok()?;
+    let year = base.get(0..4)?.parse::<i16>().ok()?;
+    let month = base.get(4..6)?.parse::<i8>().ok()?;
+    let day = base.get(6..8)?.parse::<i8>().ok()?;
     let (hour, minute, second) = match base.len() {
         14 => (
-            base.get(8..10)?.parse::<u32>().ok()?,
-            base.get(10..12)?.parse::<u32>().ok()?,
-            base.get(12..14)?.parse::<u32>().ok()?,
+            base.get(8..10)?.parse::<i8>().ok()?,
+            base.get(10..12)?.parse::<i8>().ok()?,
+            base.get(12..14)?.parse::<i8>().ok()?,
         ),
         12 => (
-            base.get(8..10)?.parse::<u32>().ok()?,
-            base.get(10..12)?.parse::<u32>().ok()?,
+            base.get(8..10)?.parse::<i8>().ok()?,
+            base.get(10..12)?.parse::<i8>().ok()?,
             0,
         ),
-        10 => (base.get(8..10)?.parse::<u32>().ok()?, 0, 0),
+        10 => (base.get(8..10)?.parse::<i8>().ok()?, 0, 0),
         _ => return None,
     };
 
-    let date = NaiveDate::from_ymd_opt(year, month, day)?;
-    let time = NaiveTime::from_hms_nano_opt(hour, minute, second, fraction.unwrap_or(0))?;
-    Some(NaiveDateTime::new(date, time))
+    let date = Date::new(year, month, day).ok()?;
+    let time = Time::new(hour, minute, second, fraction.unwrap_or(0)).ok()?;
+    Some(DateTime::from_parts(date, time))
 }
 
 /// Parse HL7 date format: YYYYMMDD, YYYYMM, or YYYY
-fn parse_hl7_date(s: &str) -> Option<NaiveDate> {
+fn parse_hl7_date(s: &str) -> Option<Date> {
     // Bare digits only: a sign is never part of a date ("+024" must
     // not parse as year 24), mirroring core parse_date.
     if !s.bytes().all(|b| b.is_ascii_digit()) {
@@ -1336,21 +1342,21 @@ fn parse_hl7_date(s: &str) -> Option<NaiveDate> {
     match s.len() {
         8 => {
             // YYYYMMDD (.get: non-ASCII yields None, never panics)
-            let year = s.get(0..4)?.parse::<i32>().ok()?;
-            let month = s.get(4..6)?.parse::<u32>().ok()?;
-            let day = s.get(6..8)?.parse::<u32>().ok()?;
-            NaiveDate::from_ymd_opt(year, month, day)
+            let year = s.get(0..4)?.parse::<i16>().ok()?;
+            let month = s.get(4..6)?.parse::<i8>().ok()?;
+            let day = s.get(6..8)?.parse::<i8>().ok()?;
+            Date::new(year, month, day).ok()
         }
         6 => {
             // YYYYMM - default to first day of month
-            let year = s.get(0..4)?.parse::<i32>().ok()?;
-            let month = s.get(4..6)?.parse::<u32>().ok()?;
-            NaiveDate::from_ymd_opt(year, month, 1)
+            let year = s.get(0..4)?.parse::<i16>().ok()?;
+            let month = s.get(4..6)?.parse::<i8>().ok()?;
+            Date::new(year, month, 1).ok()
         }
         4 => {
             // YYYY - default to January 1st
-            let year = s.get(0..4)?.parse::<i32>().ok()?;
-            NaiveDate::from_ymd_opt(year, 1, 1)
+            let year = s.get(0..4)?.parse::<i16>().ok()?;
+            Date::new(year, 1, 1).ok()
         }
         _ => None,
     }
@@ -1360,8 +1366,8 @@ fn parse_hl7_date(s: &str) -> Option<NaiveDate> {
 ///
 /// A fraction (1+ digits) is allowed only with seconds precision and
 /// folds into nanoseconds. Anything else — including trailing garbage
-/// and UTC offsets, which a [`NaiveTime`] cannot represent — is rejected.
-fn parse_hl7_time(s: &str) -> Option<NaiveTime> {
+/// and UTC offsets, which a [`Time`] cannot represent — is rejected.
+fn parse_hl7_time(s: &str) -> Option<Time> {
     let (base, fraction) = split_hl7_fraction(s)?;
     if fraction.is_some() && base.len() != 6 {
         return None;
@@ -1373,19 +1379,19 @@ fn parse_hl7_time(s: &str) -> Option<NaiveTime> {
     // (.get: non-ASCII yields None, never panics)
     let (hour, minute, second) = match base.len() {
         6 => (
-            base.get(0..2)?.parse::<u32>().ok()?,
-            base.get(2..4)?.parse::<u32>().ok()?,
-            base.get(4..6)?.parse::<u32>().ok()?,
+            base.get(0..2)?.parse::<i8>().ok()?,
+            base.get(2..4)?.parse::<i8>().ok()?,
+            base.get(4..6)?.parse::<i8>().ok()?,
         ),
         4 => (
-            base.get(0..2)?.parse::<u32>().ok()?,
-            base.get(2..4)?.parse::<u32>().ok()?,
+            base.get(0..2)?.parse::<i8>().ok()?,
+            base.get(2..4)?.parse::<i8>().ok()?,
             0,
         ),
-        2 => (base.get(0..2)?.parse::<u32>().ok()?, 0, 0),
+        2 => (base.get(0..2)?.parse::<i8>().ok()?, 0, 0),
         _ => return None,
     };
-    NaiveTime::from_hms_nano_opt(hour, minute, second, fraction.unwrap_or(0))
+    Time::new(hour, minute, second, fraction.unwrap_or(0)).ok()
 }
 
 /// Format nanoseconds as an HL7 fraction (`.S+` with trailing
@@ -1393,7 +1399,7 @@ fn parse_hl7_time(s: &str) -> Option<NaiveTime> {
 ///
 /// This is the inverse of [`split_hl7_fraction`]: parsed fractions
 /// re-encode instead of being silently dropped.
-fn format_hl7_fraction(nanos: u32) -> String {
+fn format_hl7_fraction(nanos: i32) -> String {
     if nanos == 0 {
         return String::new();
     }
@@ -1409,16 +1415,16 @@ fn format_hl7_fraction(nanos: u32) -> String {
 /// The fraction must be 1+ ASCII digits; digits beyond nanosecond
 /// precision are truncated. Returns the base and the fraction as
 /// nanoseconds (`None` when no `.` is present).
-fn split_hl7_fraction(s: &str) -> Option<(&str, Option<u32>)> {
+fn split_hl7_fraction(s: &str) -> Option<(&str, Option<i32>)> {
     let Some((base, frac)) = s.split_once('.') else {
         return Some((s, None));
     };
     if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let mut nanos = 0u32;
+    let mut nanos = 0i32;
     for (i, b) in frac.bytes().take(9).enumerate() {
-        nanos += u32::from(b - b'0') * 10u32.pow(8 - i as u32);
+        nanos += i32::from(b - b'0') * 10i32.pow(8 - i as u32);
     }
     Some((base, Some(nanos)))
 }
@@ -1426,20 +1432,13 @@ fn split_hl7_fraction(s: &str) -> Option<(&str, Option<u32>)> {
 /// Parse HL7 datetime with timezone: YYYYMMDDHHMMSS[+/-ZZZZ]
 ///
 /// A trailing `+/-ZZZZ` offset is applied and the result converted to
-/// UTC; values without an offset are interpreted as UTC.
-fn parse_hl7_datetime_utc(s: &str) -> Option<DateTime<Utc>> {
-    use chrono::TimeZone;
-
+/// UTC; values without an offset are interpreted as UTC. An instant past
+/// the range of [`Timestamp`] (`99991231`) is rejected.
+fn parse_hl7_datetime_utc(s: &str) -> Option<Timestamp> {
     let (head, offset_secs) = split_hl7_offset(s)?;
-    let naive_dt = parse_hl7_datetime(head)?;
-    if offset_secs == 0 {
-        return Some(Utc.from_utc_datetime(&naive_dt));
-    }
-    let offset = chrono::FixedOffset::east_opt(offset_secs)?;
-    offset
-        .from_local_datetime(&naive_dt)
-        .single()
-        .map(|dt| dt.to_utc())
+    let datetime = parse_hl7_datetime(head)?;
+    let offset = Offset::from_seconds(offset_secs).ok()?;
+    TimeZone::fixed(offset).to_timestamp(datetime).ok()
 }
 
 /// Split a trailing `[+/-]ZZZZ` offset from an HL7 datetime.
@@ -2716,6 +2715,11 @@ impl BuilderFieldType for Vec<(String, String, String, String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::civil::{date, time};
+
+    fn utc(datetime: DateTime) -> Timestamp {
+        TimeZone::UTC.to_timestamp(datetime).unwrap()
+    }
 
     #[test]
     fn test_serialize_field_zero_errors_instead_of_silent_loss() {
@@ -3128,28 +3132,48 @@ mod tests {
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "not-a-date").unwrap();
 
-        let err = NaiveDateTime::parse_field(&segment, 1, "TEST").unwrap_err();
+        let err = DateTime::parse_field(&segment, 1, "TEST").unwrap_err();
         assert!(matches!(err, CustomSegmentError::InvalidFieldValue { .. }));
-        let err = Option::<NaiveDate>::parse_field(&segment, 1, "TEST").unwrap_err();
+        let err = Option::<Date>::parse_field(&segment, 1, "TEST").unwrap_err();
         assert!(matches!(err, CustomSegmentError::InvalidFieldValue { .. }));
     }
 
     #[test]
     fn test_datetime_utc_applies_offset() {
-        use chrono::TimeZone;
-
         // 12:00 at +0200 is 10:00 UTC.
         let dt = parse_hl7_datetime_utc("20240101120000+0200").unwrap();
-        assert_eq!(dt, Utc.with_ymd_and_hms(2024, 1, 1, 10, 0, 0).unwrap());
+        assert_eq!(dt, utc(date(2024, 1, 1).at(10, 0, 0, 0)));
         // 12:00 at -0500 is 17:00 UTC.
         let dt = parse_hl7_datetime_utc("20240101120000-0500").unwrap();
-        assert_eq!(dt, Utc.with_ymd_and_hms(2024, 1, 1, 17, 0, 0).unwrap());
+        assert_eq!(dt, utc(date(2024, 1, 1).at(17, 0, 0, 0)));
         // No offset: interpreted as UTC (unchanged behavior).
         let dt = parse_hl7_datetime_utc("20240101120000").unwrap();
-        assert_eq!(dt, Utc.with_ymd_and_hms(2024, 1, 1, 12, 0, 0).unwrap());
+        assert_eq!(dt, utc(date(2024, 1, 1).at(12, 0, 0, 0)));
         // Malformed offsets are rejected, not silently ignored.
         assert!(parse_hl7_datetime_utc("20240101120000+9999").is_none());
         assert!(parse_hl7_datetime_utc("20240101120000+02AB").is_none());
+    }
+
+    #[test]
+    fn test_open_ended_date_is_a_datetime_but_not_an_instant() {
+        use crate::error::CustomSegmentError;
+
+        let mut segment = Segment::new("TEST");
+        segment.set_field_value(1, "99991231235959").unwrap();
+        let civil = DateTime::parse_field(&segment, 1, "TEST").unwrap();
+        assert_eq!(civil, date(9999, 12, 31).at(23, 59, 59, 0));
+        let err = Timestamp::parse_field(&segment, 1, "TEST").unwrap_err();
+        assert!(matches!(err, CustomSegmentError::InvalidFieldValue { .. }));
+    }
+
+    #[test]
+    fn test_datetime_utc_before_1970_keeps_its_fraction() {
+        let mut segment = Segment::new("TEST");
+        segment.set_field_value(1, "19650101120000.25").unwrap();
+        let instant = Timestamp::parse_field(&segment, 1, "TEST").unwrap();
+        let mut out = Segment::new("TEST");
+        instant.set_field(&mut out, 1).unwrap();
+        assert_eq!(out.get_field_value(1), Some("19650101120000.25"));
     }
 
     #[test]
@@ -3163,24 +3187,23 @@ mod tests {
         assert!(split_hl7_offset("20240101120000++059").is_none());
     }
 
-    // Tests for NaiveDateTime type
+    // Tests for DateTime type
     #[test]
     fn test_naive_datetime_parse() {
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "20250119143000").unwrap(); // Jan 19, 2025 14:30:00
 
-        let result = NaiveDateTime::parse_field(&segment, 1, "TEST").unwrap();
-        assert_eq!(result.format("%Y%m%d%H%M%S").to_string(), "20250119143000");
+        let result = DateTime::parse_field(&segment, 1, "TEST").unwrap();
+        assert_eq!(
+            result.strftime("%Y%m%d%H%M%S").to_string(),
+            "20250119143000"
+        );
     }
 
     #[test]
     fn test_naive_datetime_serialize() {
-        use chrono::NaiveDate;
         let mut segment = Segment::new("TEST");
-        let dt = NaiveDate::from_ymd_opt(2025, 1, 19)
-            .unwrap()
-            .and_hms_opt(14, 30, 0)
-            .unwrap();
+        let dt = date(2025, 1, 19).at(14, 30, 0, 0);
 
         dt.set_field(&mut segment, 1).unwrap();
         assert_eq!(segment.get_field_value(1).unwrap(), "20250119143000");
@@ -3188,15 +3211,11 @@ mod tests {
 
     #[test]
     fn test_naive_datetime_roundtrip() {
-        use chrono::NaiveDate;
         let mut segment = Segment::new("TEST");
-        let original = NaiveDate::from_ymd_opt(2025, 12, 31)
-            .unwrap()
-            .and_hms_opt(23, 59, 59)
-            .unwrap();
+        let original = date(2025, 12, 31).at(23, 59, 59, 0);
 
         original.set_field(&mut segment, 1).unwrap();
-        let parsed = NaiveDateTime::parse_field(&segment, 1, "TEST").unwrap();
+        let parsed = DateTime::parse_field(&segment, 1, "TEST").unwrap();
 
         assert_eq!(original, parsed);
     }
@@ -3206,7 +3225,7 @@ mod tests {
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "20250101000000").unwrap();
 
-        let result = Option::<NaiveDateTime>::parse_field(&segment, 1, "TEST").unwrap();
+        let result = Option::<DateTime>::parse_field(&segment, 1, "TEST").unwrap();
         assert!(result.is_some());
     }
 
@@ -3214,18 +3233,18 @@ mod tests {
     fn test_option_naive_datetime_parse_none() {
         let segment = Segment::new("TEST");
 
-        let result = Option::<NaiveDateTime>::parse_field(&segment, 1, "TEST").unwrap();
+        let result = Option::<DateTime>::parse_field(&segment, 1, "TEST").unwrap();
         assert_eq!(result, None);
     }
 
-    // Tests for NaiveDate type
+    // Tests for Date type
     #[test]
     fn test_naive_date_parse_yyyymmdd() {
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "20250119").unwrap(); // Jan 19, 2025
 
-        let result = NaiveDate::parse_field(&segment, 1, "TEST").unwrap();
-        assert_eq!(result.format("%Y%m%d").to_string(), "20250119");
+        let result = Date::parse_field(&segment, 1, "TEST").unwrap();
+        assert_eq!(result.strftime("%Y%m%d").to_string(), "20250119");
     }
 
     #[test]
@@ -3233,8 +3252,8 @@ mod tests {
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "202501").unwrap(); // Jan 2025 (defaults to 1st)
 
-        let result = NaiveDate::parse_field(&segment, 1, "TEST").unwrap();
-        assert_eq!(result.format("%Y%m%d").to_string(), "20250101");
+        let result = Date::parse_field(&segment, 1, "TEST").unwrap();
+        assert_eq!(result.strftime("%Y%m%d").to_string(), "20250101");
     }
 
     #[test]
@@ -3242,14 +3261,14 @@ mod tests {
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "2025").unwrap(); // 2025 (defaults to Jan 1st)
 
-        let result = NaiveDate::parse_field(&segment, 1, "TEST").unwrap();
-        assert_eq!(result.format("%Y%m%d").to_string(), "20250101");
+        let result = Date::parse_field(&segment, 1, "TEST").unwrap();
+        assert_eq!(result.strftime("%Y%m%d").to_string(), "20250101");
     }
 
     #[test]
     fn test_naive_date_serialize() {
         let mut segment = Segment::new("TEST");
-        let date = NaiveDate::from_ymd_opt(2025, 6, 15).unwrap();
+        let date = date(2025, 6, 15);
 
         date.set_field(&mut segment, 1).unwrap();
         assert_eq!(segment.get_field_value(1).unwrap(), "20250615");
@@ -3258,10 +3277,10 @@ mod tests {
     #[test]
     fn test_naive_date_roundtrip() {
         let mut segment = Segment::new("TEST");
-        let original = NaiveDate::from_ymd_opt(1980, 1, 15).unwrap();
+        let original = date(1980, 1, 15);
 
         original.set_field(&mut segment, 1).unwrap();
-        let parsed = NaiveDate::parse_field(&segment, 1, "TEST").unwrap();
+        let parsed = Date::parse_field(&segment, 1, "TEST").unwrap();
 
         assert_eq!(original, parsed);
     }
@@ -3271,7 +3290,7 @@ mod tests {
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "20250119").unwrap();
 
-        let result = Option::<NaiveDate>::parse_field(&segment, 1, "TEST").unwrap();
+        let result = Option::<Date>::parse_field(&segment, 1, "TEST").unwrap();
         assert!(result.is_some());
     }
 
@@ -3279,18 +3298,18 @@ mod tests {
     fn test_option_naive_date_parse_none() {
         let segment = Segment::new("TEST");
 
-        let result = Option::<NaiveDate>::parse_field(&segment, 1, "TEST").unwrap();
+        let result = Option::<Date>::parse_field(&segment, 1, "TEST").unwrap();
         assert_eq!(result, None);
     }
 
-    // Tests for NaiveTime type
+    // Tests for Time type
     #[test]
     fn test_naive_time_parse_hhmmss() {
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "143000").unwrap(); // 14:30:00
 
-        let result = NaiveTime::parse_field(&segment, 1, "TEST").unwrap();
-        assert_eq!(result.format("%H%M%S").to_string(), "143000");
+        let result = Time::parse_field(&segment, 1, "TEST").unwrap();
+        assert_eq!(result.strftime("%H%M%S").to_string(), "143000");
     }
 
     #[test]
@@ -3298,14 +3317,14 @@ mod tests {
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "1430").unwrap(); // 14:30 (seconds default to 00)
 
-        let result = NaiveTime::parse_field(&segment, 1, "TEST").unwrap();
-        assert_eq!(result.format("%H%M%S").to_string(), "143000");
+        let result = Time::parse_field(&segment, 1, "TEST").unwrap();
+        assert_eq!(result.strftime("%H%M%S").to_string(), "143000");
     }
 
     #[test]
     fn test_naive_time_serialize() {
         let mut segment = Segment::new("TEST");
-        let time = NaiveTime::from_hms_opt(23, 59, 59).unwrap();
+        let time = time(23, 59, 59, 0);
 
         time.set_field(&mut segment, 1).unwrap();
         assert_eq!(segment.get_field_value(1).unwrap(), "235959");
@@ -3314,10 +3333,10 @@ mod tests {
     #[test]
     fn test_naive_time_roundtrip() {
         let mut segment = Segment::new("TEST");
-        let original = NaiveTime::from_hms_opt(8, 15, 30).unwrap();
+        let original = time(8, 15, 30, 0);
 
         original.set_field(&mut segment, 1).unwrap();
-        let parsed = NaiveTime::parse_field(&segment, 1, "TEST").unwrap();
+        let parsed = Time::parse_field(&segment, 1, "TEST").unwrap();
 
         assert_eq!(original, parsed);
     }
@@ -3327,7 +3346,7 @@ mod tests {
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "120000").unwrap();
 
-        let result = Option::<NaiveTime>::parse_field(&segment, 1, "TEST").unwrap();
+        let result = Option::<Time>::parse_field(&segment, 1, "TEST").unwrap();
         assert!(result.is_some());
     }
 
@@ -3335,25 +3354,27 @@ mod tests {
     fn test_option_naive_time_parse_none() {
         let segment = Segment::new("TEST");
 
-        let result = Option::<NaiveTime>::parse_field(&segment, 1, "TEST").unwrap();
+        let result = Option::<Time>::parse_field(&segment, 1, "TEST").unwrap();
         assert_eq!(result, None);
     }
 
-    // Tests for DateTime<Utc> type
+    // Tests for Timestamp type
     #[test]
     fn test_datetime_utc_parse() {
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "20250119143000").unwrap();
 
-        let result = DateTime::<Utc>::parse_field(&segment, 1, "TEST").unwrap();
-        assert_eq!(result.format("%Y%m%d%H%M%S").to_string(), "20250119143000");
+        let result = Timestamp::parse_field(&segment, 1, "TEST").unwrap();
+        assert_eq!(
+            result.strftime("%Y%m%d%H%M%S").to_string(),
+            "20250119143000"
+        );
     }
 
     #[test]
     fn test_datetime_utc_serialize() {
-        use chrono::TimeZone;
         let mut segment = Segment::new("TEST");
-        let dt = Utc.with_ymd_and_hms(2025, 1, 19, 14, 30, 0).unwrap();
+        let dt = utc(date(2025, 1, 19).at(14, 30, 0, 0));
 
         dt.set_field(&mut segment, 1).unwrap();
         assert_eq!(segment.get_field_value(1).unwrap(), "20250119143000");
@@ -3361,12 +3382,11 @@ mod tests {
 
     #[test]
     fn test_datetime_utc_roundtrip() {
-        use chrono::TimeZone;
         let mut segment = Segment::new("TEST");
-        let original = Utc.with_ymd_and_hms(2025, 12, 31, 23, 59, 59).unwrap();
+        let original = utc(date(2025, 12, 31).at(23, 59, 59, 0));
 
         original.set_field(&mut segment, 1).unwrap();
-        let parsed = DateTime::<Utc>::parse_field(&segment, 1, "TEST").unwrap();
+        let parsed = Timestamp::parse_field(&segment, 1, "TEST").unwrap();
 
         assert_eq!(original, parsed);
     }
@@ -3376,7 +3396,7 @@ mod tests {
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "20250101000000").unwrap();
 
-        let result = Option::<DateTime<Utc>>::parse_field(&segment, 1, "TEST").unwrap();
+        let result = Option::<Timestamp>::parse_field(&segment, 1, "TEST").unwrap();
         assert!(result.is_some());
     }
 
@@ -3384,7 +3404,7 @@ mod tests {
     fn test_option_datetime_utc_parse_none() {
         let segment = Segment::new("TEST");
 
-        let result = Option::<DateTime<Utc>>::parse_field(&segment, 1, "TEST").unwrap();
+        let result = Option::<Timestamp>::parse_field(&segment, 1, "TEST").unwrap();
         assert_eq!(result, None);
     }
 
@@ -3392,7 +3412,10 @@ mod tests {
     #[test]
     fn test_parse_hl7_datetime_valid() {
         let result = parse_hl7_datetime("20250119143000").unwrap();
-        assert_eq!(result.format("%Y%m%d%H%M%S").to_string(), "20250119143000");
+        assert_eq!(
+            result.strftime("%Y%m%d%H%M%S").to_string(),
+            "20250119143000"
+        );
     }
 
     #[test]
@@ -3406,26 +3429,26 @@ mod tests {
     fn test_parse_hl7_date_formats() {
         // YYYYMMDD
         let date1 = parse_hl7_date("20250119").unwrap();
-        assert_eq!(date1.format("%Y%m%d").to_string(), "20250119");
+        assert_eq!(date1.strftime("%Y%m%d").to_string(), "20250119");
 
         // YYYYMM
         let date2 = parse_hl7_date("202501").unwrap();
-        assert_eq!(date2.format("%Y%m%d").to_string(), "20250101");
+        assert_eq!(date2.strftime("%Y%m%d").to_string(), "20250101");
 
         // YYYY
         let date3 = parse_hl7_date("2025").unwrap();
-        assert_eq!(date3.format("%Y%m%d").to_string(), "20250101");
+        assert_eq!(date3.strftime("%Y%m%d").to_string(), "20250101");
     }
 
     #[test]
     fn test_parse_hl7_time_formats() {
         // HHMMSS
         let time1 = parse_hl7_time("143000").unwrap();
-        assert_eq!(time1.format("%H%M%S").to_string(), "143000");
+        assert_eq!(time1.strftime("%H%M%S").to_string(), "143000");
 
         // HHMM
         let time2 = parse_hl7_time("1430").unwrap();
-        assert_eq!(time2.format("%H%M%S").to_string(), "143000");
+        assert_eq!(time2.strftime("%H%M%S").to_string(), "143000");
     }
 
     #[test]
@@ -3440,14 +3463,13 @@ mod tests {
         // YYYYMMDDHHMM and YYYYMMDDHH are valid HL7 DTM precisions;
         // missing parts default to zero.
         let dt = parse_hl7_datetime("202501191430").unwrap();
-        assert_eq!(dt.format("%Y%m%d%H%M%S").to_string(), "20250119143000");
+        assert_eq!(dt.strftime("%Y%m%d%H%M%S").to_string(), "20250119143000");
         let dt = parse_hl7_datetime("2025011914").unwrap();
-        assert_eq!(dt.format("%Y%m%d%H%M%S").to_string(), "20250119140000");
+        assert_eq!(dt.strftime("%Y%m%d%H%M%S").to_string(), "20250119140000");
         // Fractional seconds fold into nanoseconds.
-        use chrono::Timelike;
         let dt = parse_hl7_datetime("20250119143000.5").unwrap();
-        assert_eq!(dt.format("%Y%m%d%H%M%S").to_string(), "20250119143000");
-        assert_eq!(dt.nanosecond(), 500_000_000);
+        assert_eq!(dt.strftime("%Y%m%d%H%M%S").to_string(), "20250119143000");
+        assert_eq!(dt.subsec_nanosecond(), 500_000_000);
     }
 
     #[test]
@@ -3464,12 +3486,11 @@ mod tests {
     fn test_parse_hl7_time_reduced_precision() {
         // HH is a valid HL7 TM precision; minute/second default to zero.
         let t = parse_hl7_time("14").unwrap();
-        assert_eq!(t.format("%H%M%S").to_string(), "140000");
+        assert_eq!(t.strftime("%H%M%S").to_string(), "140000");
         // Fractional seconds fold into nanoseconds.
-        use chrono::Timelike;
         let t = parse_hl7_time("143000.25").unwrap();
-        assert_eq!(t.format("%H%M%S").to_string(), "143000");
-        assert_eq!(t.nanosecond(), 250_000_000);
+        assert_eq!(t.strftime("%H%M%S").to_string(), "143000");
+        assert_eq!(t.subsec_nanosecond(), 250_000_000);
     }
 
     #[test]
@@ -5054,7 +5075,7 @@ mod tests {
             let failed = match check {
                 "u32" => u32::parse_field(&segment, 1, "TEST").is_err(),
                 "bool" => bool::parse_field(&segment, 1, "TEST").is_err(),
-                "date" => NaiveDate::parse_field(&segment, 1, "TEST").is_err(),
+                "date" => Date::parse_field(&segment, 1, "TEST").is_err(),
                 _ => f64::parse_field(&segment, 1, "TEST").is_err(),
             };
             assert!(failed, "{check} must reject {value:?}");
@@ -5162,21 +5183,21 @@ mod tests {
         // Parsed sub-second fractions re-encode instead of dropping.
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "20250101120000.123").unwrap();
-        let dt = NaiveDateTime::parse_field(&segment, 1, "TEST").unwrap();
+        let dt = DateTime::parse_field(&segment, 1, "TEST").unwrap();
         let mut out = Segment::new("TEST");
         dt.set_field(&mut out, 1).unwrap();
         assert_eq!(out.get_field_value(1), Some("20250101120000.123"));
 
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "120000.456").unwrap();
-        let time = NaiveTime::parse_field(&segment, 1, "TEST").unwrap();
+        let time = Time::parse_field(&segment, 1, "TEST").unwrap();
         let mut out = Segment::new("TEST");
         time.set_field(&mut out, 1).unwrap();
         assert_eq!(out.get_field_value(1), Some("120000.456"));
 
         let mut segment = Segment::new("TEST");
         segment.set_field_value(1, "20250101120000.789").unwrap();
-        let dt = DateTime::<Utc>::parse_field(&segment, 1, "TEST").unwrap();
+        let dt = Timestamp::parse_field(&segment, 1, "TEST").unwrap();
         let mut out = Segment::new("TEST");
         dt.set_field(&mut out, 1).unwrap();
         assert_eq!(out.get_field_value(1), Some("20250101120000.789"));

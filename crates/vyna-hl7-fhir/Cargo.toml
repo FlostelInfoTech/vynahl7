@@ -24,7 +24,7 @@ serde_json.workspace = true
 serde-saphyr.workspace = true
 
 # Date/Time handling
-chrono.workspace = true
+jiff.workspace = true
 
 # Error handling
 thiserror.workspace = true

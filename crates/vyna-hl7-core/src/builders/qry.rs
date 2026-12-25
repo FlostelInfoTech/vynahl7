@@ -29,6 +29,7 @@ pub struct QryA19Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     query_id: String,
     patient_id: Option<String>,
     patient_name: Option<(String, String)>,
@@ -45,12 +46,20 @@ impl QryA19Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             query_id: generate_control_id(),
             patient_id: None,
             patient_name: None,
             quantity_limited_request: None,
             what_department_data_code: None,
         }
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -114,7 +123,7 @@ impl QryA19Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -180,6 +189,7 @@ pub struct QryQ01Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     query_id: String,
     what_subject_filter: String,
     who_subject_filter: Option<String>,
@@ -196,12 +206,26 @@ impl QryQ01Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             query_id: generate_control_id(),
             what_subject_filter: String::new(),
             who_subject_filter: None,
             quantity_limited_request: None,
             what_department_data_code: None,
         }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.control_id = Some(id.to_string());
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -261,7 +285,7 @@ impl QryQ01Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 
@@ -300,6 +324,7 @@ pub struct QryQ02Builder {
     receiving_app: String,
     receiving_facility: String,
     control_id: Option<String>,
+    processing_id: String,
     query_id: String,
     what_subject_filter: String,
     deferred_response_type: String,
@@ -317,6 +342,7 @@ impl QryQ02Builder {
             receiving_app: String::new(),
             receiving_facility: String::new(),
             control_id: None,
+            processing_id: "P".to_string(),
             query_id: generate_control_id(),
             what_subject_filter: String::new(),
             deferred_response_type: "B".to_string(), // Before the date/time specified
@@ -324,6 +350,19 @@ impl QryQ02Builder {
             quantity_limited_request: None,
             what_department_data_code: None,
         }
+    }
+
+    /// Set message control ID (auto-generated if not set)
+    pub fn control_id(mut self, id: &str) -> Self {
+        self.control_id = Some(id.to_string());
+        self
+    }
+
+    /// MSH-11 Processing ID, HL7 table 0103: `P` production (the default),
+    /// `T` training, `D` debugging.
+    pub fn processing_id(mut self, id: &str) -> Self {
+        self.processing_id = id.to_string();
+        self
     }
 
     pub fn sending_application(mut self, app: &str) -> Self {
@@ -388,7 +427,7 @@ impl QryQ02Builder {
             &self.receiving_app,
             &self.receiving_facility,
             &control_id,
-            "P",
+            &self.processing_id,
         )?;
         self.base.message.add_segment(msh);
 

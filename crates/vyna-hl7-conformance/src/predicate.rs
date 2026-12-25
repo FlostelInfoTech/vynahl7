@@ -53,6 +53,31 @@ pub enum Condition {
 }
 
 impl Condition {
+    /// The condition as seen from one occurrence of a segment (1-based).
+    ///
+    /// `OBX-2` in a rule about an OBX field is that OBX, not the first one
+    /// of the message. A path that names its occurrence keeps it.
+    pub fn in_segment(&self, segment_id: &str, occurrence: usize) -> Condition {
+        let here = |path: &String| match path.strip_prefix(segment_id) {
+            Some(rest) if rest.starts_with('-') => format!("{segment_id}({occurrence}){rest}"),
+            _ => path.clone(),
+        };
+        let inner = |c: &Condition| Box::new(c.in_segment(segment_id, occurrence));
+        match self {
+            Condition::IsValued(p) => Condition::IsValued(here(p)),
+            Condition::IsNotValued(p) => Condition::IsNotValued(here(p)),
+            Condition::Equals(p, v) => Condition::Equals(here(p), v.clone()),
+            Condition::NotEquals(p, v) => Condition::NotEquals(here(p), v.clone()),
+            Condition::GreaterThan(p, n) => Condition::GreaterThan(here(p), *n),
+            Condition::LessThan(p, n) => Condition::LessThan(here(p), *n),
+            Condition::GreaterThanOrEqual(p, n) => Condition::GreaterThanOrEqual(here(p), *n),
+            Condition::LessThanOrEqual(p, n) => Condition::LessThanOrEqual(here(p), *n),
+            Condition::And(a, b) => Condition::And(inner(a), inner(b)),
+            Condition::Or(a, b) => Condition::Or(inner(a), inner(b)),
+            Condition::Not(c) => Condition::Not(inner(c)),
+        }
+    }
+
     /// Evaluate this condition against a message
     pub fn evaluate(&self, message: &Message) -> bool {
         let terser = Terser::new(message);
@@ -433,6 +458,23 @@ impl PredicateParser {
 pub struct PredicateEvaluator;
 
 impl PredicateEvaluator {
+    /// Evaluate a predicate of a field in one occurrence of a segment
+    /// (1-based), see [`Condition::in_segment`].
+    pub fn evaluate_in_segment(
+        predicate: &crate::profile::Predicate,
+        message: &Message,
+        segment_id: &str,
+        occurrence: usize,
+    ) -> Result<crate::profile::Usage> {
+        let condition =
+            PredicateParser::parse(&predicate.condition)?.in_segment(segment_id, occurrence);
+        Ok(if condition.evaluate(message) {
+            predicate.true_usage
+        } else {
+            predicate.false_usage
+        })
+    }
+
     /// Evaluate a predicate's condition and return the appropriate usage
     ///
     /// # Examples

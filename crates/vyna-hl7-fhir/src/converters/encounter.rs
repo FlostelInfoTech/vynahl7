@@ -2,6 +2,8 @@
 //!
 //! Based on HL7 v2-to-FHIR mapping: <https://build.fhir.org/ig/HL7/v2-to-fhir/ConceptMap-segment-pv1-to-encounter.html>
 
+use super::codes;
+use super::identifiers::{authority_at, identifier_type};
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -9,8 +11,8 @@ use super::patient::{
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::encounter::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming PV1 segments to FHIR Encounter resources
 pub struct EncounterConverter;
@@ -54,27 +56,23 @@ impl EncounterConverter {
         if let Ok(Some(visit_number)) = terser.get("PV1-19")
             && !visit_number.is_empty()
         {
+            let (system, assigner) = authority_at(&terser, "PV1-19-4");
             encounter.identifier = Some(vec![Identifier {
                 use_: Some("official".to_string()),
                 type_: Some(CodeableConcept {
-                    coding: Some(vec![Coding {
-                        system: Some("http://terminology.hl7.org/CodeSystem/v2-0203".to_string()),
-                        version: None,
-                        code: Some("VN".to_string()),
-                        display: Some("Visit Number".to_string()),
-                    }]),
-                    text: Some("Visit Number".to_string()),
+                    text: Some("visit number".to_string()),
+                    ..identifier_type("VN")
                 }),
-                system: None,
+                system,
                 value: Some(visit_number.to_string()),
-                assigner: None,
+                assigner,
             }]);
-            encounter.id = Some(visit_number.to_string());
+            encounter.id = Some(super::fhir_id(visit_number));
         }
 
         // PV1-2: Patient Class -> Encounter.class
         if !patient_class.is_empty() {
-            encounter.class = Some(Self::convert_patient_class(patient_class));
+            encounter.class = Some(codes::patient_class(patient_class));
         }
 
         // PV1-4: Admission Type -> Encounter.type
@@ -110,7 +108,7 @@ impl EncounterConverter {
 
             encounter.location = Some(vec![EncounterLocation {
                 location: Reference {
-                    reference: Some(format!("Location/{}", point_of_care)),
+                    reference: Some(super::reference_to("Location", point_of_care)),
                     type_: Some("Location".to_string()),
                     identifier: None,
                     display: Some(parts.join(", ")),
@@ -134,14 +132,14 @@ impl EncounterConverter {
             if dt.is_empty() {
                 None
             } else {
-                Self::convert_datetime(dt).ok()
+                Self::convert_datetime(&super::in_message_zone(&terser, dt)).ok()
             }
         });
         let end = discharge_dt.and_then(|dt| {
             if dt.is_empty() {
                 None
             } else {
-                Self::convert_datetime(dt).ok()
+                Self::convert_datetime(&super::in_message_zone(&terser, dt)).ok()
             }
         });
         if start.is_some() || end.is_some() {
@@ -187,7 +185,7 @@ impl EncounterConverter {
             && !service.is_empty()
         {
             encounter.service_provider = Some(Reference {
-                reference: Some(format!("Organization/{}", service)),
+                reference: Some(super::reference_to("Organization", service)),
                 type_: Some("Organization".to_string()),
                 identifier: None,
                 display: Some(service.to_string()),
@@ -207,7 +205,8 @@ impl EncounterConverter {
             } else {
                 Some(CodeableConcept {
                     coding: Some(vec![Coding {
-                        system: Some("http://terminology.hl7.org/CodeSystem/v2-0023".to_string()),
+                        // Table 0023 is of the site.
+                        system: None,
                         version: None,
                         code: Some(source.to_string()),
                         display: None,
@@ -222,7 +221,8 @@ impl EncounterConverter {
             } else {
                 Some(CodeableConcept {
                     coding: Some(vec![Coding {
-                        system: Some("http://terminology.hl7.org/CodeSystem/v2-0112".to_string()),
+                        // HL7 has no code system for table 0112.
+                        system: None,
                         version: None,
                         code: Some(disp.to_string()),
                         display: None,
@@ -250,7 +250,7 @@ impl EncounterConverter {
             && !patient_id.is_empty()
         {
             encounter.subject = Some(Reference {
-                reference: Some(format!("Patient/{}", patient_id)),
+                reference: Some(super::reference_to("Patient", patient_id)),
                 type_: Some("Patient".to_string()),
                 identifier: None,
                 display: None,
@@ -265,79 +265,15 @@ impl EncounterConverter {
     /// FHIR rationale: `finished` needs evidence the encounter ended
     /// (here, a valued PV1-45 discharge date). A classified but
     /// undischarged encounter is still active, whatever the class, so
-    /// only a missing class leaves the status `unknown`.
+    /// only a missing or unknown class leaves the status `unknown`.
     fn determine_status(patient_class: &str, has_discharge: bool) -> String {
         if has_discharge {
             return "finished".to_string();
         }
         match patient_class {
-            "P" => "planned".to_string(),                 // Preadmit
-            "I" | "O" | "E" => "in-progress".to_string(), // Inpatient, Outpatient, Emergency
-            "" => "unknown".to_string(),                  // No class supplied
-            _ => "in-progress".to_string(),               // Classified but undischarged: active
-        }
-    }
-
-    /// Convert HL7 v2 patient class to FHIR encounter class
-    fn convert_patient_class(class: &str) -> Coding {
-        let (code, display, system) = match class {
-            "I" => (
-                "IMP",
-                "inpatient encounter",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ),
-            "O" => (
-                "AMB",
-                "ambulatory",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ),
-            "E" => (
-                "EMER",
-                "emergency",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ),
-            "P" => (
-                "PRENC",
-                "pre-admission",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ),
-            "R" => (
-                "AMB",
-                "ambulatory",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ), // Recurring
-            "B" => (
-                "IMP",
-                "inpatient encounter",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ), // Obstetrics
-            "C" => (
-                "AMB",
-                "ambulatory",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ), // Commercial Account
-            "N" => (
-                "IMP",
-                "inpatient encounter",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ), // Not Applicable
-            "U" => (
-                "AMB",
-                "ambulatory",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ), // Unknown
-            _ => (
-                "AMB",
-                "ambulatory",
-                "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-            ),
-        };
-
-        Coding {
-            system: Some(system.to_string()),
-            version: None,
-            code: Some(code.to_string()),
-            display: Some(display.to_string()),
+            "P" => "planned".to_string(),      // Preadmit
+            "U" | "" => "unknown".to_string(), // Unknown, or no class supplied
+            _ => "in-progress".to_string(),    // Classified but undischarged: active
         }
     }
 
@@ -399,10 +335,10 @@ impl EncounterConverter {
         }
 
         let role_display = match role_code {
-            "ATND" => "Attending",
-            "REF" => "Referrer",
-            "CON" => "Consultant",
-            _ => "Participant",
+            "ATND" => "attender",
+            "REF" => "referrer",
+            "CON" => "consultant",
+            _ => "participant",
         };
 
         Some(EncounterParticipant {
@@ -419,7 +355,7 @@ impl EncounterConverter {
             }]),
             period: None,
             individual: Some(Reference {
-                reference: id.map(|id| format!("Practitioner/{id}")),
+                reference: id.map(|id| super::reference_to("Practitioner", id)),
                 type_: Some("Practitioner".to_string()),
                 identifier: None,
                 display,
@@ -481,7 +417,7 @@ impl EncounterConverter {
         } else if bytes.len() >= 12 && bytes[..12].iter().all(|b| b.is_ascii_digit()) {
             if valid_hl7_date(&stem[0..8]) && valid_hl7_hour_min(&stem[8..12]) {
                 Ok(format!(
-                    "{}-{}-{}T{}:{}{}",
+                    "{}-{}-{}T{}:{}:00{}",
                     &stem[0..4],
                     &stem[4..6],
                     &stem[6..8],
@@ -665,7 +601,7 @@ mod tests {
     fn test_datetime_preserves_minutes_and_zone() {
         assert_eq!(
             EncounterConverter::convert_datetime("202403151000").unwrap(),
-            "2024-03-15T10:00"
+            "2024-03-15T10:00:00"
         );
         assert_eq!(
             EncounterConverter::convert_datetime("20240315100000+0500").unwrap(),

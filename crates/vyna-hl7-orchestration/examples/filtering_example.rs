@@ -114,7 +114,7 @@ fn create_production_adt() -> Message {
     msh.fields.push(Field::from_value("ReceivingFac"));
     msh.fields.push(Field::from_value("20231101120000"));
     msh.fields.push(Field::from_value(""));
-    msh.fields.push(Field::from_value("ADT^A01"));
+    msh.fields.push(Field::from_delimited("ADT^A01"));
     msh.fields.push(Field::from_value("MSG001"));
     msh.fields.push(Field::from_value("P")); // Production
     msg.segments.push(msh);
@@ -132,7 +132,7 @@ fn create_test_adt() -> Message {
     msh.fields.push(Field::from_value("ReceivingFac"));
     msh.fields.push(Field::from_value("20231101120000"));
     msh.fields.push(Field::from_value(""));
-    msh.fields.push(Field::from_value("ADT^A01"));
+    msh.fields.push(Field::from_delimited("ADT^A01"));
     msh.fields.push(Field::from_value("MSG002"));
     msh.fields.push(Field::from_value("T")); // Test
     msg.segments.push(msh);
@@ -150,7 +150,7 @@ fn create_production_oru() -> Message {
     msh.fields.push(Field::from_value("ReceivingFac"));
     msh.fields.push(Field::from_value("20231101120000"));
     msh.fields.push(Field::from_value(""));
-    msh.fields.push(Field::from_value("ORU^R01"));
+    msh.fields.push(Field::from_delimited("ORU^R01"));
     msh.fields.push(Field::from_value("MSG003"));
     msh.fields.push(Field::from_value("P")); // Production
     msg.segments.push(msh);
@@ -168,7 +168,7 @@ fn create_debug_message() -> Message {
     msh.fields.push(Field::from_value("ReceivingFac"));
     msh.fields.push(Field::from_value("20231101120000"));
     msh.fields.push(Field::from_value(""));
-    msh.fields.push(Field::from_value("ADT^A01"));
+    msh.fields.push(Field::from_delimited("ADT^A01"));
     msh.fields.push(Field::from_value("MSG004"));
     msh.fields.push(Field::from_value("D")); // Debug
     msg.segments.push(msh);

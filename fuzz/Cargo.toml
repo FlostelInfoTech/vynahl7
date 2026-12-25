@@ -10,8 +10,19 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 
-[dependencies.vyna-hl7-parser]
-path = "../crates/vyna-hl7-parser"
+serde_json = "1"
+vyna-hl7-core = { path = "../crates/vyna-hl7-core", features = ["serde"] }
+vyna-hl7-parser = { path = "../crates/vyna-hl7-parser" }
+vyna-hl7-terser = { path = "../crates/vyna-hl7-terser" }
+vyna-hl7-xml = { path = "../crates/vyna-hl7-xml" }
+vyna-hl7-fhir = { path = "../crates/vyna-hl7-fhir" }
+vyna-hl7-redact = { path = "../crates/vyna-hl7-redact" }
+vyna-hl7-validator = { path = "../crates/vyna-hl7-validator" }
+bytes = "1"
+tokio-util = { version = "0.7", features = ["codec"] }
+vyna-hl7-batch = { path = "../crates/vyna-hl7-batch" }
+vyna-hl7-mllp = { path = "../crates/vyna-hl7-mllp" }
+vyna-hl7-convert = { path = "../crates/vyna-hl7-convert" }
 
 [[bin]]
 name = "parse"
@@ -22,6 +33,36 @@ doc = false
 [[bin]]
 name = "roundtrip"
 path = "fuzz_targets/roundtrip.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "readers"
+path = "fuzz_targets/readers.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "formats"
+path = "fuzz_targets/formats.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "access"
+path = "fuzz_targets/access.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "consumers"
+path = "fuzz_targets/consumers.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "framing"
+path = "fuzz_targets/framing.rs"
 test = false
 doc = false
 

@@ -41,11 +41,11 @@ use vyna_hl7_validator::{
 /// so codegen imposes this deterministic order. `MSH` must stay first:
 /// parsers and validators reject messages that do not start with it.
 const SEGMENT_ORDER: &[&str] = &[
-    "MSH", "SFT", "EVN", "SCH", "PID", "PD1", "ROL", "NK1", "PV1", "PV2", "DB1", "TXA", "ORC",
-    "OBR", "OBX", "AL1", "DG1", "DRG", "RGS", "AIS", "AIG", "AIL", "AIP", "PR1", "PRB", "GT1",
-    "IN1", "IN2", "IN3", "ACC", "UB1", "UB2", "PDA", "RXO", "RXE", "RXR", "RXC", "RXD", "RXG",
-    "RXA", "TQ1", "RDS", "RDE", "RGV", "RRD", "RRA", "RAS", "MSA", "ERR", "QAK", "QPD", "RCP",
-    "DSC", "FHS", "BHS", "FTS", "BTS", "NTE",
+    "MSH", "SFT", "MSA", "ERR", "QAK", "QPD", "RCP", "EVN", "SCH", "RF1", "AUT", "PRD", "PID",
+    "PD1", "MRG", "ROL", "NK1", "PV1", "PV2", "DB1", "ORC", "TQ1", "TQ2", "OBR", "TXA", "RXO",
+    "RXE", "RXD", "RXG", "RXA", "RXR", "RXC", "OBX", "AL1", "DG1", "DRG", "RGS", "AIS", "AIG",
+    "AIL", "AIP", "PR1", "PRB", "GT1", "IN1", "IN2", "IN3", "ACC", "UB1", "UB2", "PDA", "DSC",
+    "FHS", "BHS", "FTS", "BTS", "NTE",
 ];
 
 /// Strict and reserved Rust keywords that a generated identifier may collide with.
@@ -998,11 +998,14 @@ mod tests {
         let mut ids = ["OBX", "ORC", "OBR", "PID"];
         ids.sort_by(|a, b| segment_rank(a).cmp(&segment_rank(b)));
         assert_eq!(ids, ["PID", "ORC", "OBR", "OBX"]);
-        // Pharmacy chain stays ordered too: ORC before RXE before RXR
-        // before TQ1, matching the pharmacy builders.
+        // The timing follows its order (RDE_O11: ORC, TQ1, RXE, RXR), and a
+        // merge names the old patient before the visit (ADT_A39).
         let mut rx = ["TQ1", "RXR", "RXE", "ORC"];
         rx.sort_by(|a, b| segment_rank(a).cmp(&segment_rank(b)));
-        assert_eq!(rx, ["ORC", "RXE", "RXR", "TQ1"]);
+        assert_eq!(rx, ["ORC", "TQ1", "RXE", "RXR"]);
+        let mut merge = ["PV1", "MRG", "PID", "MSA", "MSH"];
+        merge.sort_by(|a, b| segment_rank(a).cmp(&segment_rank(b)));
+        assert_eq!(merge, ["MSH", "MSA", "PID", "MRG", "PV1"]);
     }
 
     #[test]

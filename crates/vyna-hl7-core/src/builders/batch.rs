@@ -48,7 +48,7 @@ use crate::{
     error::Result,
     message::Message,
 };
-use chrono::{NaiveDateTime, Utc};
+use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
 
 /// Builder for creating batch messages with a fluent API
 ///
@@ -118,7 +118,7 @@ impl BatchBuilder {
     /// Set the creation date/time (BHS-7)
     ///
     /// If not set, the current time will be used when building
-    pub fn creation_datetime(mut self, datetime: NaiveDateTime) -> Self {
+    pub fn creation_datetime(mut self, datetime: DateTime) -> Self {
         self.header.creation_datetime = Some(datetime);
         self
     }
@@ -192,7 +192,7 @@ impl BatchBuilder {
     pub fn build(mut self) -> Result<Batch> {
         // Set creation datetime if not set
         if self.header.creation_datetime.is_none() {
-            self.header.creation_datetime = Some(Utc::now().naive_utc());
+            self.header.creation_datetime = Some(TimeZone::UTC.to_datetime(Timestamp::now()));
         }
 
         // Set message count in trailer
@@ -289,7 +289,7 @@ impl FileBuilder {
     /// Set the creation date/time (FHS-7)
     ///
     /// If not set, the current time will be used when building
-    pub fn creation_datetime(mut self, datetime: NaiveDateTime) -> Self {
+    pub fn creation_datetime(mut self, datetime: DateTime) -> Self {
         self.header.creation_datetime = Some(datetime);
         self
     }
@@ -357,7 +357,7 @@ impl FileBuilder {
     pub fn build(mut self) -> Result<File> {
         // Set creation datetime if not set
         if self.header.creation_datetime.is_none() {
-            self.header.creation_datetime = Some(Utc::now().naive_utc());
+            self.header.creation_datetime = Some(TimeZone::UTC.to_datetime(Timestamp::now()));
         }
 
         // Set batch count in trailer

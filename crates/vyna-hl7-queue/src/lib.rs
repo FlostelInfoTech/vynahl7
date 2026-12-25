@@ -28,7 +28,7 @@
 //! bin if that was their last delivery. One process may own a
 //! directory; sharing a directory between processes is not supported.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -271,7 +271,8 @@ fn next_id() -> String {
         .unwrap_or_default()
         .as_nanos() as u64;
     let seq = NEXT_ID_SEQ.fetch_add(1, Ordering::SeqCst);
-    format!("{nanos:x}-{:x}-{seq:x}", std::process::id())
+    // Padded: ids decide the order of messages with the same enqueue time.
+    format!("{nanos:016x}-{:x}-{seq:016x}", std::process::id())
 }
 
 #[derive(Debug, Clone)]
@@ -634,15 +635,21 @@ impl FileQueue {
     fn recover(&self, quarantine_bodyless: bool) -> Result<RecoveryReport, QueueError> {
         let mut report = RecoveryReport::default();
         let now = self.clock.now_ms();
+        self.finish_moves()?;
         // Quarantine corrupt pending/dead entries first, so one bad file can
         // never brick the queue. Dead is scanned before pending, and both
         // before inflight, so newly quarantined entries are never reported
         // twice. A valid meta without its body (crash between the two
         // writes) is unrecoverable and quarantines like a corrupt meta.
         for dir in [&self.dead, &self.pending] {
+            // Dead entries change nothing for a dequeue, which drops the
+            // report; reading them all would slow each one down.
+            if dir == &self.dead && !quarantine_bodyless {
+                continue;
+            }
             for id in list_ids(dir)? {
                 let meta = read_meta(dir, &id)?;
-                let bodyless = meta.is_some() && read_body(dir, &id)?.is_none();
+                let bodyless = meta.is_some() && !body_path(dir, &id).try_exists()?;
                 let corrupt = meta.is_none();
                 if bodyless && dir == &self.pending && !quarantine_bodyless {
                     continue;
@@ -657,7 +664,7 @@ impl FileQueue {
         }
         for id in list_ids(&self.inflight)? {
             match read_meta(&self.inflight, &id)? {
-                Some(_) if read_body(&self.inflight, &id)?.is_none() => {
+                Some(_) if !body_path(&self.inflight, &id).try_exists()? => {
                     report.skipped.push(id.clone());
                     quarantine(&self.inflight, &self.dead, &id)?;
                 }
@@ -684,6 +691,43 @@ impl FileQueue {
         report.pending = list_ids(&self.pending)?.len();
         report.dead = list_ids(&self.dead)?.len();
         Ok(report)
+    }
+
+    /// Finish moves that a crash or an I/O error stopped halfway.
+    ///
+    /// [`move_entry`] writes the new state in full before it removes the old
+    /// one, so an entry in two states is a move to finish: left alone, the
+    /// message would be delivered again after its ack. Callers must hold
+    /// [`queue_lock`].
+    fn finish_moves(&self) -> Result<(), QueueError> {
+        let inflight = list_ids(&self.inflight)?;
+        if inflight.is_empty() {
+            return Ok(());
+        }
+        let pending: HashSet<String> = list_ids(&self.pending)?.into_iter().collect();
+        for id in inflight {
+            // Nothing leaves `dead/`.
+            if meta_path(&self.dead, &id).try_exists()? {
+                remove_entry(&self.inflight, &id)?;
+                continue;
+            }
+            if !pending.contains(&id) {
+                continue;
+            }
+            let (Some(waiting), Some(leased)) = (
+                read_meta(&self.pending, &id)?,
+                read_meta(&self.inflight, &id)?,
+            ) else {
+                continue; // corrupt: `recover` quarantines it
+            };
+            // Leasing counts an attempt, giving back does not.
+            if leased.attempts > waiting.attempts {
+                remove_entry(&self.pending, &id)?;
+            } else {
+                remove_entry(&self.inflight, &id)?;
+            }
+        }
+        Ok(())
     }
 
     /// Oldest visible pending entry, if any. Metas are scanned first and
@@ -1020,6 +1064,75 @@ fn remove_entry(dir: &Path, id: &str) -> Result<(), QueueError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Copies every file of `from` into `to`, as a crash halfway a move
+    /// leaves them: written to the new state, not yet gone from the old one.
+    fn copy_state(from: &Path, to: &Path) {
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+        }
+    }
+
+    fn crash_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vyna-queue-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn crash_while_leasing_does_not_deliver_twice() {
+        let dir = crash_dir("crash-lease");
+        let saved = crash_dir("crash-lease-saved");
+        std::fs::create_dir_all(&saved).unwrap();
+        let (mut queue, _) = FileQueue::open(&dir).unwrap();
+        queue.enqueue(b"one", HashMap::new()).unwrap();
+        copy_state(&dir.join("pending"), &saved);
+        let leased = queue.dequeue().unwrap().unwrap();
+        copy_state(&saved, &dir.join("pending"));
+
+        let (mut queue, _) = FileQueue::open(&dir).unwrap();
+        assert!(queue.dequeue().unwrap().is_none(), "still leased");
+        queue.ack(&leased.id).unwrap();
+        assert!(queue.dequeue().unwrap().is_none(), "delivered and gone");
+        let stats = queue.stats().unwrap();
+        assert_eq!((stats.pending, stats.inflight, stats.dead), (0, 0, 0));
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&saved).unwrap();
+    }
+
+    #[test]
+    fn crash_while_giving_back_keeps_one_message() {
+        let dir = crash_dir("crash-nack");
+        let saved = crash_dir("crash-nack-saved");
+        std::fs::create_dir_all(&saved).unwrap();
+        let clock = Arc::new(ManualClock::new(1_000));
+        let open = || FileQueue::open_with_policy_and_clock(&dir, test_policy(), clock.clone());
+        let (mut queue, _) = open().unwrap();
+        queue.enqueue(b"one", HashMap::new()).unwrap();
+        for attempt in 1..=3 {
+            let leased = queue.dequeue().unwrap().unwrap();
+            assert_eq!(leased.attempts, attempt);
+            copy_state(&dir.join("inflight"), &saved);
+            queue.nack(&leased.id, Some("no")).unwrap();
+            copy_state(&saved, &dir.join("inflight"));
+            queue = open().unwrap().0;
+            let stats = queue.stats().unwrap();
+            assert_eq!(stats.pending + stats.inflight + stats.dead, 1, "{stats:?}");
+            assert_eq!(stats.dead, usize::from(attempt == 3));
+            clock.advance(Duration::from_secs(60));
+        }
+        assert!(queue.dequeue().unwrap().is_none(), "dead stays dead");
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&saved).unwrap();
+    }
+
+    #[test]
+    fn ids_sort_in_the_order_they_were_made() {
+        let ids: Vec<String> = (0..300).map(|_| next_id()).collect();
+        let tail = |id: &String| id.split_once('-').unwrap().1.to_string();
+        assert!(ids.windows(2).all(|w| tail(&w[0]) < tail(&w[1])));
+    }
 
     fn test_policy() -> RetryPolicy {
         RetryPolicy {

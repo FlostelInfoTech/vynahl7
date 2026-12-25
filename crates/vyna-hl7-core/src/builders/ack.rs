@@ -79,7 +79,8 @@ use crate::{
     segment::Segment,
     types::format_timestamp,
 };
-use chrono::Utc;
+
+use super::components_field;
 
 /// Acknowledgment codes for Original Mode
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,19 +184,19 @@ pub struct AckBuilder {
     /// Original message control ID (for MSA-2)
     original_control_id: String,
     /// Original sending application (becomes receiving app in ACK)
-    original_sending_app: String,
+    original_sending_app: Field,
     /// Original sending facility (becomes receiving facility in ACK)
-    original_sending_facility: String,
+    original_sending_facility: Field,
     /// Original receiving application (becomes sending app in ACK)
-    original_receiving_app: String,
+    original_receiving_app: Field,
     /// Original receiving facility (becomes sending facility in ACK)
-    original_receiving_facility: String,
+    original_receiving_facility: Field,
     /// Acknowledgment code
     ack_code: AckCode,
     /// Text message for MSA-3
     text_message: Option<String>,
     /// Error code for MSA-6
-    error_code: Option<String>,
+    error_code: Option<Field>,
     /// Errors for ERR segment
     errors: Vec<ErrorInfo>,
     /// Sending application override
@@ -210,6 +211,17 @@ pub struct AckBuilder {
     charset: Option<CharacterSet>,
     /// Trigger event echoed in MSH-9-2 (e.g. `A01` for `ACK^A01`)
     trigger_event: Option<String>,
+}
+
+/// A code with its text; delimiters in the text are part of it.
+fn coded_field(parts: &[&str]) -> Field {
+    let mut rep = Repetition::new();
+    for part in parts {
+        rep.add_component(Component::from_value(*part));
+    }
+    let mut field = Field::new();
+    field.add_repetition(rep);
+    field
 }
 
 impl AckBuilder {
@@ -252,18 +264,22 @@ impl AckBuilder {
         // Extract values from MSH, with defaults
         let version = message.get_version().unwrap_or(Version::V2_5);
         let original_control_id = message.get_control_id().unwrap_or("").to_string();
-        let original_sending_app = message.get_sending_application().unwrap_or("").to_string();
-        let original_sending_facility = message.get_sending_facility().unwrap_or("").to_string();
-        let original_receiving_app = message
-            .get_receiving_application()
-            .unwrap_or("")
-            .to_string();
-        let original_receiving_facility =
-            message.get_receiving_facility().unwrap_or("").to_string();
+        // The whole field: a partner that routes on the OID of an
+        // application (`LAB^1.2.3^ISO`) needs all of it back.
+        let header = |index: usize| {
+            msh.and_then(|m| m.get_field(index))
+                .cloned()
+                .unwrap_or_else(|| Field::from_value(""))
+        };
+        let original_sending_app = header(3);
+        let original_sending_facility = header(4);
+        let original_receiving_app = header(5);
+        let original_receiving_facility = header(6);
 
-        // Get processing ID from MSH-11
+        // Processing ID: the mode of the message, production without one
         let processing_id = msh
             .and_then(|m| m.get_field_value(11))
+            .filter(|id| !id.is_empty())
             .unwrap_or("P")
             .to_string();
 
@@ -313,10 +329,10 @@ impl AckBuilder {
         Self {
             version,
             original_control_id: original_control_id.to_string(),
-            original_sending_app: original_sending_app.to_string(),
-            original_sending_facility: original_sending_facility.to_string(),
-            original_receiving_app: String::new(),
-            original_receiving_facility: String::new(),
+            original_sending_app: components_field(original_sending_app),
+            original_sending_facility: components_field(original_sending_facility),
+            original_receiving_app: Field::from_value(""),
+            original_receiving_facility: Field::from_value(""),
             ack_code: AckCode::Accept,
             text_message: None,
             error_code: None,
@@ -411,7 +427,7 @@ impl AckBuilder {
     /// - "206" - Application record locked
     /// - "207" - Application internal error
     pub fn error_code(mut self, code: &str, description: &str) -> Self {
-        self.error_code = Some(format!("{}^{}", code, description));
+        self.error_code = Some(coded_field(&[code, description]));
         self
     }
 
@@ -518,27 +534,26 @@ impl AckBuilder {
         msh.add_field(Field::from_value(delims.encoding_characters()));
 
         // MSH-3: Sending Application (was receiving app in original)
-        let sending_app = self
-            .sending_app_override
-            .as_deref()
-            .unwrap_or(&self.original_receiving_app);
-        msh.add_field(Field::from_value(sending_app));
+        msh.add_field(match &self.sending_app_override {
+            Some(own) => components_field(own),
+            None => self.original_receiving_app.clone(),
+        });
 
         // MSH-4: Sending Facility (was receiving facility in original)
-        let sending_facility = self
-            .sending_facility_override
-            .as_deref()
-            .unwrap_or(&self.original_receiving_facility);
-        msh.add_field(Field::from_value(sending_facility));
+        msh.add_field(match &self.sending_facility_override {
+            Some(own) => components_field(own),
+            None => self.original_receiving_facility.clone(),
+        });
 
         // MSH-5: Receiving Application (was sending app in original)
-        msh.add_field(Field::from_value(&self.original_sending_app));
+        msh.add_field(self.original_sending_app.clone());
 
         // MSH-6: Receiving Facility (was sending facility in original)
-        msh.add_field(Field::from_value(&self.original_sending_facility));
+        msh.add_field(self.original_sending_facility.clone());
 
         // MSH-7: Date/Time of Message
-        let timestamp = format_timestamp(&Utc::now().naive_utc());
+        let timestamp =
+            format_timestamp(&jiff::tz::TimeZone::UTC.to_datetime(jiff::Timestamp::now()));
         msh.add_field(Field::from_value(&timestamp));
 
         // MSH-8: Security (empty)
@@ -605,7 +620,7 @@ impl AckBuilder {
 
         // MSA-6: Error Condition (optional)
         if let Some(ref error_code) = self.error_code {
-            msa.add_field(Field::from_delimited(error_code));
+            msa.add_field(error_code.clone());
         }
 
         Ok(msa)
@@ -634,11 +649,11 @@ impl AckBuilder {
         err.add_field(Field::from_delimited(&error_location));
 
         // ERR-3: HL7 Error Code
-        let error_code_field = format!(
-            "{}^{}^HL70357",
-            error.error_code, error.error_code_description
-        );
-        err.add_field(Field::from_delimited(&error_code_field));
+        err.add_field(coded_field(&[
+            &error.error_code,
+            &error.error_code_description,
+            "HL70357",
+        ]));
 
         // ERR-4: Severity
         err.add_field(Field::from_value(error.severity.as_str()));
@@ -782,6 +797,32 @@ impl AckBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_applications_come_back_and_texts_stay_whole() {
+        let mut message = Message::new();
+        let mut msh = Segment::new_header("MSH");
+        for value in ["LAB^1.2.3^ISO", "R&D", "^4.5.6^ISO", "FAC"] {
+            msh.add_field(components_field(value));
+        }
+        msh.set_field_value(10, "7").unwrap();
+        msh.set_field_value(11, "").unwrap();
+        message.add_segment(msh);
+        let text = AckBuilder::for_message(&message)
+            .error("no")
+            .error_code("207", "A & B ^ C")
+            .add_error("PID", Some(3), "101", "id & name", ErrorSeverity::Error)
+            .build()
+            .unwrap()
+            .encode();
+        assert!(
+            text.starts_with("MSH|^~\\&|^4.5.6^ISO|FAC|LAB^1.2.3^ISO|R\\T\\D|"),
+            "{text}"
+        );
+        assert!(text.contains("|P|2.5"), "{text}");
+        assert!(text.contains("207^A \\T\\ B \\S\\ C"), "{text}");
+        assert!(text.contains("101^id \\T\\ name^HL70357"), "{text}");
+    }
     fn create_test_message() -> Message {
         let mut msg = Message::new();
         let mut msh = Segment::new("MSH");

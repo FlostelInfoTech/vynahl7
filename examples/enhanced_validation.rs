@@ -47,7 +47,7 @@ fn create_valid_adt_message() -> Message {
     msh.add_field(Field::from_value("RecFac"));
     msh.add_field(Field::from_value("20240315143000")); // Valid timestamp
     msh.add_field(Field::from_value(""));
-    msh.add_field(Field::from_value("ADT^A01")); // Valid message type
+    msh.add_field(Field::from_delimited("ADT^A01")); // Valid message type
     msh.add_field(Field::from_value("MSG12345"));
     msh.add_field(Field::from_value("P")); // Valid processing type
     msh.add_field(Field::from_value("2.5"));
@@ -65,7 +65,7 @@ fn create_valid_adt_message() -> Message {
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("12345"));
     pid.add_field(Field::from_value(""));
-    pid.add_field(Field::from_value("DOE^JOHN"));
+    pid.add_field(Field::from_delimited("DOE^JOHN"));
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("19800101")); // Valid date
     pid.add_field(Field::from_value("M"));
@@ -92,7 +92,7 @@ fn create_message_with_invalid_date() -> Message {
     msh.add_field(Field::from_value("RecFac"));
     msh.add_field(Field::from_value("20240315143000"));
     msh.add_field(Field::from_value(""));
-    msh.add_field(Field::from_value("ADT^A01"));
+    msh.add_field(Field::from_delimited("ADT^A01"));
     msh.add_field(Field::from_value("MSG12345"));
     msh.add_field(Field::from_value("P"));
     msh.add_field(Field::from_value("2.5"));
@@ -108,7 +108,7 @@ fn create_message_with_invalid_date() -> Message {
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("12345"));
     pid.add_field(Field::from_value(""));
-    pid.add_field(Field::from_value("DOE^JOHN"));
+    pid.add_field(Field::from_delimited("DOE^JOHN"));
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("19801301")); // Invalid date (month 13)
     pid.add_field(Field::from_value("M"));
@@ -134,7 +134,7 @@ fn create_message_with_invalid_numeric() -> Message {
     msh.add_field(Field::from_value("RecFac"));
     msh.add_field(Field::from_value("20240315143000"));
     msh.add_field(Field::from_value(""));
-    msh.add_field(Field::from_value("ADT^A01"));
+    msh.add_field(Field::from_delimited("ADT^A01"));
     msh.add_field(Field::from_value("MSG12345"));
     msh.add_field(Field::from_value("P"));
     msh.add_field(Field::from_value("2.5"));
@@ -150,7 +150,7 @@ fn create_message_with_invalid_numeric() -> Message {
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("12345"));
     pid.add_field(Field::from_value(""));
-    pid.add_field(Field::from_value("DOE^JOHN"));
+    pid.add_field(Field::from_delimited("DOE^JOHN"));
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("19800101"));
     pid.add_field(Field::from_value("M"));
@@ -176,7 +176,7 @@ fn create_message_with_invalid_msg_type() -> Message {
     msh.add_field(Field::from_value("RecFac"));
     msh.add_field(Field::from_value("20240315143000"));
     msh.add_field(Field::from_value(""));
-    msh.add_field(Field::from_value("adt^A01")); // Invalid - should be uppercase
+    msh.add_field(Field::from_delimited("adt^A01")); // Invalid - should be uppercase
     msh.add_field(Field::from_value("MSG12345"));
     msh.add_field(Field::from_value("P"));
     msh.add_field(Field::from_value("2.5"));
@@ -192,7 +192,7 @@ fn create_message_with_invalid_msg_type() -> Message {
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("12345"));
     pid.add_field(Field::from_value(""));
-    pid.add_field(Field::from_value("DOE^JOHN"));
+    pid.add_field(Field::from_delimited("DOE^JOHN"));
     pid.add_field(Field::from_value(""));
     pid.add_field(Field::from_value("19800101"));
     pid.add_field(Field::from_value("M"));

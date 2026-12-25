@@ -33,8 +33,19 @@ use crate::{
     segment::Segment,
     types::format_timestamp,
 };
-use chrono::{Local, Utc};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+/// A field whose components are separated by `^`, as in `LAB^1.2.3^ISO`.
+/// Every other character is part of the text, like the `&` of `R&D`.
+pub(crate) fn components_field(value: &str) -> Field {
+    let mut rep = Repetition::new();
+    for part in value.split('^') {
+        rep.add_component(Component::from_value(part));
+    }
+    let mut field = Field::new();
+    field.add_repetition(rep);
+    field
+}
 
 /// Base message builder with common functionality
 pub struct MessageBuilder {
@@ -127,9 +138,9 @@ impl MessageBuilder {
     /// one message never mixes the two.
     pub(crate) fn now_timestamp(&self) -> String {
         if self.utc_timestamps {
-            format_timestamp(&Utc::now().naive_utc())
+            format_timestamp(&jiff::tz::TimeZone::UTC.to_datetime(jiff::Timestamp::now()))
         } else {
-            format_timestamp(&Local::now().naive_local())
+            format_timestamp(&jiff::ZonedDateTime::now().datetime())
         }
     }
 
@@ -147,16 +158,16 @@ impl MessageBuilder {
         let mut msh = Segment::new_header("MSH");
 
         // MSH-3: Sending Application
-        msh.add_field(Field::from_value(sending_app));
+        msh.add_field(components_field(sending_app));
 
         // MSH-4: Sending Facility
-        msh.add_field(Field::from_value(sending_facility));
+        msh.add_field(components_field(sending_facility));
 
         // MSH-5: Receiving Application
-        msh.add_field(Field::from_value(receiving_app));
+        msh.add_field(components_field(receiving_app));
 
         // MSH-6: Receiving Facility
-        msh.add_field(Field::from_value(receiving_facility));
+        msh.add_field(components_field(receiving_facility));
 
         // MSH-7: Date/Time of Message. UTC, matching every other
         // timestamp in the message; local only via `with_local_timestamps`.
@@ -249,6 +260,14 @@ impl MessageBuilder {
 /// Process-wide sequence mixed into generated control IDs.
 static CONTROL_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// The value of a field a message cannot do without, where a guess would
+/// be a statement the sender never made.
+pub(crate) fn required<'a>(value: Option<&'a str>, field: &str) -> Result<&'a str> {
+    value
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| crate::Error::MissingRequiredField(field.to_string()))
+}
+
 /// A person's name (`XPN`) from its two parts. They are text: a `^`, `&` or
 /// `~` in a name is escaped, not read as structure.
 pub(crate) fn name_field(family: &str, given: &str) -> Field {
@@ -287,6 +306,64 @@ pub fn generate_control_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ids(message: crate::Message) -> Vec<String> {
+        message.segments.iter().map(|s| s.id.clone()).collect()
+    }
+
+    #[test]
+    fn segments_follow_the_order_of_the_standard() {
+        let v = Version::V2_5;
+        let merge = adt::AdtBuilder::a40(v)
+            .patient_class("I")
+            .add_prior_patient_id("1^^^X^MR")
+            .build()
+            .unwrap();
+        assert!(merge.encode().contains("MRG|1^^^X^MR"));
+        assert_eq!(ids(merge), ["MSH", "EVN", "PID", "MRG", "PV1"]);
+
+        let siu = siu::SiuS12Builder::new(v).patient_id("1").build().unwrap();
+        assert_eq!(ids(siu), ["MSH", "SCH", "PID", "RGS"]);
+
+        let siu = rich::siu::RichSiuS12Builder::new(v)
+            .add_resource(rich::siu::AppointmentResource {
+                location: Some("ROOM^1".into()),
+                ..Default::default()
+            })
+            .build()
+            .unwrap();
+        assert!(siu.encode().contains("|ROOM^1"));
+        assert_eq!(ids(siu), ["MSH", "SCH", "PID", "RGS", "AIL", "AIP"]);
+
+        let provider = rich::referral::ReferralProvider::default();
+        let referral = rich::referral::RichRefI12Builder::new(v)
+            .referring_provider(provider)
+            .build()
+            .unwrap();
+        assert_eq!(ids(referral), ["MSH", "RF1", "PRD", "PID"]);
+    }
+
+    #[test]
+    fn absent_data_leaves_no_segment() {
+        let v = Version::V2_5;
+        let bar = rich::billing::RichBarP01Builder::new(v).build().unwrap();
+        assert!(!ids(bar).contains(&"DG1".to_string()));
+        let vxu = rich::pharmacy::RichVxuV04Builder::new(v).build().unwrap();
+        assert_eq!(ids(vxu), ["MSH", "PID", "ORC", "RXA"]);
+    }
+
+    #[test]
+    fn composite_identifiers_keep_their_components() {
+        let message = adt::AdtBuilder::a01(Version::V2_5)
+            .sending_application("LAB^1.2.3^ISO")
+            .sending_facility("R&D")
+            .patient_id("7^^^MRN&1.2&ISO^MR")
+            .build()
+            .unwrap();
+        let text = message.encode();
+        assert!(text.contains("|LAB^1.2.3^ISO|R\\T\\D|"), "{text}");
+        assert!(text.contains("|7^^^MRN&1.2&ISO^MR|"), "{text}");
+    }
 
     #[test]
     fn test_create_msh_with_character_set() {

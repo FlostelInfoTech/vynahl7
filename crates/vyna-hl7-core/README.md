@@ -32,7 +32,7 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-vyna-hl7-core = "0.9"
+vyna-hl7-core = "0.13"
 ```
 
 ## Basic Usage
@@ -61,20 +61,21 @@ println!("{}", encoded);
 ### Using Message Builders
 
 ```rust
-use vyna_hl7_core::builders::adt::AdtA01Builder;
+use vyna_hl7_core::Version;
+use vyna_hl7_core::builders::adt::AdtBuilder;
 
 // Build an ADT^A01 message using fluent API
-let msg = AdtA01Builder::new()
-    .msh_sending_application("MY_APP")
-    .msh_sending_facility("MY_FACILITY")
-    .msh_message_control_id("MSG001")
-    .pid_patient_id("12345", "MR", "HOSPITAL")
-    .pid_patient_name("Doe", "John", "M")
-    .pid_date_of_birth("19800115")
-    .pid_sex("M")
-    .pv1_patient_class("I")  // Inpatient
-    .pv1_assigned_location("ICU^Room 5^Bed 1")
-    .build();
+let msg = AdtBuilder::a01(Version::V2_5)
+    .sending_application("MY_APP")
+    .sending_facility("MY_FACILITY")
+    .control_id("MSG001")
+    .patient_id("12345^^^HOSPITAL^MR")
+    .patient_name("Doe", "John")
+    .date_of_birth("19800115")
+    .sex("M")
+    .patient_class("I")  // Inpatient
+    .assigned_location("ICU^Room 5^Bed 1")
+    .build()?;
 
 println!("{}", msg.encode());
 ```
@@ -129,19 +130,19 @@ use vyna_hl7_core::builders::batch::{BatchBuilder, FileBuilder};
 
 // Create a batch of messages
 let batch = BatchBuilder::new()
-    .sender_application("LAB_SYSTEM")
-    .receiver_application("EMR")
+    .sending_application("LAB_SYSTEM")
+    .receiving_application("EMR")
     .add_message(msg1)
     .add_message(msg2)
-    .build();
+    .build()?;
 
 // Create a file containing multiple batches
 let file = FileBuilder::new()
-    .sender_application("HOSPITAL_A")
-    .receiver_application("HOSPITAL_B")
+    .sending_application("HOSPITAL_A")
+    .receiving_application("HOSPITAL_B")
     .add_batch(batch1)
     .add_batch(batch2)
-    .build();
+    .build()?;
 ```
 
 ## Complex Field Builders
@@ -161,7 +162,7 @@ let name = XpnBuilder::new()
 
 // Build address (XAD)
 let address = XadBuilder::new()
-    .street("123 Main St")
+    .street_address("123 Main St")
     .city("Springfield")
     .state("IL")
     .postal_code("62701")
@@ -242,15 +243,16 @@ let decoded = Encoding::decode("Value with \\F\\ separator", &delimiters).unwrap
 use vyna_hl7_core::batch::{Batch, BatchHeader, BatchTrailer};
 
 let batch = Batch {
-    header: BatchHeader::new()
-        .with_sender_application("APP")
-        .with_receiver_application("EMR")
-        .build(),
+    header: BatchHeader {
+        sending_application: Some("APP".to_string()),
+        receiving_application: Some("EMR".to_string()),
+        ..BatchHeader::new()
+    },
     messages: vec![msg1, msg2],
-    trailer: BatchTrailer::new(2),  // 2 messages
+    trailer: BatchTrailer::with_count(2),  // 2 messages
 };
 
-let encoded = batch.encode("\r");  // Use \r for transmission
+let encoded = batch.encode();  // Segments end in \r
 ```
 
 ### File Messages
@@ -258,19 +260,22 @@ let encoded = batch.encode("\r");  // Use \r for transmission
 use vyna_hl7_core::batch::{File, FileHeader, FileTrailer};
 
 let file = File {
-    header: FileHeader::new()
-        .with_sender_application("SYSTEM_A")
-        .with_receiver_application("SYSTEM_B")
-        .build(),
+    header: FileHeader {
+        sending_application: Some("SYSTEM_A".to_string()),
+        receiving_application: Some("SYSTEM_B".to_string()),
+        ..FileHeader::new()
+    },
     batches: vec![batch1, batch2],
-    trailer: FileTrailer::new(2),  // 2 batches
+    trailer: FileTrailer::with_count(2),  // 2 batches
 };
 
-let encoded = file.encode("\r");
+let encoded = file.encode();
 ```
 
 ## Supported HL7 Versions
 
+- HL7 v2.1
+- HL7 v2.2
 - HL7 v2.3
 - HL7 v2.3.1
 - HL7 v2.4

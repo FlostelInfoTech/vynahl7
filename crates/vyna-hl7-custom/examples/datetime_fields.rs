@@ -1,14 +1,18 @@
 //! Example demonstrating DateTime field types in custom Z-segments
 //!
-//! This example shows how to use chrono date/time types:
-//! - NaiveDateTime (timestamp without timezone)
-//! - NaiveDate (date only)
-//! - NaiveTime (time only)
-//! - DateTime<Utc> (timezone-aware timestamp)
+//! This example shows how to use jiff date/time types:
+//! - DateTime (timestamp without timezone)
+//! - Date (date only)
+//! - Time (time only)
+//! - Timestamp (timezone-aware timestamp)
 //!
 //! Run with: cargo run --example datetime_fields
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
+use jiff::{
+    Timestamp, ToSpan,
+    civil::{Date, DateTime, Time, date, time},
+    tz::TimeZone,
+};
 use vyna_hl7_core::Delimiters;
 use vyna_hl7_custom::{CustomSegment, MessageExt, z_segment};
 use vyna_hl7_parser::parse_message;
@@ -19,13 +23,13 @@ z_segment! {
     id = "ZDT",
     fields = {
         1 => patient_id: String,
-        2 => admission_datetime: NaiveDateTime,        // Full timestamp
-        3 => birth_date: NaiveDate,                    // Date only
-        4 => appointment_time: NaiveTime,              // Time only
-        5 => last_updated_utc: DateTime<Utc>,          // UTC timestamp
-        6 => discharge_datetime: Option<NaiveDateTime>, // Optional timestamp
-        7 => followup_date: Option<NaiveDate>,         // Optional date
-        8 => surgery_time: Option<NaiveTime>,          // Optional time
+        2 => admission_datetime: DateTime,        // Full timestamp
+        3 => birth_date: Date,                    // Date only
+        4 => appointment_time: Time,              // Time only
+        5 => last_updated_utc: Timestamp,          // UTC timestamp
+        6 => discharge_datetime: Option<DateTime>, // Optional timestamp
+        7 => followup_date: Option<Date>,         // Optional date
+        8 => surgery_time: Option<Time>,          // Optional time
     }
 }
 
@@ -36,14 +40,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("1. Creating ZDT segment with date/time fields:");
     println!("   ------------------------------------------");
 
-    let admission = NaiveDate::from_ymd_opt(2025, 1, 19)
-        .unwrap()
-        .and_hms_opt(14, 30, 0)
-        .unwrap();
+    let admission = date(2025, 1, 19).at(14, 30, 0, 0);
 
-    let birth_date = NaiveDate::from_ymd_opt(1980, 6, 15).unwrap();
-    let appt_time = NaiveTime::from_hms_opt(10, 30, 0).unwrap();
-    let last_updated = Utc.with_ymd_and_hms(2025, 1, 19, 14, 30, 0).unwrap();
+    let birth_date = date(1980, 6, 15);
+    let appt_time = time(10, 30, 0, 0);
+    let last_updated = TimeZone::UTC
+        .to_timestamp(date(2025, 1, 19).at(14, 30, 0, 0))
+        .unwrap();
 
     let zdt = ZDT::builder()
         .patient_id("PAT-12345")
@@ -52,42 +55,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .appointment_time(appt_time)
         .last_updated_utc(last_updated)
         // Optional fields can be omitted or set
-        .discharge_datetime(
-            NaiveDate::from_ymd_opt(2025, 1, 22)
-                .unwrap()
-                .and_hms_opt(11, 0, 0)
-                .unwrap(),
-        )
-        .followup_date(NaiveDate::from_ymd_opt(2025, 2, 1).unwrap())
-        .surgery_time(NaiveTime::from_hms_opt(8, 0, 0).unwrap())
+        .discharge_datetime(date(2025, 1, 22).at(11, 0, 0, 0))
+        .followup_date(date(2025, 2, 1))
+        .surgery_time(time(8, 0, 0, 0))
         .build()?;
 
     println!("   Patient ID: {}", zdt.patient_id);
     println!(
         "   Admission: {}",
-        zdt.admission_datetime.format("%Y-%m-%d %H:%M:%S")
+        zdt.admission_datetime.strftime("%Y-%m-%d %H:%M:%S")
     );
-    println!("   Birth Date: {}", zdt.birth_date.format("%Y-%m-%d"));
+    println!("   Birth Date: {}", zdt.birth_date.strftime("%Y-%m-%d"));
     println!(
         "   Appointment Time: {}",
-        zdt.appointment_time.format("%H:%M:%S")
+        zdt.appointment_time.strftime("%H:%M:%S")
     );
     println!(
         "   Last Updated (UTC): {}",
-        zdt.last_updated_utc.format("%Y-%m-%d %H:%M:%S %Z")
+        zdt.last_updated_utc.strftime("%Y-%m-%d %H:%M:%S %Z")
     );
     println!(
         "   Discharge: {:?}",
         zdt.discharge_datetime
-            .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+            .map(|dt| dt.strftime("%Y-%m-%d %H:%M:%S").to_string())
     );
     println!(
         "   Follow-up: {:?}",
-        zdt.followup_date.map(|d| d.format("%Y-%m-%d").to_string())
+        zdt.followup_date
+            .map(|d| d.strftime("%Y-%m-%d").to_string())
     );
     println!(
         "   Surgery Time: {:?}",
-        zdt.surgery_time.map(|t| t.format("%H:%M:%S").to_string())
+        zdt.surgery_time.map(|t| t.strftime("%H:%M:%S").to_string())
     );
 
     // Example 2: HL7 encoding of date/time fields
@@ -122,21 +121,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("   - Patient: {}", parsed_zdt.patient_id);
         println!(
             "   - Admission: {}",
-            parsed_zdt.admission_datetime.format("%Y-%m-%d %H:%M:%S")
+            parsed_zdt.admission_datetime.strftime("%Y-%m-%d %H:%M:%S")
         );
         println!(
             "   - Birth Date: {}",
-            parsed_zdt.birth_date.format("%B %d, %Y")
+            parsed_zdt.birth_date.strftime("%B %d, %Y")
         );
         println!(
             "   - Appointment: {}",
-            parsed_zdt.appointment_time.format("%I:%M %p")
+            parsed_zdt.appointment_time.strftime("%I:%M %p")
         );
         println!(
             "   - Discharge: {}",
             parsed_zdt
                 .discharge_datetime
-                .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+                .map(|dt| dt.strftime("%Y-%m-%d %H:%M:%S").to_string())
                 .unwrap_or("Not set".to_string())
         );
     }
@@ -165,7 +164,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "   '{}' - {} → {}",
                 value,
                 desc,
-                seg.birth_date.format("%Y-%m-%d")
+                seg.birth_date.strftime("%Y-%m-%d")
             );
         }
     }
@@ -193,7 +192,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "   '{}' - {} → {}",
                 value,
                 desc,
-                seg.appointment_time.format("%H:%M:%S")
+                seg.appointment_time.strftime("%H:%M:%S")
             );
         }
     }
@@ -204,15 +203,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let minimal_zdt = ZDT::builder()
         .patient_id("PAT-99999")
-        .admission_datetime(
-            NaiveDate::from_ymd_opt(2025, 1, 20)
-                .unwrap()
-                .and_hms_opt(9, 0, 0)
-                .unwrap(),
-        )
-        .birth_date(NaiveDate::from_ymd_opt(1975, 3, 10).unwrap())
-        .appointment_time(NaiveTime::from_hms_opt(14, 0, 0).unwrap())
-        .last_updated_utc(Utc::now())
+        .admission_datetime(date(2025, 1, 20).at(9, 0, 0, 0))
+        .birth_date(date(1975, 3, 10))
+        .appointment_time(time(14, 0, 0, 0))
+        .last_updated_utc(Timestamp::now())
         // Optional fields omitted
         .build()?;
 
@@ -220,7 +214,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("   - Patient ID: {}", minimal_zdt.patient_id);
     println!(
         "   - Admission: {}",
-        minimal_zdt.admission_datetime.format("%Y-%m-%d %H:%M:%S")
+        minimal_zdt.admission_datetime.strftime("%Y-%m-%d %H:%M:%S")
     );
     println!("   - Discharge: {:?}", minimal_zdt.discharge_datetime);
     println!("   - Follow-up: {:?}", minimal_zdt.followup_date);
@@ -244,17 +238,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(original) = msg.get_custom_segment::<ZDT>()? {
         println!(
             "   {}",
-            original.admission_datetime.format("%Y-%m-%d %H:%M:%S")
+            original.admission_datetime.strftime("%Y-%m-%d %H:%M:%S")
         );
     }
 
     // Modify the segment - add 3 days to admission for discharge
     let mut modified_zdt = msg.get_custom_segment::<ZDT>()?.unwrap();
-    let discharge = modified_zdt.admission_datetime + chrono::Duration::days(3);
+    let discharge = modified_zdt.admission_datetime + 3.days();
     modified_zdt.discharge_datetime = Some(discharge);
 
     // Set follow-up 2 weeks after discharge
-    modified_zdt.followup_date = Some(discharge.date() + chrono::Duration::weeks(2));
+    modified_zdt.followup_date = Some(discharge.date() + 2.weeks());
 
     msg.set_custom_segment(modified_zdt)?;
 
@@ -262,20 +256,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(updated) = msg.get_custom_segment::<ZDT>()? {
         println!(
             "   - Admission: {}",
-            updated.admission_datetime.format("%Y-%m-%d %H:%M:%S")
+            updated.admission_datetime.strftime("%Y-%m-%d %H:%M:%S")
         );
         println!(
             "   - Discharge: {}",
             updated
                 .discharge_datetime
-                .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+                .map(|dt| dt.strftime("%Y-%m-%d %H:%M:%S").to_string())
                 .unwrap_or("Not set".to_string())
         );
         println!(
             "   - Follow-up: {}",
             updated
                 .followup_date
-                .map(|d| d.format("%Y-%m-%d").to_string())
+                .map(|d| d.strftime("%Y-%m-%d").to_string())
                 .unwrap_or("Not set".to_string())
         );
     }
@@ -284,14 +278,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("\n8. UTC timestamps for distributed systems:");
     println!("   ------------------------------------------");
 
-    let utc_now = Utc::now();
+    let utc_now = Timestamp::now();
     println!(
         "   Current UTC time: {}",
-        utc_now.format("%Y-%m-%d %H:%M:%S %Z")
+        utc_now.strftime("%Y-%m-%d %H:%M:%S %Z")
     );
-    println!("   HL7 format: {}", utc_now.format("%Y%m%d%H%M%S"));
+    println!("   HL7 format: {}", utc_now.strftime("%Y%m%d%H%M%S"));
 
-    println!("\n   Benefits of DateTime<Utc>:");
+    println!("\n   Benefits of Timestamp:");
     println!("   - Consistent across timezones");
     println!("   - No ambiguity during DST transitions");
     println!("   - Ideal for logging and audit trails");

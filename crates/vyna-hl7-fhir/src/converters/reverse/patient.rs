@@ -3,9 +3,12 @@
 //! Converts FHIR Patient resources back to HL7 v2.x PID segments.
 
 use super::split_trailing_zone;
+use crate::converters::codes;
+use crate::converters::identifiers::set_hd;
 use crate::error::ConversionResult;
 use crate::resources::common::*;
 use crate::resources::patient::Patient;
+use vyna_hl7_core::field::{Component, Field, Repetition};
 use vyna_hl7_core::segment::Segment;
 
 /// Reverse converter for transforming FHIR Patient resources to PID segments
@@ -63,9 +66,21 @@ impl PatientReverseConverter {
         if let Some(ref marital_status) = patient.marital_status
             && let Some(ref coding) = marital_status.coding
             && let Some(first_coding) = coding.first()
-            && let Some(ref code) = first_coding.code
+            && let Some(code) = codes::marital_status_code(first_coding)
         {
             let _ = pid.set_field_value(16, code);
+        } else if let Some(text) = patient
+            .marital_status
+            .as_ref()
+            .and_then(|m| m.text.as_ref())
+        {
+            // A text without a code is component 2 (`^Married`).
+            let mut rep = Repetition::new();
+            rep.add_component(Component::from_value(""));
+            rep.add_component(Component::from_value(text));
+            let mut field = Field::new();
+            field.add_repetition(rep);
+            let _ = pid.set_field(16, field);
         }
 
         // Multiple birth - PID-24
@@ -100,14 +115,8 @@ impl PatientReverseConverter {
                 let _ = pid.set_component(3, rep, 0, value);
             }
 
-            // Assigning authority as component 4 (0-indexed: 3).
-            // Only urn:oid: systems round-trip cleanly: anything
-            // else is kept verbatim and gains the prefix back.
-            if let Some(ref system) = identifier.system {
-                // Strip urn:oid: prefix if present
-                let authority = system.strip_prefix("urn:oid:").unwrap_or(system);
-                let _ = pid.set_component(3, rep, 3, authority);
-            }
+            // Assigning authority as component 4 (0-indexed: 3)
+            set_hd(pid, 3, rep, 3, identifier);
 
             // Identifier type code as component 5 (0-indexed: 4)
             if let Some(ref type_) = identifier.type_
@@ -169,20 +178,9 @@ impl PatientReverseConverter {
                 let _ = pid.set_component(5, rep, 4, prefix.join(" "));
             }
 
-            // Name type - component 7 (0-indexed: 6). Only mapped
-            // uses write a code: usual/unknown must not re-forward to
-            // L (official), which would corrupt the round-trip.
-            if let Some(ref use_) = name.use_ {
-                let type_code = match use_.as_str() {
-                    "official" => Some("L"),
-                    "maiden" => Some("M"),
-                    "nickname" => Some("N"),
-                    "temp" => Some("T"),
-                    _ => None,
-                };
-                if let Some(type_code) = type_code {
-                    let _ = pid.set_component(5, rep, 6, type_code);
-                }
+            // Name type - component 7 (0-indexed: 6)
+            if let Some(type_code) = name.use_.as_deref().and_then(codes::name_type) {
+                let _ = pid.set_component(5, rep, 6, type_code);
             }
         }
         Ok(())
@@ -227,21 +225,10 @@ impl PatientReverseConverter {
                 let _ = pid.set_component(11, rep, 5, country);
             }
 
-            // Address type - component 7 (0-indexed: 6). Only
-            // mapped uses write a code: anything else (temp, old,
-            // ...) leaves the component unset, and the forward
-            // converter leaves `use_` unset in turn, instead of
-            // fabricating "home" (H).
-            if let Some(ref use_) = address.use_ {
-                let type_code = match use_.as_str() {
-                    "home" => Some("H"),
-                    "work" => Some("O"),
-                    "billing" => Some("B"),
-                    _ => None,
-                };
-                if let Some(type_code) = type_code {
-                    let _ = pid.set_component(11, rep, 6, type_code);
-                }
+            // Address type - component 7 (0-indexed: 6)
+            let type_code = codes::address_type(address.use_.as_deref(), address.type_.as_deref());
+            if let Some(type_code) = type_code {
+                let _ = pid.set_component(11, rep, 6, type_code);
             }
         }
         Ok(())
@@ -279,17 +266,29 @@ impl PatientReverseConverter {
                 0 // XTN-1: telephone number
             };
             let _ = pid.set_component(field, rep, comp, value);
-            // XTN-2: telecommunication use code. Table 0201 has no
-            // letter for old (or unknown uses), so those omit the
-            // component and re-forward to the field-derived use.
-            if let Some(code) = Self::telecom_use_code(telecom.use_.as_deref()) {
+            // XTN-2: telecommunication use code. Table 0201 has none for
+            // temp and old, so those omit the component and re-forward to
+            // the use of the field.
+            let system = telecom.system.as_deref();
+            let use_ = telecom.use_.as_deref();
+            let cell_phone = use_ == Some("mobile") && matches!(system, Some("phone") | None);
+            let use_code = match use_ {
+                // The equipment type tells that it is a cell phone.
+                Some("mobile") if cell_phone => Some("PRN"),
+                _ => Self::telecom_use_code(use_),
+            };
+            if let Some(code) = use_code {
                 let _ = pid.set_component(field, rep, 1, code);
             }
             // XTN-3: telecommunication equipment type. url/other have
             // no table 0202 letter, so those omit the component and
             // re-forward through value sniffing (phone, or email when
             // the value contains '@').
-            if let Some(code) = Self::telecom_equipment_code(telecom.system.as_deref()) {
+            let equipment = match cell_phone {
+                true => Some("CP"),
+                false => Self::telecom_equipment_code(system),
+            };
+            if let Some(code) = equipment {
                 let _ = pid.set_component(field, rep, 2, code);
             }
         }
@@ -301,8 +300,7 @@ impl PatientReverseConverter {
         match use_ {
             Some("home") => Some("PRN"),
             Some("work") => Some("WPN"),
-            Some("mobile") => Some("ORN"),
-            Some("temp") => Some("VHN"),
+            Some("mobile") => Some("PRS"),
             _ => None,
         }
     }
@@ -667,8 +665,8 @@ mod tests {
         // XTN-2 (table 0201 use) and XTN-3 (table 0202 equipment)
         // so the forward converter can recover use and system.
         assert_eq!(rep_component(&pid, 13, 0, 0).as_deref(), Some("555-9999"));
-        assert_eq!(rep_component(&pid, 13, 0, 1).as_deref(), Some("ORN"));
-        assert_eq!(rep_component(&pid, 13, 0, 2).as_deref(), Some("PH"));
+        assert_eq!(rep_component(&pid, 13, 0, 1).as_deref(), Some("PRN"));
+        assert_eq!(rep_component(&pid, 13, 0, 2).as_deref(), Some("CP"));
         assert_eq!(rep_component(&pid, 14, 0, 0).as_deref(), Some("555-1111"));
         assert_eq!(rep_component(&pid, 14, 0, 1).as_deref(), Some("WPN"));
         assert_eq!(rep_component(&pid, 14, 0, 2).as_deref(), Some("FX"));
@@ -841,7 +839,7 @@ mod tests {
     }
 
     #[test]
-    fn test_usual_name_use_omits_type_code() {
+    fn test_name_use_writes_type_code() {
         let named = |use_: &str| HumanName {
             use_: Some(use_.to_string()),
             text: None,
@@ -853,14 +851,14 @@ mod tests {
         let mut patient = Patient::new();
         patient.name = Some(vec![named("usual"), named("unknown"), named("official")]);
         let pid = PatientReverseConverter::convert(&patient).unwrap();
-        // usual/unknown must not re-forward to official (L).
-        assert_eq!(rep_component(&pid, 5, 0, 6), None);
+        // `unknown` is no use of FHIR: it must not become official (L).
+        assert_eq!(rep_component(&pid, 5, 0, 6).as_deref(), Some("D"));
         assert_eq!(rep_component(&pid, 5, 1, 6), None);
         assert_eq!(rep_component(&pid, 5, 2, 6).as_deref(), Some("L"));
     }
 
     #[test]
-    fn test_unmapped_address_use_omits_type_code() {
+    fn test_address_use_round_trips() {
         let addressed = |use_: &str| Address {
             use_: Some(use_.to_string()),
             type_: None,
@@ -874,23 +872,18 @@ mod tests {
         let mut patient = Patient::new();
         patient.address = Some(vec![addressed("temp"), addressed("old"), addressed("home")]);
         let pid = PatientReverseConverter::convert(&patient).unwrap();
-        // temp/old have no XAD-7 letter: omitting the component
-        // leaves use_ unset on re-forward instead of fabricating
-        // "home" (H).
-        assert_eq!(rep_component(&pid, 11, 0, 6), None);
-        assert_eq!(rep_component(&pid, 11, 1, 6), None);
+        assert_eq!(rep_component(&pid, 11, 0, 6).as_deref(), Some("C"));
+        assert_eq!(rep_component(&pid, 11, 1, 6).as_deref(), Some("BA"));
         assert_eq!(rep_component(&pid, 11, 2, 6).as_deref(), Some("H"));
         let back = round_trip_pid(&pid);
         let addresses = back.address.as_ref().unwrap();
-        assert_eq!(addresses[0].use_, None);
-        assert_eq!(addresses[1].use_, None);
+        assert_eq!(addresses[0].use_.as_deref(), Some("temp"));
+        assert_eq!(addresses[1].use_.as_deref(), Some("old"));
         assert_eq!(addresses[2].use_.as_deref(), Some("home"));
     }
 
     #[test]
-    fn test_non_oid_identifier_system_gains_prefix_on_reforward() {
-        // Only urn:oid: systems round-trip cleanly: a verbatim
-        // non-OID authority gains the forward converter's prefix.
+    fn an_address_as_identifier_system_comes_back() {
         let mut patient = Patient::new();
         patient.identifier = Some(vec![Identifier {
             use_: None,
@@ -900,14 +893,10 @@ mod tests {
             assigner: None,
         }]);
         let pid = PatientReverseConverter::convert(&patient).unwrap();
-        assert_eq!(
-            rep_component(&pid, 3, 0, 3).as_deref(),
-            Some("http://hospital.org/mrn")
-        );
         let back = round_trip_pid(&pid);
         assert_eq!(
             back.identifier.as_ref().unwrap()[0].system.as_deref(),
-            Some("urn:oid:http://hospital.org/mrn")
+            Some("http://hospital.org/mrn")
         );
     }
 }

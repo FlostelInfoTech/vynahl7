@@ -342,7 +342,7 @@ mod tests {
             .receiving_application("CLINREG")
             .in_response_to("Q-001")
             .query_tag("987654321")
-            .query_name("Q22^Find Candidates^HL7")
+            .query_name("Q22^Find Candidates^HL70471")
             .query_response_status("OK")
             .hit_counts(50, 10, 40)
             .build()
@@ -421,8 +421,8 @@ mod tests {
     fn test_parse_real_rsp_message() {
         let hl7 = "MSH|^~\\&|HOSPMPI|HOSP|CLINREG|WESTCLIN|20231115120001||RSP^K22|RSP-001|D|2.5.1\r\
                    MSA|AA|Q-20231115-045\r\
-                   QAK|987654321|OK|Q22^Find Candidates^HL7|2|2|0\r\
-                   QPD|Q22^Find Candidates^HL7|987654321|@PID.5.1^SMITH\r\
+                   QAK|987654321|OK|Q22^Find Candidates^HL70471|2|2|0\r\
+                   QPD|Q22^Find Candidates^HL70471|987654321|@PID.5.1^SMITH\r\
                    PID|1||1001^^^MPI^MR||SMITH^JOHN^A||19800515|M\r\
                    PID|2||1002^^^MPI^MR||SMITH^MARY^B||19850822|F";
 
@@ -450,7 +450,7 @@ mod tests {
         let hl7 = "MSH|^~\\&|HOSPMPI|HOSP|CLIN|CLIN|20250115||RSP^K22|RSP-001|P|2.5\r\
                    MSA|AA|Q-20231115-045\r\
                    QAK|987654321\r\
-                   QPD|Q22^Find Candidates^HL7|987654321|@PID.5.1^SMITH\r";
+                   QPD|Q22^Find Candidates^HL70471|987654321|@PID.5.1^SMITH\r";
         let message = parse_message(hl7).unwrap();
         let parser = QueryResultParser::new(&message);
 
@@ -496,7 +496,7 @@ mod tests {
         let hl7 = "MSH|^~\\&|HOSPMPI|HOSP|CLIN|CLIN|20250115||RSP^K22|RSP-001|P|2.5\r\
                    MSA|AA|Q-20231115-045\r\
                    QAK|987654321|\r\
-                   QPD|Q22^Find Candidates^HL7|987654321|@PID.5.1^SMITH\r";
+                   QPD|Q22^Find Candidates^HL70471|987654321|@PID.5.1^SMITH\r";
         let message = parse_message(hl7).unwrap();
         let parser = QueryResultParser::new(&message);
 
@@ -526,7 +526,7 @@ mod tests {
         let hl7 = "MSH|^~\\&|HOSPMPI|HOSP|CLIN|CLIN|20250115||RSP^K22|RSP-001|P|2.5\r\
                    MSA|AA|Q-1\r\
                    QAK|tag|OK|Q22|2|2|0\r\
-                   QPD|Q22^Find Candidates^HL7|tag|@PID.5.1^SMITH\r\
+                   QPD|Q22^Find Candidates^HL70471|tag|@PID.5.1^SMITH\r\
                    PID|1||1001^^^MPI^MR\r\
                    DSC|CONT123\r";
         let message = parse_message(hl7).unwrap();

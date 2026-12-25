@@ -512,24 +512,9 @@ pub struct Pid {
     /// PID-37 Strain (ST)
     #[hl7(field = 37)]
     pub strain: Option<String>,
-    /// PID-38.1 Production Class Code / Identifier (ST)
-    #[hl7(field = 38, component = 1)]
-    pub production_class_code_identifier: Option<String>,
-    /// PID-38.2 Production Class Code / Text (ST)
-    #[hl7(field = 38, component = 2)]
-    pub production_class_code_text: Option<String>,
-    /// PID-38.3 Production Class Code / Name of Coding System (ID)
-    #[hl7(field = 38, component = 3)]
-    pub production_class_code_name_of_coding_system: Option<String>,
-    /// PID-38.4 Production Class Code / Alternate Identifier (ST)
-    #[hl7(field = 38, component = 4)]
-    pub production_class_code_alternate_identifier: Option<String>,
-    /// PID-38.5 Production Class Code / Alternate Text (ST)
-    #[hl7(field = 38, component = 5)]
-    pub production_class_code_alternate_text: Option<String>,
-    /// PID-38.6 Production Class Code / Name of Alternate Coding System (ID)
-    #[hl7(field = 38, component = 6)]
-    pub production_class_code_name_of_alternate_coding_system: Option<String>,
+    /// PID-38 Production Class Code (CE, repeating)
+    #[hl7(field = 38)]
+    pub production_class_code: Vec<String>,
     /// PID-39 Tribal Citizenship (CWE, repeating)
     #[hl7(field = 39)]
     pub tribal_citizenship: Vec<String>,

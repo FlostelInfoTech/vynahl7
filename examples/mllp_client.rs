@@ -4,8 +4,6 @@
 //! - Create an HL7 message
 //! - Connect to an MLLP server
 //! - Send the message and receive an ACK
-
-use chrono::Utc;
 use vyna_hl7_core::{
     Version, delimiters::Delimiters, field::Field, message::Message, segment::Segment,
 };
@@ -91,9 +89,12 @@ fn create_sample_message() -> Result<Message, Box<dyn std::error::Error>> {
     msh.set_field_value(4, "ClientFacility")?;
     msh.set_field_value(5, "ServerApp")?;
     msh.set_field_value(6, "ServerFacility")?;
-    msh.set_field_value(7, Utc::now().format("%Y%m%d%H%M%S").to_string())?;
-    msh.set_field_value(9, "ADT^A01")?;
-    msh.set_field_value(10, format!("MSG{}", Utc::now().timestamp()))?;
+    msh.set_field_value(
+        7,
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S").to_string(),
+    )?;
+    msh.set_field(9, Field::from_delimited("ADT^A01"))?;
+    msh.set_field_value(10, format!("MSG{}", jiff::Timestamp::now().as_second()))?;
     msh.set_field_value(11, "P")?;
     msh.set_field_value(12, Version::V2_5.as_str())?;
 
@@ -103,8 +104,8 @@ fn create_sample_message() -> Result<Message, Box<dyn std::error::Error>> {
     let mut pid = Segment::new("PID");
     pid.set_field_value(1, "1")?;
     pid.set_field_value(2, "PATIENT12345")?;
-    pid.set_field_value(3, "MRN987654^^^MRN")?;
-    pid.set_field_value(5, "DOE^JOHN^M")?;
+    pid.set_field(3, Field::from_delimited("MRN987654^^^MRN"))?;
+    pid.set_field(5, Field::from_delimited("DOE^JOHN^M"))?;
     pid.set_field_value(7, "19850714")?;
     pid.set_field_value(8, "M")?;
 
@@ -114,7 +115,7 @@ fn create_sample_message() -> Result<Message, Box<dyn std::error::Error>> {
     let mut pv1 = Segment::new("PV1");
     pv1.set_field_value(1, "1")?;
     pv1.set_field_value(2, "I")?; // Inpatient
-    pv1.set_field_value(3, "ICU^201^A")?;
+    pv1.set_field(3, Field::from_delimited("ICU^201^A"))?;
 
     message.add_segment(pv1);
 

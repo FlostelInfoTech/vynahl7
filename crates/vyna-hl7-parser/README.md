@@ -22,7 +22,7 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-vyna-hl7-parser = "0.9"
+vyna-hl7-parser = "0.13"
 ```
 
 ## Basic Usage
@@ -77,8 +77,8 @@ if let Some(name_field) = pid.fields.get(4) {  // PID-5 is at index 4
     let components = &name_field.repetitions[0].components;
     if components.len() >= 2 {
         println!("Patient: {} {}",
-            components[1].value,  // Given name
-            components[0].value   // Family name
+            components[1].value().unwrap_or(""),  // Given name
+            components[0].value().unwrap_or("")   // Family name
         );
     }
 }
@@ -100,7 +100,7 @@ BTS|2|COMMENT";
 
 let batch = parse_batch(batch_hl7)?;
 println!("Batch contains {} messages", batch.messages.len());
-println!("Sender: {}", batch.header.sender_application.as_deref().unwrap_or(""));
+println!("Sender: {}", batch.header.sending_application.as_deref().unwrap_or(""));
 ```
 
 ### Parse File Messages
@@ -121,36 +121,21 @@ println!("Total messages: {}",
     file.batches.iter().map(|b| b.messages.len()).sum::<usize>());
 ```
 
-## Performance Optimization
+## Delimiters
 
-The parser includes optimizations for high-throughput scenarios:
-
-```rust
-use vyna_hl7_parser::optimized::{parse_field_optimized, parse_repetition_optimized};
-
-// Use optimized parsers for component-heavy messages
-// These pre-allocate based on delimiter counts
-// 10-30% faster for messages with many components
-```
-
-## Delimiter Extraction
+The parser takes the delimiters from MSH-1 and MSH-2 (BHS and FHS for a batch
+and a file), and the message keeps them:
 
 ```rust
-use vyna_hl7_parser::{extract_delimiters, extract_delimiters_from_bhs, extract_delimiters_from_fhs};
+use vyna_hl7_parser::parse_message;
 
-// Extract delimiters from MSH segment
-let delimiters = extract_delimiters("MSH|^~\\&|APP|FAC...")?;
-println!("Field separator: {}", delimiters.field);
-println!("Component separator: {}", delimiters.component);
-println!("Repetition separator: {}", delimiters.repetition);
-println!("Escape character: {}", delimiters.escape);
-println!("Subcomponent separator: {}", delimiters.subcomponent);
-
-// Extract from batch header (BHS)
-let batch_delimiters = extract_delimiters_from_bhs("BHS|^~\\&|...")?;
-
-// Extract from file header (FHS)
-let file_delimiters = extract_delimiters_from_fhs("FHS|^~\\&|...")?;
+let message = parse_message("MSH|^~\\&|APP|FAC|EMR|HOSP|20231010120000||ADT^A01|MSG001|P|2.5")?;
+let delimiters = &message.delimiters;
+println!("Field separator: {}", delimiters.field_separator);
+println!("Component separator: {}", delimiters.component_separator);
+println!("Repetition separator: {}", delimiters.repetition_separator);
+println!("Escape character: {}", delimiters.escape_character);
+println!("Subcomponent separator: {}", delimiters.subcomponent_separator);
 ```
 
 ## Escape Sequence Handling
@@ -161,7 +146,7 @@ The parser automatically handles HL7 escape sequences:
 use vyna_hl7_parser::parse_message;
 
 let hl7 = r"MSH|^~\&|APP|FAC|EMR|HOSP|20231010120000||ADT^A01|MSG001|P|2.5
-PID|1||12345||Doe\\F\\John";  // \F\ represents | in the name
+PID|1||12345||Doe\F\John";  // \F\ represents | in the name
 
 let msg = parse_message(hl7)?;
 let pid = &msg.segments[1];
@@ -181,13 +166,16 @@ Supported escape sequences:
 ## Error Handling
 
 ```rust
-use vyna_hl7_parser::{parse_message, Error};
+use vyna_hl7_core::Error;
+use vyna_hl7_parser::parse_message;
 
 fn process_hl7(hl7_str: &str) -> Result<(), Error> {
     let message = parse_message(hl7_str)?;
 
     // Process message
-    println!("Message type: {}", message.message_type().unwrap_or("Unknown"));
+    if let Some((message_type, trigger_event)) = message.get_message_type() {
+        println!("Message type: {message_type}^{trigger_event}");
+    }
 
     Ok(())
 }

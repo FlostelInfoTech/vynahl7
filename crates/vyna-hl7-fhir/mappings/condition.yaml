@@ -1,7 +1,6 @@
 # PRB problem list entry -> FHIR Condition.
 # Mirrors ConditionConverter for a single coded PRB: exact JSON parity is
-# asserted in mapping.rs tests. The system map matches the converter's
-# coding-system table; unmapped systems fall back to `urn:oid:{value}`.
+# asserted in mapping.rs tests.
 # DG1-only messages fall back to DG1-3 for the code; display/system still
 # require PRB-3 (the `when` gate takes no fallback). Multi-problem messages
 # emit one resource: repeat is single-segment, so `repeat: PRB` would drop
@@ -21,24 +20,7 @@ fields:
     source: PRB-3-3
     fallback_source: DG1-3-3
     when: PRB-3
-    map:
-      CVX: http://hl7.org/fhir/sid/cvx
-      NDC: http://hl7.org/fhir/sid/ndc
-      MVX: http://hl7.org/fhir/sid/mvx
-      RXNORM: http://www.nlm.nih.gov/research/umls/rxnorm
-      LN: http://loinc.org
-      LNC: http://loinc.org
-      SNM: http://snomed.info/sct
-      SCT: http://snomed.info/sct
-      ICD9: http://hl7.org/fhir/sid/icd-9-cm
-      ICD10: http://hl7.org/fhir/sid/icd-10
-      CPT: http://www.ama-assn.org/go/cpt
-      I9: http://hl7.org/fhir/sid/icd-9-cm
-      I9C: http://hl7.org/fhir/sid/icd-9-cm
-      I10: http://hl7.org/fhir/sid/icd-10
-      I10P: http://hl7.org/fhir/sid/icd-10-pcs
-      C4: http://www.ama-assn.org/go/cpt
-    default: "urn:oid:{value}"
+    format: codingsystem
   - target: subject.reference
     source: PID-3
     template: "Patient/{value}"

@@ -670,27 +670,32 @@ impl WebSocketClient {
 
         let (mut write, mut read) = ws_stream.split();
 
-        // Send message
-        let encoded = message.encode();
-        write
-            .send(TungsteniteMessage::Text(encoded.into()))
-            .await
-            .map_err(|e| Error::Io(std::io::Error::other(e)))?;
+        let deadline = tokio::time::Instant::now() + self.response_timeout;
+        let timed_out = |_| {
+            Error::Http(format!(
+                "WebSocket response timed out after {:?}",
+                self.response_timeout
+            ))
+        };
 
-        // Wait for the Text reply, bounded by one deadline so a silent
-        // peer cannot hang us forever. Control frames may legally
+        // Send message. A peer that reads nothing blocks this too.
+        let encoded = message.encode();
+        tokio::time::timeout_at(
+            deadline,
+            write.send(TungsteniteMessage::Text(encoded.into())),
+        )
+        .await
+        .map_err(timed_out)?
+        .map_err(|e| Error::Io(std::io::Error::other(e)))?;
+
+        // Wait for the Text reply, bounded by the same deadline so a
+        // silent peer cannot hang us forever. Control frames may legally
         // interleave before the reply (RFC 6455): answer Pings, ignore
         // Pongs, and keep waiting; anything else still fails.
-        let deadline = tokio::time::Instant::now() + self.response_timeout;
         loop {
             let reply = tokio::time::timeout_at(deadline, read.next())
                 .await
-                .map_err(|_| {
-                    Error::Http(format!(
-                        "WebSocket response timed out after {:?}",
-                        self.response_timeout
-                    ))
-                })?;
+                .map_err(timed_out)?;
             match reply {
                 Some(Ok(TungsteniteMessage::Text(text))) => {
                     return Ok(parse_message(&text)?);

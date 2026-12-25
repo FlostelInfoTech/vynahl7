@@ -7,6 +7,7 @@
 //! structure); the variant is expressed via [`RichSiuS12Builder::trigger_event`]
 //! and the SCH-6 event reason.
 
+use super::super::components_field;
 use super::VisitInfo;
 use super::{
     MessageBuilder, PatientAddress, PatientDemographics, PatientIdentifier, generate_control_id,
@@ -20,6 +21,19 @@ use crate::{
     segment::Segment,
 };
 
+/// Add a duration and its unit. ⚠️ A duration without a unit is in seconds
+/// (v2.5.1 section 10.6.7.10).
+fn add_minutes(segment: &mut Segment, minutes: i32) {
+    let known = minutes > 0;
+    let duration = if known {
+        minutes.to_string()
+    } else {
+        String::new()
+    };
+    segment.add_field(Field::from_value(duration));
+    segment.add_field(components_field(if known { "min^minute^ISO+" } else { "" }));
+}
+
 /// Resource slot emitted as RGS + AIP (+ optional AIL) triples. A
 /// typical appointment carries one resource group with one provider
 /// resource, but the builder accepts multiples for cases where the
@@ -30,6 +44,7 @@ pub struct AppointmentResource {
     pub provider_id: String,
     pub provider_name: String,
     pub start_datetime: String,
+    /// AIP-9 / AIP-10; `0` when it is not known.
     pub duration_minutes: i32,
     pub location: Option<String>,
 }
@@ -168,7 +183,7 @@ impl RichSiuS12Builder {
         self.appointment_end_datetime = Some(datetime.to_string());
         self
     }
-    /// SCH-11 quantity / AIP-9 — duration in minutes.
+    /// SCH-9 / SCH-10 — duration in minutes.
     pub fn duration_minutes(mut self, minutes: i32) -> Self {
         self.duration_minutes = Some(minutes);
         self
@@ -296,10 +311,10 @@ impl RichSiuS12Builder {
 
         // SCH positionally through SCH-25.
         let mut sch = Segment::new("SCH");
-        sch.add_field(Field::from_value(
+        sch.add_field(components_field(
             self.placer_appointment_id.as_deref().unwrap_or(""),
         )); // SCH-1
-        sch.add_field(Field::from_value(
+        sch.add_field(components_field(
             self.filler_appointment_id.as_deref().unwrap_or(""),
         )); // SCH-2
         for _ in 3..=5 {
@@ -314,8 +329,7 @@ impl RichSiuS12Builder {
         sch.add_field(Field::from_delimited(
             self.appointment_type.as_deref().unwrap_or(""),
         )); // SCH-8
-        sch.add_field(Field::from_value("")); // SCH-9 duration (we use SCH-11 quantity)
-        sch.add_field(Field::from_value("")); // SCH-10
+        add_minutes(&mut sch, self.duration_minutes.unwrap_or(0)); // SCH-9, SCH-10
         // SCH-11 Appointment Timing Quantity, a TQ. The start belongs in
         // TQ-4 and the end in TQ-5 — where HL7 v2.5 puts them, and where our
         // own inbound handler reads them (`SCH-11-4` / `SCH-11-5`).
@@ -332,7 +346,7 @@ impl RichSiuS12Builder {
         // literal value.
         //
         // Built as COMPONENTS so nothing is escaped. TQ-1..TQ-3 stay empty:
-        // the duration is already carried by AIP-9 and is derivable from the
+        // the duration is already carried by SCH-9 and is derivable from the
         // start and end, and inventing a units code for a field nobody reads
         // would assert more than we know.
         let mut timing = Field::new();
@@ -363,7 +377,7 @@ impl RichSiuS12Builder {
         for _ in 21..=24 {
             sch.add_field(Field::from_value(""));
         }
-        sch.add_field(Field::from_value(
+        sch.add_field(components_field(
             self.filler_status_code.as_deref().unwrap_or(""),
         )); // SCH-25
         self.base.message.add_segment(sch);
@@ -384,6 +398,14 @@ impl RichSiuS12Builder {
             rgs.add_field(Field::from_value(&res.resource_group_id)); // RGS-3
             self.base.message.add_segment(rgs);
 
+            if let Some(loc) = &res.location {
+                let mut ail = Segment::new("AIL");
+                ail.add_field(Field::from_value("1")); // AIL-1
+                ail.add_field(Field::from_value("")); // AIL-2
+                ail.add_field(components_field(loc)); // AIL-3
+                self.base.message.add_segment(ail);
+            }
+
             let mut aip = Segment::new("AIP");
             aip.add_field(Field::from_value("1")); // AIP-1
             aip.add_field(Field::from_value("")); // AIP-2 action code
@@ -399,16 +421,8 @@ impl RichSiuS12Builder {
             aip.add_field(Field::from_value(&res.start_datetime)); // AIP-6
             aip.add_field(Field::from_value("")); // AIP-7
             aip.add_field(Field::from_value("")); // AIP-8
-            aip.add_field(Field::from_value(res.duration_minutes.to_string())); // AIP-9
+            add_minutes(&mut aip, res.duration_minutes); // AIP-9, AIP-10
             self.base.message.add_segment(aip);
-
-            if let Some(loc) = &res.location {
-                let mut ail = Segment::new("AIL");
-                ail.add_field(Field::from_value("1")); // AIL-1
-                ail.add_field(Field::from_value("")); // AIL-2
-                ail.add_field(Field::from_value(loc)); // AIL-3
-                self.base.message.add_segment(ail);
-            }
         }
 
         Ok(self.base.build())

@@ -501,7 +501,7 @@ fn set_rep_component_split_tokens(
 /// Extract the inner type `T` from `Option<T>` or `Vec<T>`
 fn inner_generic_type(ty: &Type) -> Option<&Type> {
     if let Type::Path(type_path) = ty
-        && let Some(segment) = type_path.path.segments.first()
+        && let Some(segment) = type_path.path.segments.last()
         && let syn::PathArguments::AngleBracketed(args) = &segment.arguments
         && let Some(syn::GenericArgument::Type(inner)) = args.args.first()
     {

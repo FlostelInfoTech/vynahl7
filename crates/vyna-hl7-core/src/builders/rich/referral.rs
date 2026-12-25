@@ -1,5 +1,6 @@
 //! REF (Patient Referral) message builders.
 
+use super::super::components_field;
 use super::{
     MessageBuilder, PatientAddress, PatientDemographics, PatientIdentifier, generate_control_id,
     rich_base,
@@ -23,7 +24,7 @@ pub struct ReferralInfo {
     pub referral_type: String,
     /// RF1-6 originating referral identifier.
     pub referral_id: String,
-    /// RF1-10 referral reason (free-text).
+    /// RF1-10 referral reason, free text: component 2, the text of a CE.
     pub reason: String,
 }
 
@@ -46,9 +47,11 @@ pub struct Diagnosis {
     /// the description still get something.
     pub description: Option<String>,
     /// DG1-2 / DG1-3.3 coding method. DG1-2 is emitted only when set
-    /// (the schema caps it at 2 chars); DG1-3.3 defaults to "I10".
+    /// (the schema caps it at 2 chars); without it DG1-3.3 is empty, since
+    /// only the sender knows which coding system the code is from.
     pub coding_method: Option<String>,
-    /// DG1-6 diagnosis type. Defaults to "A" (admitting).
+    /// DG1-6 diagnosis type, HL7 table 0052: `A` admitting, `W` working,
+    /// `F` final. Required: a diagnosis without it fails the build.
     pub diagnosis_type: Option<String>,
     /// DG1-5 diagnosis date/time.
     pub datetime: Option<String>,
@@ -221,16 +224,12 @@ impl RichRefI12Builder {
         rf1.add_field(Field::from_value(&r.referral_type)); // RF1-3
         rf1.add_field(Field::from_value("")); // RF1-4
         rf1.add_field(Field::from_value("")); // RF1-5
-        rf1.add_field(Field::from_value(&r.referral_id)); // RF1-6
+        rf1.add_field(components_field(&r.referral_id)); // RF1-6
         for _ in 7..=9 {
             rf1.add_field(Field::from_value(""));
         }
-        rf1.add_field(Field::from_value(&r.reason)); // RF1-10
+        rf1.add_field(super::coded_field("", &r.reason, None)); // RF1-10
         self.base.message.add_segment(rf1);
-
-        self.base
-            .message
-            .add_segment(self.demographics.to_pid_segment());
 
         // PRD segments — referring (RP) then referred-to (RT).
         if let Some(prov) = &self.referring_provider {
@@ -240,8 +239,16 @@ impl RichRefI12Builder {
             self.base.message.add_segment(emit_prd(prov, "RT"));
         }
 
+        self.base
+            .message
+            .add_segment(self.demographics.to_pid_segment());
+
         // DG1 — emitted only when a diagnosis is attached.
         if let Some(dx) = &self.diagnosis {
+            crate::builders::required(
+                dx.diagnosis_type.as_deref(),
+                "DG1-6 Diagnosis Type (Diagnosis::diagnosis_type)",
+            )?;
             self.base.message.add_segment(emit_dg1(dx));
         }
 
@@ -263,11 +270,8 @@ fn emit_prd(provider: &ReferralProvider, role: &str) -> Segment {
 /// Render a DG1 segment (exposed so the BAR builder can share the
 /// same layout).
 pub fn emit_dg1(diagnosis: &Diagnosis) -> Segment {
-    let coding_method = diagnosis.coding_method.as_deref().unwrap_or("I10");
     let mut dg1 = Segment::new("DG1");
     dg1.add_field(Field::from_value("1")); // DG1-1 set ID
-    // DG1-2 only when the caller asserts a coding method: the schema caps
-    // it at 2 chars, so the "I10" default cannot go here.
     dg1.add_field(Field::from_value(
         diagnosis.coding_method.as_deref().unwrap_or(""),
     )); // DG1-2
@@ -280,7 +284,9 @@ pub fn emit_dg1(diagnosis: &Diagnosis) -> Segment {
     rep.add_component(Component::from_value(
         diagnosis.description.as_deref().unwrap_or(""),
     ));
-    rep.add_component(Component::from_value(coding_method));
+    rep.add_component(Component::from_value(
+        diagnosis.coding_method.as_deref().unwrap_or(""),
+    ));
     dg1_3.add_repetition(rep);
     dg1.add_field(dg1_3);
     dg1.add_field(Field::from_value("")); // DG1-4 description (duplicated in DG1-3.2)
@@ -288,7 +294,7 @@ pub fn emit_dg1(diagnosis: &Diagnosis) -> Segment {
         diagnosis.datetime.as_deref().unwrap_or(""),
     )); // DG1-5
     dg1.add_field(Field::from_value(
-        diagnosis.diagnosis_type.as_deref().unwrap_or("A"),
+        diagnosis.diagnosis_type.as_deref().unwrap_or(""),
     )); // DG1-6
     dg1
 }

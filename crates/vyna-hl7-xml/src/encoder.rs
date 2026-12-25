@@ -2,7 +2,7 @@
 //!
 //! Encodes HL7 messages to XML format according to HL7 XML Encoding Rules.
 
-use crate::error::XmlResult;
+use crate::error::{XmlError, XmlResult};
 use crate::{HL7_V2_XML_NAMESPACE, XML_DECLARATION};
 use quick_xml::Writer;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
@@ -130,12 +130,35 @@ impl XmlEncoder {
     }
 
     /// Build a text event, escaping unless configured otherwise.
-    fn text_event<'a>(&self, value: &'a str) -> Event<'a> {
-        if self.config.escape_text {
-            Event::Text(BytesText::new(value))
-        } else {
-            Event::Text(BytesText::from_escaped(value))
+    ///
+    /// Whitespace at the ends of a value is written as character references:
+    /// a reader takes it for formatting otherwise, and the indentation of a
+    /// report is lost. So is a carriage return, which XML reads as a line
+    /// feed.
+    fn text_event<'a>(&self, value: &'a str) -> XmlResult<Event<'a>> {
+        if !self.config.escape_text {
+            return Ok(Event::Text(BytesText::from_escaped(value)));
         }
+        if let Some(c) = value.chars().find(|c| !is_xml_char(*c)) {
+            return Err(XmlError::EncodingError(format!(
+                "XML cannot hold the character U+{:04X}",
+                u32::from(c)
+            )));
+        }
+        let content = value.trim();
+        if content.len() == value.len() && !value.contains('\r') {
+            return Ok(Event::Text(BytesText::new(value)));
+        }
+        let start = value.len() - value.trim_start().len();
+        let mut text = String::with_capacity(value.len() + 16);
+        for c in value[..start].chars() {
+            text.push_str(&format!("&#{};", u32::from(c)));
+        }
+        text.push_str(&quick_xml::escape::escape(content).replace('\r', "&#13;"));
+        for c in value[start + content.len()..].chars() {
+            text.push_str(&format!("&#{};", u32::from(c)));
+        }
+        Ok(Event::Text(BytesText::from_escaped(text)))
     }
 
     /// Get the message type name for the root element
@@ -248,7 +271,7 @@ impl XmlEncoder {
                 && !value.is_empty()
             {
                 writer.write_event(Event::Start(BytesStart::new(field_name)))?;
-                writer.write_event(self.text_event(value))?;
+                writer.write_event(self.text_event(value)?)?;
                 writer.write_event(Event::End(BytesEnd::new(field_name)))?;
             }
         } else if !repetition.components.is_empty() {
@@ -299,7 +322,7 @@ impl XmlEncoder {
                 && !value.is_empty()
             {
                 writer.write_event(Event::Start(BytesStart::new(&comp_name)))?;
-                writer.write_event(self.text_event(value))?;
+                writer.write_event(self.text_event(value)?)?;
                 writer.write_event(Event::End(BytesEnd::new(&comp_name)))?;
             }
         } else if component.subcomponents.len() > 1 {
@@ -322,7 +345,7 @@ impl XmlEncoder {
                 }
 
                 writer.write_event(Event::Start(BytesStart::new(&sub_name)))?;
-                writer.write_event(self.text_event(&subcomp.value))?;
+                writer.write_event(self.text_event(&subcomp.value)?)?;
                 writer.write_event(Event::End(BytesEnd::new(&sub_name)))?;
             }
 
@@ -338,6 +361,11 @@ impl XmlEncoder {
         // For now, use a generic format
         format!("{}.{}", field_name, comp_num)
     }
+}
+
+/// Whether XML 1.0 can hold a character, in any form.
+fn is_xml_char(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | ' '..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..)
 }
 
 /// Replace characters illegal in XML names with `_`.
@@ -381,6 +409,49 @@ impl Default for XmlEncoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_segment_id_that_starts_with_a_digit_comes_back() {
+        let mut message = Message::new();
+        let mut segment = Segment::new("1DI");
+        segment.add_field(Field::from_value("A"));
+        segment.add_field(Field::from_delimited("B^C"));
+        message.add_segment(segment);
+        let xml = XmlEncoder::new().encode(&message).unwrap();
+        for lenient in [true, false] {
+            let config = crate::XmlDecoderConfig {
+                lenient,
+                ..Default::default()
+            };
+            let back = crate::XmlDecoder::with_config(config).decode(&xml).unwrap();
+            assert_eq!(back.encode(), message.encode(), "{xml}");
+        }
+    }
+
+    fn field_xml(value: &str) -> XmlResult<String> {
+        let mut message = Message::new();
+        let mut segment = Segment::new("OBX");
+        segment.add_field(Field::from_value(value));
+        message.add_segment(segment);
+        XmlEncoder::new().encode(&message)
+    }
+
+    #[test]
+    fn whitespace_at_the_ends_of_a_value_survives() {
+        for value in ["  indented", "end  ", " ", "\tx\n", "a\rb", "a  b", " <&> "] {
+            let xml = field_xml(value).unwrap();
+            let back = crate::XmlDecoder::new().decode(&xml).unwrap();
+            assert_eq!(back.segments[0].get_field_value(1), Some(value), "{xml}");
+        }
+        assert!(field_xml("a  b").unwrap().contains("<OBX.1>a  b</OBX.1>"));
+    }
+
+    #[test]
+    fn a_character_xml_cannot_hold_is_an_error() {
+        for value in ["a\u{1}b", "\u{0}", "\u{1b}[0m", "\u{ffff}"] {
+            assert!(field_xml(value).is_err(), "{value:?}");
+        }
+    }
 
     #[test]
     fn test_encoder_config_default() {

@@ -385,7 +385,7 @@ impl MllpPool {
         // Try to get an existing connection
         loop {
             let idle = self.connections.lock().await.pop_front();
-            let Some(conn) = idle else {
+            let Some(mut conn) = idle else {
                 // No idle connections, create a new one
                 let client = self.create_connection().await?;
                 let checkout = Checkout::new(self, PooledConnection::new(client), permit);
@@ -397,8 +397,12 @@ impl MllpPool {
                 return Ok(checkout);
             };
 
-            // Check if connection is still valid
-            if conn.is_expired(&self.config) || conn.is_idle(&self.config) {
+            // Check if connection is still valid. Servers close connections
+            // that are idle for long, and a send on one of those is lost.
+            if conn.is_expired(&self.config)
+                || conn.is_idle(&self.config)
+                || !conn.client.is_reusable()
+            {
                 // Connection expired, close it and try again
                 {
                     let mut stats = self.lock_stats();
@@ -572,6 +576,38 @@ impl MllpPool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that closes an idle connection must not cost a message.
+    #[tokio::test]
+    async fn a_connection_the_server_closed_is_not_used_again() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let (closed, mut was_closed) = tokio::sync::mpsc::channel(4);
+        tokio::spawn(async move {
+            // One exchange per connection.
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                assert!(socket.read(&mut buf).await.unwrap() > 0);
+                let ack = b"\x0bMSH|^~\\&|||||20240101||ACK|1|P|2.5\rMSA|AA|1\r\x1c\r";
+                socket.write_all(ack).await.unwrap();
+                drop(socket);
+                closed.send(()).await.unwrap();
+            }
+        });
+        let config = PoolConfig::new().with_min_connections(0);
+        let pool = MllpPool::with_config(&addr, config).await.unwrap();
+        let message =
+            vyna_hl7_parser::parse_message("MSH|^~\\&|A|B|C|D|20240101||ADT^A01|1|P|2.5\r")
+                .unwrap();
+        for _ in 0..3 {
+            pool.send(&message).await.expect("sent on a new connection");
+            was_closed.recv().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let stats = pool.stats().await;
+        assert_eq!((stats.connections_created, stats.idle_connections), (3, 1));
+    }
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 

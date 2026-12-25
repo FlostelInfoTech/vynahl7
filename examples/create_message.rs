@@ -5,8 +5,6 @@
 //! - Set fields using the builder pattern
 //! - Use the Terser API to set values
 //! - Generate an ACK message
-
-use chrono::Utc;
 use vyna_hl7_core::{
     Version, delimiters::Delimiters, field::Field, message::Message, segment::Segment,
 };
@@ -29,8 +27,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     msh.set_field_value(4, "SendingFac")?; // MSH-4
     msh.set_field_value(5, "ReceivingApp")?; // MSH-5
     msh.set_field_value(6, "ReceivingFac")?; // MSH-6
-    msh.set_field_value(7, Utc::now().format("%Y%m%d%H%M%S").to_string())?; // MSH-7
-    msh.set_field_value(9, "ORU^R01")?; // MSH-9 (message type)
+    msh.set_field_value(
+        7,
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S").to_string(),
+    )?; // MSH-7
+    msh.set_field(9, Field::from_delimited("ORU^R01"))?; // MSH-9 (message type)
     msh.set_field_value(10, "MSG12345")?; // MSH-10 (message control ID)
     msh.set_field_value(11, "P")?; // MSH-11 (processing ID)
     msh.set_field_value(12, Version::V2_5.as_str())?; // MSH-12 (version)
@@ -43,11 +44,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut pid = Segment::new("PID");
     pid.set_field_value(1, "1")?; // Set ID
     pid.set_field_value(2, "PATIENT001")?; // Patient ID
-    pid.set_field_value(3, "MRN123456^^^MRN")?; // Alternate ID
-    pid.set_field_value(5, "SMITH^JANE^M")?; // Patient name
+    pid.set_field(3, Field::from_delimited("MRN123456^^^MRN"))?; // Alternate ID
+    pid.set_field(5, Field::from_delimited("SMITH^JANE^M"))?; // Patient name
     pid.set_field_value(7, "19750515")?; // DOB
     pid.set_field_value(8, "F")?; // Gender
-    pid.set_field_value(11, "456 OAK AVE^^SPRINGFIELD^IL^62701")?; // Address
+    pid.set_field(
+        11,
+        Field::from_delimited("456 OAK AVE^^SPRINGFIELD^IL^62701"),
+    )?; // Address
 
     message.add_segment(pid);
     println!("✓ PID segment created\n");
@@ -56,8 +60,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Building OBR segment...");
     let mut obr = Segment::new("OBR");
     obr.set_field_value(1, "1")?; // Set ID
-    obr.set_field_value(4, "CBC^Complete Blood Count^LN")?; // Universal Service ID
-    obr.set_field_value(7, Utc::now().format("%Y%m%d%H%M%S").to_string())?; // Observation Date/Time
+    obr.set_field(4, Field::from_delimited("CBC^Complete Blood Count^LN"))?; // Universal Service ID
+    obr.set_field_value(
+        7,
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S").to_string(),
+    )?; // Observation Date/Time
 
     message.add_segment(obr);
     println!("✓ OBR segment created\n");
@@ -68,7 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut obx1 = Segment::new("OBX");
     obx1.set_field_value(1, "1")?; // Set ID
     obx1.set_field_value(2, "NM")?; // Value type
-    obx1.set_field_value(3, "WBC^White Blood Count^LN")?; // Observation ID
+    obx1.set_field(3, Field::from_delimited("WBC^White Blood Count^LN"))?; // Observation ID
     obx1.set_field_value(5, "7.5")?; // Observation value
     obx1.set_field_value(6, "10*3/uL")?; // Units
     obx1.set_field_value(8, "N")?; // Abnormal flags
@@ -77,7 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut obx2 = Segment::new("OBX");
     obx2.set_field_value(1, "2")?;
     obx2.set_field_value(2, "NM")?;
-    obx2.set_field_value(3, "RBC^Red Blood Count^LN")?;
+    obx2.set_field(3, Field::from_delimited("RBC^Red Blood Count^LN"))?;
     obx2.set_field_value(5, "4.2")?;
     obx2.set_field_value(6, "10*6/uL")?;
     obx2.set_field_value(8, "N")?;
@@ -143,9 +150,12 @@ fn create_ack(
         msh.set_field_value(6, send_fac)?;
     }
 
-    msh.set_field_value(7, Utc::now().format("%Y%m%d%H%M%S").to_string())?;
+    msh.set_field_value(
+        7,
+        jiff::Timestamp::now().strftime("%Y%m%d%H%M%S").to_string(),
+    )?;
     msh.set_field_value(9, "ACK")?;
-    msh.set_field_value(10, format!("ACK{}", Utc::now().timestamp()))?;
+    msh.set_field_value(10, format!("ACK{}", jiff::Timestamp::now().as_second()))?;
     msh.set_field_value(11, "P")?;
     if let Some(version) = original.get_version() {
         msh.set_field_value(12, version.as_str())?;

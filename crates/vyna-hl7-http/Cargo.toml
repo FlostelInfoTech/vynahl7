@@ -30,7 +30,7 @@ hyper-util = { version = "0.1", features = ["tokio", "client-legacy", "http1", "
 reqwest.workspace = true
 
 # Date/time for RFC 2822 dates
-chrono.workspace = true
+jiff.workspace = true
 
 # Serialization
 serde.workspace = true

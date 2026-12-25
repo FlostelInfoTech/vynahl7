@@ -4,6 +4,15 @@ use crate::delimiters::Delimiters;
 use crate::encoding::Encoding;
 use crate::error::Result;
 
+/// The HL7 null: two double quotes.
+///
+/// "Sending the null value, which is transmitted as two double quote marks
+/// (`""`), is different from omitting an optional data field. [...] If no
+/// value is sent, (i.e., it is omitted) the old value should remain
+/// unchanged. If the null value is sent, the old value should be changed to
+/// null." (HL7 v2.5.1 section 2.5.3, the same since v2.3)
+pub const NULL_VALUE: &str = "\"\"";
+
 /// A subcomponent within a component
 ///
 /// This is the smallest unit in HL7 message hierarchy.
@@ -53,6 +62,11 @@ impl SubComponent {
     /// Check if subcomponent is empty
     pub fn is_empty(&self) -> bool {
         self.value.is_empty()
+    }
+
+    /// Whether this is the HL7 null, see [`NULL_VALUE`]
+    pub fn is_null(&self) -> bool {
+        self.value == NULL_VALUE
     }
 
     /// Get the raw value
@@ -161,6 +175,15 @@ impl Component {
         self.subcomponents.is_empty() || self.subcomponents.iter().all(|s| s.is_empty())
     }
 
+    /// Whether all it holds is the HL7 null, see [`NULL_VALUE`]
+    pub fn is_null(&self) -> bool {
+        !self.is_empty()
+            && self
+                .subcomponents
+                .iter()
+                .all(|s| s.is_empty() || s.is_null())
+    }
+
     /// Get the first subcomponent value (most common case)
     ///
     /// Returns only the first subcomponent; use [`Component::encode`]
@@ -236,6 +259,11 @@ impl Repetition {
     /// Check if repetition is empty
     pub fn is_empty(&self) -> bool {
         self.components.is_empty() || self.components.iter().all(|c| c.is_empty())
+    }
+
+    /// Whether all it holds is the HL7 null, see [`NULL_VALUE`]
+    pub fn is_null(&self) -> bool {
+        !self.is_empty() && self.components.iter().all(|c| c.is_empty() || c.is_null())
     }
 
     /// Get the first component's value (most common case)
@@ -390,6 +418,19 @@ impl Field {
     /// Check if field is empty
     pub fn is_empty(&self) -> bool {
         self.repetitions.is_empty() || self.repetitions.iter().all(|r| r.is_empty())
+    }
+
+    /// Whether all it holds is the HL7 null, see [`NULL_VALUE`]
+    ///
+    /// ```
+    /// use vyna_hl7_core::field::{Field, NULL_VALUE};
+    ///
+    /// assert!(Field::from_value(NULL_VALUE).is_null());
+    /// assert!(!Field::from_value("DOE").is_null());
+    /// assert!(!Field::new().is_null());
+    /// ```
+    pub fn is_null(&self) -> bool {
+        !self.is_empty() && self.repetitions.iter().all(|r| r.is_empty() || r.is_null())
     }
 
     /// Get the first repetition's value (most common case)

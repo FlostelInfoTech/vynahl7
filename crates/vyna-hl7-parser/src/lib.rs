@@ -21,7 +21,7 @@ pub use streaming::{
     parse_streaming_with_config, process_with_handler, process_with_handler_with_config,
 };
 
-use chrono::NaiveDateTime;
+use jiff::civil::{Date, DateTime, Time};
 use vyna_hl7_core::{
     batch::{Batch, BatchHeader, BatchTrailer, File, FileHeader, FileTrailer},
     charset::CharacterSet,
@@ -319,9 +319,11 @@ fn extract_delimiters_with_config(input: &str, config: &ParserConfig) -> Result<
 /// ⚠️ Only right before a field separator or the end of the segment. Anything
 /// else there is a missing separator, which must stay an error.
 pub(crate) fn encoding_characters_end(input: &str, field_sep: char) -> usize {
-    let mut after = input.get(8..).unwrap_or("").chars();
+    // Blanks at the end of a line do not count, as in any other line.
+    let line = input.split(['\r', '\n']).next().unwrap_or("").trim_end();
+    let mut after = line.get(8..).unwrap_or("").chars();
     match (after.next(), after.next()) {
-        (Some(c), None | Some('\r' | '\n')) if c.is_ascii_punctuation() && c != field_sep => 9,
+        (Some(c), None) if c.is_ascii_punctuation() && c != field_sep => 9,
         (Some(c), Some(next))
             if c.is_ascii_punctuation() && c != field_sep && next == field_sep =>
         {
@@ -1134,7 +1136,7 @@ fn parse_segment_like_msh(
     Ok(segment)
 }
 
-/// Parse an HL7 datetime field into NaiveDateTime
+/// Parse an HL7 datetime field into DateTime
 ///
 /// HL7 datetime formats:
 /// - TS (v2.3-v2.5): YYYYMMDDHHMMSS[.SSSS][+/-ZZZZ]
@@ -1144,7 +1146,7 @@ fn parse_segment_like_msh(
 /// only absent or empty values yield `None`, so bad header datetimes
 /// can no longer vanish into an empty re-encoded field. A `.SSSS`
 /// fraction on a 14-digit head folds into nanoseconds.
-fn parse_datetime_field(label: &str, value: Option<&str>) -> Result<Option<NaiveDateTime>> {
+fn parse_datetime_field(label: &str, value: Option<&str>) -> Result<Option<DateTime>> {
     let Some(s) = value else {
         return Ok(None);
     };
@@ -1153,7 +1155,7 @@ fn parse_datetime_field(label: &str, value: Option<&str>) -> Result<Option<Naive
     }
 
     // Strip only a validated trailing [+/-]ZZZZ offset (we keep a
-    // NaiveDateTime); any other '+'/'-' or a malformed offset is an
+    // DateTime); any other '+'/'-' or a malformed offset is an
     // error, never silent truncation.
     let head = strip_validated_offset(label, s)?;
 
@@ -1169,7 +1171,7 @@ fn parse_datetime_field(label: &str, value: Option<&str>) -> Result<Option<Naive
             // ASCII-only, so byte slicing is a char boundary; digits
             // beyond nanosecond precision are truncated.
             let head9 = &frac[..frac.len().min(9)];
-            let mut nanos = head9.parse::<u32>().unwrap_or(u32::MAX);
+            let mut nanos = head9.parse::<i32>().unwrap_or(i32::MAX);
             for _ in head9.len()..9 {
                 nanos *= 10;
             }
@@ -1185,8 +1187,8 @@ fn parse_datetime_field(label: &str, value: Option<&str>) -> Result<Option<Naive
     }
     // The digits are ASCII (checked above), so these slices
     // are char boundaries and the parses cannot fail; out-of-range
-    // values fall out through from_ymd_opt/from_hms_nano_opt.
-    let num = |at: usize| digits[at..at + 2].parse::<u32>().unwrap_or(u32::MAX);
+    // values fall out through Date::new/Time::new.
+    let num = |at: usize| digits[at..at + 2].parse::<i8>().unwrap_or(i8::MAX);
     let (hour, minute, second) = match digits.len() {
         14 => (num(8), num(10), num(12)),
         12 => (num(8), num(10), 0),
@@ -1194,11 +1196,11 @@ fn parse_datetime_field(label: &str, value: Option<&str>) -> Result<Option<Naive
         8 => (0, 0, 0),
         _ => return Err(invalid_datetime(label)),
     };
-    let year = digits[0..4].parse::<i32>().unwrap_or(-1);
-    let date = chrono::NaiveDate::from_ymd_opt(year, num(4), num(6));
-    let time = chrono::NaiveTime::from_hms_nano_opt(hour, minute, second, nanos);
+    let year = digits[0..4].parse::<i16>().unwrap_or(-1);
+    let date = Date::new(year, num(4), num(6));
+    let time = Time::new(hour, minute, second, nanos);
     match (date, time) {
-        (Some(d), Some(t)) => Ok(Some(NaiveDateTime::new(d, t))),
+        (Ok(d), Ok(t)) => Ok(Some(DateTime::from_parts(d, t))),
         _ => Err(invalid_datetime(label)),
     }
 }
@@ -1238,7 +1240,6 @@ fn invalid_datetime(label: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{Datelike, Timelike};
     use proptest::prelude::*;
 
     /// Field text without wire-structural characters.
@@ -1765,13 +1766,13 @@ FTS|5";
         let dt = parse_datetime_field("BHS-7", Some("20240101120000.123"))
             .unwrap()
             .unwrap();
-        assert_eq!(dt.nanosecond(), 123_000_000);
+        assert_eq!(dt.subsec_nanosecond(), 123_000_000);
         assert_eq!((dt.hour(), dt.minute(), dt.second()), (12, 0, 0));
         // Fraction plus validated offset.
         let dt = parse_datetime_field("BHS-7", Some("20240101120000.123+0800"))
             .unwrap()
             .unwrap();
-        assert_eq!(dt.nanosecond(), 123_000_000);
+        assert_eq!(dt.subsec_nanosecond(), 123_000_000);
         // Fraction only on 14-digit heads; malformed fractions rejected.
         assert!(parse_datetime_field("BHS-7", Some("202401011200.123")).is_err());
         assert!(parse_datetime_field("BHS-7", Some("20240101120000.")).is_err());

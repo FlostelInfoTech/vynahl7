@@ -5,7 +5,7 @@
 //!
 //! Field Types Demonstrated:
 //! - String, u32, i32, i64, f64, bool (primitives)
-//! - NaiveDateTime, NaiveDate, NaiveTime, DateTime<Utc> (date/time)
+//! - DateTime, Date, Time, Timestamp (date/time)
 //! - Option<T> (optional fields)
 //! - Vec<T> (repeating fields)
 //! - Tuple types (components)
@@ -20,7 +20,7 @@
 //!
 //! Run with: cargo run --example real_world_adt
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use jiff::civil::{Date, DateTime, Time, date, time};
 use vyna_hl7_core::Delimiters;
 use vyna_hl7_custom::{CustomSegment, CustomSegmentError, MessageExt, z_segment};
 use vyna_hl7_parser::parse_message;
@@ -35,15 +35,15 @@ z_segment! {
     fields = {
         1 => patient_id: String,                                    // MRN
         2 => patient_name: (String, String, String, String, String), // Last^First^Middle^Suffix^Prefix
-        3 => birth_date: NaiveDate,                                 // YYYYMMDD
-        4 => birth_time: Option<NaiveTime>,                         // Optional: HHMMSS
+        3 => birth_date: Date,                                 // YYYYMMDD
+        4 => birth_time: Option<Time>,                         // Optional: HHMMSS
         5 => gender: String,                                        // M/F/O/U
         6 => ssn: Option<String>,                                   // Optional SSN
         7 => marital_status: Option<String>,                        // Optional: S/M/D/W
         8 => race: Option<String>,                                  // Optional race code
         9 => primary_language: Option<String>,                      // Optional language code
         10 => is_deceased: bool,                                    // Y/N
-        11 => death_datetime: Option<NaiveDateTime>,                // Optional: when died
+        11 => death_datetime: Option<DateTime>,                // Optional: when died
         12 => maiden_name: Option<(String, String)>,                // Optional: Last^First
         13 => multiple_birth_indicator: Option<bool>,               // Optional: Y/N
         14 => birth_order: Option<u32>,                             // Optional: 1, 2, 3...
@@ -78,8 +78,8 @@ z_segment! {
     id = "ZAD",
     fields = {
         1 => patient_id: String,
-        2 => admission_datetime: NaiveDateTime,                     // When admitted
-        3 => discharge_datetime: Option<NaiveDateTime>,             // When discharged (if applicable)
+        2 => admission_datetime: DateTime,                     // When admitted
+        3 => discharge_datetime: Option<DateTime>,             // When discharged (if applicable)
         4 => patient_class: String,                                 // I=Inpatient, O=Outpatient, E=Emergency
         5 => patient_type: String,                                  // Visit type code
         6 => admitting_doctor: (String, String, String),           // Last^First^Credentials
@@ -97,7 +97,7 @@ z_segment! {
 
 // ============================================================================
 // ZIN - Insurance Information Segment
-// Demonstrates: Vec<Tuple>, NaiveDate, i64, bool
+// Demonstrates: Vec<Tuple>, Date, i64, bool
 // ============================================================================
 z_segment! {
     ZIN,
@@ -106,8 +106,8 @@ z_segment! {
         1 => patient_id: String,
         2 => insurance_plans: Vec<(String, String, String, String)>, // PlanID^PlanName^GroupNumber^Priority
         3 => policy_numbers: Vec<String>,                           // Multiple policy numbers
-        4 => coverage_effective_date: NaiveDate,                    // When coverage starts
-        5 => coverage_expiration_date: Option<NaiveDate>,           // When coverage ends
+        4 => coverage_effective_date: Date,                    // When coverage starts
+        5 => coverage_expiration_date: Option<Date>,           // When coverage ends
         6 => policy_holder_name: Option<(String, String)>,          // Last^First (if different from patient)
         7 => relationship_to_patient: Option<String>,               // Self/Spouse/Child/etc
         8 => annual_deductible: i64,                                // Dollar amount (can be 0)
@@ -122,7 +122,7 @@ z_segment! {
 
 // ============================================================================
 // ZAL - Allergy Information Segment
-// Demonstrates: Vec<Tuple>, NaiveDateTime, u32
+// Demonstrates: Vec<Tuple>, DateTime, u32
 // ============================================================================
 z_segment! {
     ZAL,
@@ -131,9 +131,9 @@ z_segment! {
         1 => patient_id: String,
         2 => allergies: Vec<(String, String, String)>,              // AllergenCode^AllergenName^Severity
         3 => reactions: Vec<String>,                                // Reaction descriptions
-        4 => onset_datetime: Option<NaiveDateTime>,                 // When allergy discovered
+        4 => onset_datetime: Option<DateTime>,                 // When allergy discovered
         5 => verified_by: Option<(String, String, String)>,        // Doctor: Last^First^Credentials
-        6 => verification_datetime: Option<NaiveDateTime>,          // When verified
+        6 => verification_datetime: Option<DateTime>,          // When verified
         7 => severity_scores: Vec<u32>,                             // 1-10 severity (matches allergies)
         8 => is_life_threatening: bool,                             // Y/N
         9 => requires_epipen: bool,                                 // Y/N
@@ -150,8 +150,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("1. Creating Patient Information (ZPI):");
     println!("   -------------------------------------");
 
-    let birth_date = NaiveDate::from_ymd_opt(1985, 6, 15).unwrap();
-    let birth_time = NaiveTime::from_hms_opt(14, 30, 0).unwrap();
+    let birth_date = date(1985, 6, 15);
+    let birth_time = time(14, 30, 0, 0);
 
     let zpi = ZPI::builder()
         .patient_id("MRN-123456")
@@ -205,10 +205,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("\n2. Creating Admission Details (ZAD):");
     println!("   ----------------------------------");
 
-    let admission_dt = NaiveDate::from_ymd_opt(2025, 1, 19)
-        .unwrap()
-        .and_hms_opt(10, 30, 0)
-        .unwrap();
+    let admission_dt = date(2025, 1, 19).at(10, 30, 0, 0);
 
     let zad = ZAD::builder()
         .patient_id("MRN-123456")
@@ -277,8 +274,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("\n3. Creating Insurance Information (ZIN):");
     println!("   -------------------------------------");
 
-    let coverage_start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
-    let coverage_end = NaiveDate::from_ymd_opt(2025, 12, 31).unwrap();
+    let coverage_start = date(2024, 1, 1);
+    let coverage_end = date(2025, 12, 31);
 
     let zin = ZIN::builder()
         .patient_id("MRN-123456")
@@ -348,14 +345,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("\n4. Creating Allergy Information (ZAL):");
     println!("   -----------------------------------");
 
-    let onset_dt = NaiveDate::from_ymd_opt(2020, 3, 15)
-        .unwrap()
-        .and_hms_opt(0, 0, 0)
-        .unwrap();
-    let verified_dt = NaiveDate::from_ymd_opt(2020, 3, 16)
-        .unwrap()
-        .and_hms_opt(9, 0, 0)
-        .unwrap();
+    let onset_dt = date(2020, 3, 15).at(0, 0, 0, 0);
+    let verified_dt = date(2020, 3, 16).at(9, 0, 0, 0);
 
     let zal = ZAL::builder()
         .patient_id("MRN-123456")
@@ -456,7 +447,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         zpi.patient_name.2,
         zpi.patient_name.3,
         zpi.patient_name.4,
-        zpi.birth_date.format("%Y%m%d"),
+        zpi.birth_date.strftime("%Y%m%d"),
         zpi.gender,
         zpi_encoded,
         zad_encoded,
@@ -541,10 +532,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("   ✓ i64 - Large dollar amounts (deductible, OOP)");
     println!("   ✓ f64 - Precise dollar amounts (charges, copay)");
     println!("   ✓ bool - Flags (deceased, readmission, pre-auth)");
-    println!("   ✓ NaiveDate - Birth dates, coverage dates");
-    println!("   ✓ NaiveTime - Birth time");
-    println!("   ✓ NaiveDateTime - Admission, onset, verification times");
-    println!("   ✓ DateTime<Utc> - (Available for UTC timestamps)");
+    println!("   ✓ Date - Birth dates, coverage dates");
+    println!("   ✓ Time - Birth time");
+    println!("   ✓ DateTime - Admission, onset, verification times");
+    println!("   ✓ Timestamp - (Available for UTC timestamps)");
     println!("   ✓ Option<T> - All optional fields");
     println!("   ✓ Vec<T> - Policy numbers, reactions, auth numbers");
     println!("   ✓ (String, String, ...) - Names, locations");

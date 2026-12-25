@@ -222,7 +222,7 @@
     "PID": {
       "name": "Patient Identification",
       "required": true,
-      "repeating": false,
+      "repeating": true,
       "fields": {
         "1": {
           "name": "Set ID - PID",
@@ -614,7 +614,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 1
+          "max_length": 2
         },
         "25": {
           "name": "Birth Order",
@@ -641,7 +641,7 @@
     "PV1": {
       "name": "Patient Visit",
       "required": true,
-      "repeating": false,
+      "repeating": true,
       "fields": {
         "1": {
           "name": "Set ID - PV1",
@@ -1473,7 +1473,7 @@
     "PV2": {
       "name": "Patient Visit - Additional Information",
       "required": false,
-      "repeating": false,
+      "repeating": true,
       "fields": {
         "1": {
           "name": "Prior Pending Location",
@@ -1829,7 +1829,7 @@
           "data_type": "ID",
           "required": false,
           "repeating": false,
-          "max_length": 2,
+          "max_length": 5,
           "table_id": "0080"
         },
         "11": {
@@ -1837,7 +1837,7 @@
           "data_type": "ID",
           "required": true,
           "repeating": false,
-          "max_length": 1,
+          "max_length": 2,
           "table_id": "0085"
         },
         "12": {

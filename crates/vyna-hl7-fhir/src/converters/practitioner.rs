@@ -2,11 +2,13 @@
 //!
 //! Based on HL7 v2-to-FHIR mapping for practitioner information
 
+use super::codes;
+use super::identifiers::authority_at;
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::practitioner::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming HL7 v2 practitioner data to FHIR Practitioner resources
 pub struct PractitionerConverter;
@@ -110,11 +112,8 @@ impl PractitionerConverter {
             };
 
             // XCN-9: Assigning Authority (component 9, 1-based indexing)
-            if let Ok(Some(authority)) = terser.get(&format!("{}-9", base_path))
-                && !authority.is_empty()
-            {
-                identifier.system = Some(format!("urn:oid:{}", authority));
-            }
+            (identifier.system, identifier.assigner) =
+                authority_at(terser, &format!("{base_path}-9"));
 
             // XCN-13: Identifier Type Code (component 13, 1-based indexing)
             if let Ok(Some(id_type)) = terser.get(&format!("{}-13", base_path))
@@ -132,7 +131,7 @@ impl PractitionerConverter {
             }
 
             practitioner.identifier = Some(vec![identifier]);
-            practitioner.id = Some(id_number.to_string());
+            practitioner.id = Some(super::fhir_id(id_number));
         }
 
         // XCN-2 through XCN-6: Name components -> Practitioner.name.
@@ -186,15 +185,7 @@ impl PractitionerConverter {
                 suffix: None,
             };
 
-            if let Some(name_type) = name_type {
-                name.use_ = Some(match name_type {
-                    "L" => "official".to_string(),
-                    "M" => "maiden".to_string(),
-                    "N" => "nickname".to_string(),
-                    "T" => "temp".to_string(),
-                    _ => "usual".to_string(),
-                });
-            }
+            name.use_ = name_type.and_then(codes::name_use);
 
             match (given, middle) {
                 (Some(given), middle) => {

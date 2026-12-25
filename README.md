@@ -104,16 +104,16 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-vyna-hl7-core = "0.12.0"
-vyna-hl7-parser = "0.12.0"
-vyna-hl7-terser = "0.12.0"
-vyna-hl7-validator = "0.12.0"
-vyna-hl7-conformance = "0.12.0"   # Optional: for conformance profile validation
-vyna-hl7-orchestration = "0.12.0" # Optional: for routing, filtering, and workflows
-vyna-hl7-custom = "0.12.0"        # Optional: for custom Z-segment support
-vyna-hl7-mllp = "0.12.0"          # Optional: for MLLP network support with TLS/mTLS (intra-organization)
-vyna-hl7-http = "0.12.0"          # Optional: for HTTP transport with TLS/mTLS (inter-organization)
-vyna-hl7-fhir = "0.12.0"          # Optional: for FHIR conversion (12 converters)
+vyna-hl7-core = "0.13.0"
+vyna-hl7-parser = "0.13.0"
+vyna-hl7-terser = "0.13.0"
+vyna-hl7-validator = "0.13.0"
+vyna-hl7-conformance = "0.13.0"   # Optional: for conformance profile validation
+vyna-hl7-orchestration = "0.13.0" # Optional: for routing, filtering, and workflows
+vyna-hl7-custom = "0.13.0"        # Optional: for custom Z-segment support
+vyna-hl7-mllp = "0.13.0"          # Optional: for MLLP network support with TLS/mTLS (intra-organization)
+vyna-hl7-http = "0.13.0"          # Optional: for HTTP transport with TLS/mTLS (inter-organization)
+vyna-hl7-fhir = "0.13.0"          # Optional: for FHIR conversion (12 converters)
 ```
 
 ### Parsing a Message
@@ -173,7 +173,7 @@ let delims = Delimiters::default();
 msh.add_field(Field::from_value("|"));
 msh.add_field(Field::from_value("^~\\&"));
 msh.set_field_value(3, "MyApp")?;
-msh.set_field_value(9, "ADT^A01")?;
+msh.set_field(9, Field::from_delimited("ADT^A01"))?; // splits at ^
 message.add_segment(msh);
 
 // Use Terser to set values
@@ -232,13 +232,13 @@ if vocab_result.is_valid() {
 }
 
 // Site-local codes: extend a standard table instead of weakening the
-// validator (here: NDC drug codes alongside CVX in table 0292)
-let mut validator = Validator::for_message_type(Version::V2_5, "RDE", "O11")?;
+// validator (here: a hospital service in table 0069)
+let mut validator = Validator::for_message_type(Version::V2_5, "ADT", "A01")?;
 validator
     .table_registry_mut()
-    .get_table_mut("0292")
+    .get_table_mut("0069")
     .unwrap()
-    .add_value("00093-0058", "Lorazepam 1mg tablet (site NDC)", false);
+    .add_value("ORT", "Orthopedics (site code)", false);
 
 // Conformance profile validation
 use vyna_hl7_conformance::{ProfileParser, ConformanceValidator};
@@ -322,88 +322,51 @@ if !result.passed() {
 VynaHL7 provides a comprehensive orchestration framework for building message processing workflows:
 
 ```rust
+use vyna_hl7_core::Message;
 use vyna_hl7_orchestration::{
-    MessageOrchestrator, RetryConfig,
-    ContentRouter, MessageFilter,
-    OrchestrationError,
+    filtering::MessageFilter,
+    orchestration::{MessageOrchestrator, RetryConfig},
+    routing::ContentRouter,
 };
 use vyna_hl7_terser::Terser;
 
-// Create a filter for production messages
-let mut filter = MessageFilter::new();
-filter.add_rule("production_only", |msg| {
-    let terser = Terser::new(msg);
-    terser.get("MSH-11").ok().flatten().as_deref() == Some("P")
-});
-
-// Create a multi-step orchestration workflow
-let mut orchestrator = MessageOrchestrator::new();
-
-orchestrator
-    .add_step("validate", |msg| {
-        Box::pin(async move {
-            // Validation logic
-            Ok(msg)
-        })
-    })
-    .add_step_with_retry(
-        "enrich",
-        |msg| {
-            Box::pin(async move {
-                // Enrichment logic with external service call
-                Ok(msg)
-            })
-        },
-        RetryConfig::standard(), // 3 attempts, 100ms delay
-    )
-    .add_step("transform", |msg| {
-        Box::pin(async move {
-            // Transformation logic
-            Ok(msg)
-        })
+async fn process(message: Message) -> Result<(), Box<dyn std::error::Error>> {
+    // 1. Filter: production messages only
+    let mut filter = MessageFilter::new();
+    filter.add_rule("production_only", |msg| {
+        Terser::new(msg).get("MSH-11").ok().flatten() == Some("P")
     });
-
-// Set error handler
-orchestrator.set_error_handler(|step_name, error, _msg| {
-    Box::pin(async move {
-        eprintln!("Error in {}: {}", step_name, error);
-    })
-});
-
-// Create a content-based router
-let mut router = ContentRouter::new();
-
-router.add_route(
-    "adt_handler",
-    |msg| {
-        let terser = Terser::new(msg);
-        terser.get("MSH-9-1").ok().flatten().as_deref() == Some("ADT")
-    },
-    |msg| {
-        Box::pin(async move {
-            println!("Routing to ADT handler");
-            Ok(msg)
-        })
-    },
-);
-
-router.set_default_handler(|msg| {
-    Box::pin(async move {
-        println!("Routing to default handler");
-        Ok(msg)
-    })
-});
-
-// Execute complete workflow
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // 1. Filter
     filter.filter(&message)?;
 
-    // 2. Orchestrate
+    // 2. Orchestrate: a workflow of several steps
+    let mut orchestrator = MessageOrchestrator::new();
+    orchestrator
+        .add_step("validate", |msg| async move { Ok(msg) })
+        .add_step_with_retry(
+            "enrich", // calls an external service
+            |msg| async move { Ok(msg) },
+            RetryConfig::standard(), // 3 attempts, 100ms delay
+        )
+        .add_step("transform", |msg| async move { Ok(msg) });
+    orchestrator.set_error_handler(|step_name, error, _msg| async move {
+        eprintln!("Error in {step_name}: {error}");
+    });
     let processed = orchestrator.execute(message).await?;
 
-    // 3. Route
+    // 3. Route by content
+    let mut router = ContentRouter::new();
+    router.add_route(
+        "adt_handler",
+        |msg| Terser::new(msg).get("MSH-9-1").ok().flatten() == Some("ADT"),
+        |msg| async move {
+            println!("Routing to ADT handler");
+            Ok(msg)
+        },
+    );
+    router.set_default_handler(|msg| async move {
+        println!("Routing to default handler");
+        Ok(msg)
+    });
     router.route(processed).await?;
 
     Ok(())
@@ -412,7 +375,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 **Features:**
 - Multi-step async workflows with tokio
-- Configurable retry logic with exponential backoff
+- Configurable retry logic with linear backoff
 - Content-based routing with predicates
 - Message filtering (AND/OR logic)
 - Error handling and recovery
@@ -421,6 +384,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ### MLLP Server
 
 ```rust
+use vyna_hl7_core::builders::ack::AckBuilder;
 use vyna_hl7_mllp::MllpServer;
 
 #[tokio::main]
@@ -428,13 +392,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server = MllpServer::bind("127.0.0.1:2575").await?;
 
     loop {
-        let mut conn = server.accept().await?;
+        // One failed connection must not stop the server.
+        let mut conn = match server.accept().await {
+            Ok(conn) => conn,
+            Err(e) => {
+                eprintln!("accept failed: {e}");
+                continue;
+            }
+        };
 
         tokio::spawn(async move {
-            let message = conn.receive_message().await?;
-            // Process message...
-            let ack = create_ack(&message)?;
-            conn.send_message(&ack).await?;
+            while let Ok(message) = conn.receive_message().await {
+                // Process message...
+                let Ok(ack) = AckBuilder::for_message(&message).accept().build() else {
+                    break;
+                };
+                if let Err(e) = conn.send_message(&ack).await {
+                    eprintln!("send failed: {e}");
+                    break;
+                }
+            }
         });
     }
 }
@@ -443,16 +420,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ### MLLP Client
 
 ```rust
+use vyna_hl7_core::Version;
+use vyna_hl7_core::builders::adt::AdtBuilder;
 use vyna_hl7_mllp::MllpClient;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut client = MllpClient::connect("127.0.0.1:2575").await?;
 
+    let message = AdtBuilder::a01(Version::V2_5)
+        .patient_id("12345")
+        .patient_name("DOE", "JOHN")
+        .build()?;
     let ack = client.send_message(&message).await?;
-    println!("Received ACK: {}", ack.get_control_id().unwrap());
+    println!("Received ACK: {:?}", ack.get_control_id());
 
     client.close().await?;
+    Ok(())
 }
 ```
 
@@ -474,6 +458,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Optional: .with_auth("username".into(), "password".into());
 
     server.serve("127.0.0.1:8080").await?;
+    Ok(())
 }
 ```
 
@@ -498,13 +483,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let ack = client.send_message(&message).await?;
     println!("ACK received: {:?}", ack.get_control_id());
+    Ok(())
 }
 ```
 
 ### MLLP with TLS/mTLS
 
 ```rust
-use vyna_hl7_mllp::{MllpServer, MllpClient, tls::{TlsServerConfig, TlsClientConfig}};
+use vyna_hl7_mllp::{MllpServer, tls::TlsServerConfig};
 
 // Server with TLS
 #[tokio::main]
@@ -513,14 +499,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server = MllpServer::bind_tls("127.0.0.1:2575", tls_config).await?;
 
     loop {
-        let mut conn = server.accept().await?;
-        tokio::spawn(async move {
-            let message = conn.receive_message().await?;
-            let ack = create_ack(&message)?;
-            conn.send_message(&ack).await?;
-        });
+        // One failed connection must not stop the server.
+        let mut conn = match server.accept().await {
+            Ok(conn) => conn,
+            Err(e) => {
+                eprintln!("accept failed: {e}");
+                continue;
+            }
+        };
+        // ... receive_message / send_message as in the plain server
     }
 }
+```
+
+```rust
+use vyna_hl7_core::Version;
+use vyna_hl7_core::builders::adt::AdtBuilder;
+use vyna_hl7_mllp::{MllpClient, tls::TlsClientConfig};
 
 // Client with TLS
 #[tokio::main]
@@ -528,9 +523,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tls_config = TlsClientConfig::with_ca_cert("ca-cert.pem")?;
     let mut client = MllpClient::connect_tls("127.0.0.1:2575", "localhost", tls_config).await?;
 
+    let message = AdtBuilder::a01(Version::V2_5)
+        .patient_id("12345")
+        .patient_name("DOE", "JOHN")
+        .build()?;
     let ack = client.send_message(&message).await?;
     client.close().await?;
+    Ok(())
 }
+```
+
+```rust
+use vyna_hl7_mllp::tls::{TlsClientConfig, TlsServerConfig};
 
 // Server with mTLS (client certificate verification)
 let tls_config = TlsServerConfig::with_mtls(
@@ -550,18 +554,30 @@ let tls_config = TlsClientConfig::with_mtls(
 ### HTTP with TLS/mTLS
 
 ```rust
-use vyna_hl7_http::{HttpServer, HttpClient, tls::{TlsServerConfig, TlsClientConfig}};
+use std::sync::Arc;
+use vyna_hl7_core::Message;
+use vyna_hl7_core::builders::ack::AckBuilder;
+use vyna_hl7_http::{HttpServer, tls::TlsServerConfig};
 
 // Server with TLS
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tls_config = TlsServerConfig::new("server-cert.pem", "server-key.pem")?;
     let server = HttpServer::new()
-        .with_handler(handler)
+        .with_handler(Arc::new(|message: Message| {
+            Ok(AckBuilder::for_message(&message).accept().build()?)
+        }))
         .with_tls(tls_config);
 
     server.serve_tls("127.0.0.1:8443").await?;
+    Ok(())
 }
+```
+
+```rust
+use vyna_hl7_core::Version;
+use vyna_hl7_core::builders::adt::AdtBuilder;
+use vyna_hl7_http::{HttpClient, tls::TlsClientConfig};
 
 // Client with TLS
 #[tokio::main]
@@ -569,15 +585,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tls_config = TlsClientConfig::with_ca_cert("ca-cert.pem")?;
     let client = HttpClient::new("https://example.com/hl7")?.with_tls(tls_config)?;
 
+    let message = AdtBuilder::a01(Version::V2_5)
+        .patient_id("12345")
+        .patient_name("DOE", "JOHN")
+        .build()?;
     let ack = client.send_message(&message).await?;
+    println!("ACK received: {:?}", ack.get_control_id());
+    Ok(())
 }
 ```
 
 ### Testing Infrastructure
 
 ```rust
-use vyna_hl7_mllp::testing::MockMllpServer;
-use vyna_hl7_http::testing::MockHttpServer;
+use vyna_hl7_core::builders::{ack::AckBuilder, adt::AdtBuilder};
+use vyna_hl7_core::{Message, Version};
+use vyna_hl7_http::{HttpClient, testing::MockHttpServer};
+use vyna_hl7_mllp::{MllpClient, testing::MockMllpServer};
+
+fn test_message() -> Message {
+    AdtBuilder::a01(Version::V2_5).patient_id("12345").build().unwrap()
+}
 
 // Mock MLLP server for integration tests
 #[tokio::test]
@@ -585,14 +613,14 @@ async fn test_mllp_integration() {
     let server = MockMllpServer::new()
         .with_handler(|msg| {
             // Custom message handler
-            Ok(create_ack(&msg))
+            AckBuilder::for_message(&msg).accept().build()
         })
         .start()
         .await
         .unwrap();
 
     let mut client = MllpClient::connect(&server.url()).await.unwrap();
-    let ack = client.send_message(&test_message).await.unwrap();
+    let ack = client.send_message(&test_message()).await.unwrap();
     // Assertions...
 
     server.shutdown().await.unwrap();
@@ -611,7 +639,7 @@ async fn test_http_integration() {
         .unwrap()
         .with_auth("user".to_string(), "pass".to_string());
 
-    let ack = client.send_message(&test_message).await.unwrap();
+    let ack = client.send_message(&test_message()).await.unwrap();
     // Assertions...
 
     server.shutdown().await.unwrap();
@@ -681,7 +709,7 @@ let hl7 = r"MSH|^~\&|SendApp|SendFac|RecApp|RecFac|20240315||ADT^A01|12345|P|2.5
 PID|1|12345|67890^^^MRN|DOE^JOHN^A||19800101|M
 ZPV|OUTPATIENT|V12345|O|CARDIO";
 
-let message = parse_message(hl7)?;
+let mut message = parse_message(hl7)?;
 
 // Extract the custom segment
 if let Some(zpv) = message.get_custom_segment::<ZPV>()? {
@@ -704,7 +732,7 @@ message.add_custom_segment(new_zpv);
 - Type-safe segment definitions with compile-time validation
 - Fluent builder API for ergonomic segment creation
 - Custom validation hooks for business rules
-- Support for primitive types, DateTime (chrono), Option<T>, Vec<T> (repeating fields), tuple types (components), and Vec<Tuple> (repeating components)
+- Support for primitive types, dates and times (jiff), Option<T>, Vec<T> (repeating fields), tuple types (components), and Vec<Tuple> (repeating components)
 - Zero overhead for standard HL7 segments
 
 See [vyna-hl7-custom/README.md](crates/vyna-hl7-custom/README.md) for complete documentation and examples.
@@ -736,9 +764,9 @@ let query = QbpQ22Builder::new(Version::V2_5_1)
 let mut pid1 = Segment::new("PID");
 pid1.add_field(Field::from_value("1"));
 pid1.add_field(Field::from_value(""));
-pid1.add_field(Field::from_value("1001^^^MPI^MR"));
+pid1.add_field(Field::from_delimited("1001^^^MPI^MR"));
 pid1.add_field(Field::from_value(""));
-pid1.add_field(Field::from_value("SMITH^JOHN^A"));
+pid1.add_field(Field::from_delimited("SMITH^JOHN^A"));
 pid1.add_field(Field::from_value(""));
 pid1.add_field(Field::from_value("19850610"));
 pid1.add_field(Field::from_value("M"));
@@ -750,7 +778,7 @@ let response = RspK22Builder::new(Version::V2_5_1)
     .receiving_facility("WESTCLIN")
     .in_response_to("Q-20231115-045")
     .query_tag("987654321")
-    .query_name("Q22^Find Candidates^HL7")
+    .query_name("Q22^Find Candidates^HL70471")
     .query_response_status("OK")
     .hit_counts(247, 1, 246)  // 247 total, 1 in response, 246 remaining
     .add_segment(pid1)
@@ -761,7 +789,7 @@ let parser = QueryResultParser::new(&response);
 let ack = parser.parse_acknowledgment()?;
 
 println!("Status: {:?}", ack.status);  // OK
-println!("Total matches: {}", ack.total_records());  // 247
+println!("Total matches: {:?}", ack.total_records());  // Some(247)
 println!("Has more data: {}", ack.has_more_data());  // true
 
 // Extract patient data

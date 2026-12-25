@@ -2,7 +2,7 @@
 //!
 //! Based on HL7 v2-to-FHIR mapping: <https://build.fhir.org/ig/HL7/v2-to-fhir/ConceptMap-segment-obx-to-observation.html>
 
-use super::coding_systems::convert_coding_system;
+use super::codes;
 use super::patient::{
     hl7_fraction_suffix, split_hl7_offset, valid_hl7_date, valid_hl7_hour_min, valid_hl7_time,
     valid_hl7_year_month,
@@ -10,8 +10,8 @@ use super::patient::{
 use crate::error::{ConversionError, ConversionResult};
 use crate::resources::common::*;
 use crate::resources::observation::*;
+use crate::terser::Terser;
 use vyna_hl7_core::Message;
-use vyna_hl7_terser::Terser;
 
 /// Converter for transforming OBX segments to FHIR Observation resources
 pub struct ObservationConverter;
@@ -72,49 +72,8 @@ impl ObservationConverter {
         } else {
             format!("OBX({})-3", obx_index + 1)
         };
-        let code = if let Ok(Some(code_id)) = terser.get(&code_path)
-            && !code_id.is_empty()
-        {
-            let mut coding = Coding {
-                system: None,
-                version: None,
-                code: Some(code_id.to_string()),
-                display: None,
-            };
-
-            // OBX-3-2: Text (second component, 1-based indexing)
-            if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-                && !text.is_empty()
-            {
-                coding.display = Some(text.to_string());
-            }
-
-            // OBX-3-3: Name of Coding System (third component, 1-based indexing)
-            if let Ok(Some(system)) = terser.get(&format!("{}-3", code_path))
-                && !system.is_empty()
-            {
-                coding.system = Some(convert_coding_system(system));
-            }
-
-            CodeableConcept {
-                coding: Some(vec![coding]),
-                text: None,
-            }
-        } else if let Ok(Some(text)) = terser.get(&format!("{}-2", code_path))
-            && !text.is_empty()
-        {
-            // Text-only: empty code with valued text keeps the
-            // observation, like OBR-4 and the OBX-5 coded arms.
-            CodeableConcept {
-                coding: None,
-                text: Some(text.to_string()),
-            }
-        } else {
-            return Err(ConversionError::MissingField(
-                "OBX-3".to_string(),
-                "OBX".to_string(),
-            ));
-        };
+        let code = codes::concept_at(&terser, &code_path, None)
+            .ok_or_else(|| ConversionError::MissingField("OBX-3".to_string(), "OBX".to_string()))?;
 
         // OBX-11: Observation Result Status -> Observation.status
         let status_path = if obx_index == 0 {
@@ -151,20 +110,12 @@ impl ObservationConverter {
             format!("OBX({})-5", obx_index + 1)
         };
         if let Ok(Some(value)) = terser.get(&value_path) {
-            // A text-only CE/CWE (empty component 1, valued component
-            // 2) still converts, like the allergy converter; other
-            // types keep the whole-field empty check, and a coded
-            // value with both components empty is still absent.
-            let text_only_coded = value.is_empty()
-                && matches!(value_type, "CE" | "CWE")
-                && terser
-                    .get(&format!("{value_path}-2"))
-                    .ok()
-                    .flatten()
-                    .is_some_and(|text| !text.is_empty());
+            // A CE or CWE may have only a text or an alternate code.
+            let coded = matches!(value_type, "CE" | "CWE")
+                && codes::concept_at(&terser, &value_path, None).is_some();
             let lines = observation_lines(message, obx_index, value_type);
             let valued = lines.iter().filter(|line| !line.is_empty()).count();
-            let convertible = !value.is_empty() || text_only_coded || value_type == "SN";
+            let convertible = !value.is_empty() || coded || value_type == "SN";
             if valued == 1 && convertible {
                 Self::set_observation_value(
                     &mut observation,
@@ -198,8 +149,7 @@ impl ObservationConverter {
                 .chain(range.flat_map(|range| range.low.iter_mut().chain(&mut range.high)))
                 .chain(ratio.flat_map(|ratio| &mut ratio.numerator));
             for quantity in quantities {
-                quantity.unit = Some(units.to_string());
-                quantity.code = Some(units.to_string());
+                codes::set_unit(quantity, &terser, &units_path);
             }
             // Numbers shown as text would lose their unit.
             if matches!(value_type, "NM" | "SN")
@@ -266,10 +216,7 @@ impl ObservationConverter {
                     .filter(|s| !s.is_empty());
                 interpretations.push(CodeableConcept {
                     coding: Some(vec![Coding {
-                        system: Some(
-                            "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation"
-                                .to_string(),
-                        ),
+                        system: codes::interpretation_system(&terser, &base, interp),
                         version: None,
                         code: Some(interp.to_string()),
                         display: interp_text.map(|text| text.to_string()),
@@ -291,7 +238,9 @@ impl ObservationConverter {
         if let Ok(Some(datetime)) = terser.get(&datetime_path)
             && !datetime.is_empty()
         {
-            observation.effective_date_time = Some(Self::convert_datetime(datetime)?);
+            observation.effective_date_time = Some(Self::convert_datetime(
+                &super::in_message_zone(&terser, datetime),
+            )?);
         }
 
         // OBX-16: Responsible Observer -> Observation.performer
@@ -304,7 +253,7 @@ impl ObservationConverter {
             && !observer_id.is_empty()
         {
             let mut reference = Reference {
-                reference: Some(format!("Practitioner/{}", observer_id)),
+                reference: Some(super::reference_to("Practitioner", observer_id)),
                 type_: Some("Practitioner".to_string()),
                 identifier: None,
                 display: None,
@@ -352,13 +301,7 @@ impl ObservationConverter {
                         "non-numeric value".to_string(),
                     )
                 })?;
-                observation.value_quantity = Some(Quantity {
-                    comparator: None,
-                    value: Some(numeric_value),
-                    unit: None,
-                    system: Some("http://unitsofmeasure.org".to_string()),
-                    code: None,
-                });
+                observation.value_quantity = Some(codes::number(numeric_value));
             }
             "ST" | "TX" | "FT" => {
                 // String, Text, Formatted Text
@@ -373,13 +316,7 @@ impl ObservationConverter {
                         .flatten()
                         .unwrap_or("")
                 };
-                let quantity = |number: f64| Quantity {
-                    comparator: None,
-                    value: Some(number),
-                    unit: None,
-                    system: Some("http://unitsofmeasure.org".to_string()),
-                    code: None,
-                };
+                let quantity = codes::number;
                 let plain = matches!(part(1), "" | "=");
                 match (finite_number(part(2)), part(3), finite_number(part(4))) {
                     (Some(number), "", None)
@@ -408,43 +345,7 @@ impl ObservationConverter {
                 }
             }
             "CE" | "CWE" => {
-                // Component 2: Text (1-based indexing)
-                let text = terser
-                    .get(&format!("{value_path}-2"))
-                    .ok()
-                    .flatten()
-                    .filter(|text| !text.is_empty());
-                if value.is_empty() {
-                    // Text-only: the gate guarantees text is present.
-                    observation.value_codeable_concept = Some(CodeableConcept {
-                        coding: None,
-                        text: text.map(|text| text.to_string()),
-                    });
-                    return Ok(());
-                }
-                // Coded Element
-                let mut coding = Coding {
-                    system: None,
-                    version: None,
-                    code: Some(value.to_string()),
-                    display: None,
-                };
-
-                if let Some(text) = text {
-                    coding.display = Some(text.to_string());
-                }
-
-                // Component 3: Coding System (1-based indexing)
-                if let Ok(Some(system)) = terser.get(&format!("{}-3", value_path))
-                    && !system.is_empty()
-                {
-                    coding.system = Some(convert_coding_system(system));
-                }
-
-                observation.value_codeable_concept = Some(CodeableConcept {
-                    coding: Some(vec![coding]),
-                    text: None,
-                });
+                observation.value_codeable_concept = codes::concept_at(terser, value_path, None);
             }
             "DT" => {
                 // Date
@@ -461,7 +362,9 @@ impl ObservationConverter {
             }
             "TS" | "DTM" => {
                 // Timestamp, DateTime
-                observation.value_date_time = Some(Self::convert_datetime(value)?);
+                observation.value_date_time = Some(Self::convert_datetime(
+                    &super::in_message_zone(terser, value),
+                )?);
             }
             _ => {
                 // Default to string for unknown types
@@ -474,20 +377,20 @@ impl ObservationConverter {
 
     /// Convert OBX-11 status code to FHIR Observation status
     fn convert_status(code: &str) -> String {
-        // IG ConceptMap table-hl70085-to-observation-status adds
-        // A -> amended and W -> entered-in-error; the R/I/S
-        // arms are existing extensions, left as they are.
+        // The v2-to-FHIR guide maps A, C, D, F, P, X and W. For the others the
+        // meanings in table 0085 are matched to those of FHIR.
         match code {
-            "R" | "O" => "registered",
-            "P" => "preliminary",
-            "F" => "final",
+            // O: no result; I: specimen in lab, results pending.
+            "O" | "I" => "registered",
+            // R: entered, not verified; S: partial results.
+            "P" | "R" | "S" => "preliminary",
+            // V: final results reviewed and confirmed.
+            "F" | "V" => "final",
             "C" => "corrected",
-            "A" => "amended",
+            // B: final results with further information appended.
+            "A" | "B" => "amended",
             "X" => "cancelled",
-            "D" => "entered-in-error",
-            "W" => "entered-in-error",
-            "I" => "preliminary",
-            "S" => "preliminary",
+            "D" | "W" => "entered-in-error",
             // U: changed to final without retransmitting the result.
             "U" | "" => "final",
             // Never report a result as final that the sender did not.
@@ -557,7 +460,7 @@ impl ObservationConverter {
         } else if bytes.len() >= 12 && bytes[..12].iter().all(|b| b.is_ascii_digit()) {
             if valid_hl7_date(&stem[0..8]) && valid_hl7_hour_min(&stem[8..12]) {
                 Ok(format!(
-                    "{}-{}-{}T{}:{}{}",
+                    "{}-{}-{}T{}:{}:00{}",
                     &stem[0..4],
                     &stem[4..6],
                     &stem[6..8],
@@ -668,7 +571,13 @@ fn observation_lines(message: &Message, obx_index: usize, value_type: &str) -> V
             let parts: Vec<&str> = component
                 .subcomponents
                 .iter()
-                .map(|sub| sub.value.as_str())
+                .map(|sub| {
+                    if sub.is_null() {
+                        ""
+                    } else {
+                        sub.value.as_str()
+                    }
+                })
                 .collect();
             valued |= parts.iter().any(|part| !part.is_empty());
             components.push(parts.join(&subcomponent_separator));
@@ -808,7 +717,7 @@ mod tests {
     fn test_datetime_preserves_minutes_and_zone() {
         assert_eq!(
             ObservationConverter::convert_datetime("202403151000").unwrap(),
-            "2024-03-15T10:00"
+            "2024-03-15T10:00:00"
         );
         assert_eq!(
             ObservationConverter::convert_datetime("20240315100000+0500").unwrap(),
@@ -1033,11 +942,9 @@ mod tests {
     }
 
     #[test]
-    fn test_value_quantity_carries_ucum_system_and_code() {
-        // Units carry the UCUM system and code, like the
-        // immunization dose quantity and the specimen quantity.
+    fn test_value_quantity_carries_its_unit() {
         let hl7 = "MSH|^~\\&|A|B|C|D|20240315||ORU^R01|1|P|2.5\r\
-                   OBX|1|NM|WBC^W^LN||7.5|mg/dL|||||F";
+                   OBX|1|NM|WBC^W^LN||7.5|mg/dL^^UCUM|||||F";
         let message = parse_message(hl7).unwrap();
         let obs = &ObservationConverter::convert_all(&message).unwrap()[0];
         let quantity = obs.value_quantity.as_ref().unwrap();
@@ -1053,8 +960,7 @@ mod tests {
     #[test]
     fn test_obx11_maps_aw_per_ig_concept_map() {
         // IG ConceptMap table-hl70085-to-observation-status: A ->
-        // amended, W -> entered-in-error. The R/I/S arms are
-        // existing extensions and stay as they are.
+        // amended, W -> entered-in-error. It leaves out the others.
         let message_for = |status: &str| {
             parse_message(&format!(
                 "MSH|^~\\&|A|B|C|D|20240315||ORU^R01|1|P|2.5\r\
@@ -1065,8 +971,12 @@ mod tests {
         for (status, expected) in [
             ("A", "amended"),
             ("W", "entered-in-error"),
-            ("R", "registered"),
-            ("I", "preliminary"),
+            ("R", "preliminary"),
+            ("I", "registered"),
+            ("O", "registered"),
+            ("V", "final"),
+            ("B", "amended"),
+            ("N", "unknown"),
             ("S", "preliminary"),
             ("F", "final"),
         ] {

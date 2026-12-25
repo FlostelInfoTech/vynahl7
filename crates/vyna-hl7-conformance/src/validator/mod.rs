@@ -442,7 +442,12 @@ impl ConformanceValidator {
                 // predicate that fails to parse is a profile bug, not a
                 // message fault: warn so it is visible without failing
                 // an otherwise conformant message.
-                match crate::predicate::PredicateEvaluator::evaluate(predicate, message) {
+                match crate::predicate::PredicateEvaluator::evaluate_in_segment(
+                    predicate,
+                    message,
+                    segment_id,
+                    segment_index + 1,
+                ) {
                     Ok(actual_usage) => {
                         // Recursively validate with the evaluated usage
                         let temp_profile = FieldProfile {
@@ -613,7 +618,10 @@ fn decoded_length(repetition: &vyna_hl7_core::Repetition) -> usize {
             if sub_idx > 0 {
                 len += 1;
             }
-            len += subcomponent.value.chars().count();
+            // The null deletes a value: it has no length.
+            if !subcomponent.is_null() {
+                len += subcomponent.value.chars().count();
+            }
         }
     }
     len
@@ -779,6 +787,36 @@ mod tests {
             "expected a required-element error, got: {:?}",
             result.errors
         );
+    }
+
+    #[test]
+    fn a_condition_reads_the_occurrence_it_is_about() {
+        // OBX-5 is required for numbers. The second OBX is one, the first
+        // is not.
+        let mut profile = create_test_profile();
+        let mut obx = SegmentProfile::new(
+            "OBX".to_string(),
+            Usage::Optional,
+            Cardinality::new(0, None).unwrap(),
+        );
+        obx.add_field(FieldProfile::with_conditional_usage(
+            5,
+            ConditionalUsage::Conditional(Predicate::new(
+                "OBX-2 = 'NM'".to_string(),
+                Usage::Required,
+                Usage::Optional,
+            )),
+            Cardinality::new(0, None).unwrap(),
+        ));
+        profile.message.add_segment(obx);
+        let validator = ConformanceValidator::new(profile);
+        let result = validator.validate(&conditional_message("PID|1||7\rOBX|1|ST|X\rOBX|2|NM|X"));
+        let at: Vec<_> = result
+            .errors
+            .iter()
+            .map(|e| e.location.to_string())
+            .collect();
+        assert_eq!(at.len(), 1, "{at:?}");
     }
 
     #[test]

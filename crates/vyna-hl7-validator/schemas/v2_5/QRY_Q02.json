@@ -770,13 +770,13 @@
               "name": "Assigning Jurisdiction",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             },
             "23": {
               "name": "Assigning Agency or Department",
               "data_type": "CWE",
               "required": false,
-              "max_length": 483
+              "max_length": 705
             }
           }
         },
