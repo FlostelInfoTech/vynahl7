@@ -23,9 +23,9 @@ vyna-hl7-conformance = "0.13"
 ```rust
 use vyna_hl7_conformance::{ProfileParser, ConformanceValidator};
 
-let profile = ProfileParser::from_file("adt_a01_profile.xml")?;
+let profile = ProfileParser::parse_file("adt_a01_profile.xml")?;
 let validator = ConformanceValidator::new(profile);
-let result = validator.validate(&message)?;
+let result = validator.validate(&message);
 
 if !result.is_valid() {
     for error in result.errors {

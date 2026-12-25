@@ -602,9 +602,10 @@ match result {
     Err(CustomSegmentError::ValidationFailed { segment, reason }) => {
         eprintln!("Validation failed for {}: {}", segment, reason);
     }
-    Err(CustomSegmentError::InvalidFieldValue { field, segment, value }) => {
-        eprintln!("Invalid value '{}' for {}.{}", value, segment, field);
+    Err(CustomSegmentError::InvalidFieldValue { field, segment, reason }) => {
+        eprintln!("Invalid value for {} in {}: {}", field, segment, reason);
     }
+    Err(e) => eprintln!("{e}"),
     Ok(segment) => { /* use segment */ }
 }
 ```

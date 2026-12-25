@@ -45,7 +45,7 @@
 ### Added
 
 - `is_null()` on `Field`, `Repetition`, `Component` and `SubComponent`, and `NULL_VALUE`
-- The README of `vyna-hl7-validator` shows the API as it is; its examples called functions that do not exist
+- The examples in the READMEs compile against the API as it is; many in the main README and those of `core`, `parser`, `validator`, `conformance`, `custom` and `transform` called functions that do not exist
 - FHIR: a marital status with a text and no code (PID-16 `^Married`) is kept, in both directions
 - FHIR: the alternate code of a coded field is a second `Coding`, and its original text (component 9) the `text`; both were lost
 - `Condition::in_segment` and `PredicateEvaluator::evaluate_in_segment` in vyna-hl7-conformance

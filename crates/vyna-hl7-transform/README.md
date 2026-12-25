@@ -25,11 +25,12 @@ vyna-hl7-transform = "0.13"
 
 ```rust
 use vyna_hl7_transform::MessageTransformer;
+use vyna_hl7_transform::transforms::{lowercase, uppercase};
 
-let transformer = MessageTransformer::new()
-    .add_mapping("PID-5-1", "PID-5-1")  // Copy family name
-    .add_transform("PID-5-2", "PID-5-2", uppercase)  // Uppercase given name
-    .add_transform("PID-7", "PID-7", format_date);  // Reformat date
+let mut transformer = MessageTransformer::new();
+transformer.add_mapping("PID-3", "PID-3"); // Copy the identifier
+transformer.add_transform("PID-5-1", "PID-5-1", uppercase); // Family name
+transformer.add_transform("PID-13-4", "PID-13-4", lowercase); // E-mail address
 
 let transformed = transformer.transform(&message)?;
 ```
